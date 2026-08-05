@@ -95,6 +95,16 @@ describe('production service', () => {
         expect(records).toHaveLength(1);
         expect(records[0].recipe_id).toBe('r1');
         expect(records[0].quantity).toBe(2);
-        expect(records[0].unit_cost).toBeCloseTo(1500, 1); // batch 3000 / 2 portions
+        expect(records[0].unit_cost).toBeCloseTo(3000, 1); // 12000 * 0.25 per unit
+        expect(records[0].total_cost).toBeCloseTo(6000, 1); // unit cost * 2 portions
+    });
+
+    it('recordRecipeProduction deducts stock proportionally to quantity', async () => {
+        await getClients();
+        seed();
+
+        await recordRecipeProduction('r1', 2);
+        const ingredients = JSON.parse(localStorage.getItem('horizon_hill_ingredients_default') || '[]');
+        expect(ingredients[0].stock).toBeCloseTo(99.5, 1); // 100 - (0.25 * 2)
     });
 });

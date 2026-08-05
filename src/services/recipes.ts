@@ -208,7 +208,7 @@ export const recordRecipeProduction = async (recipeId: string, quantity: number)
                 stock: newStock,
             });
 
-            const itemCost = (item.ingredient.price / (item.ingredient.yield_percent / 100)) * item.quantity;
+            const itemCost = (item.ingredient.price / (item.ingredient.yield_percent / 100)) * item.quantity * quantity;
             batchCost += itemCost;
         }
     }
