@@ -46,6 +46,18 @@ describe('clients service', () => {
         expect(clients.some(c => c.id === client.id)).toBe(true);
     });
 
+    it('starts new clients with empty data (no demo seed)', async () => {
+        await getClients();
+        const client = await createClient({ name: 'Nuevo Cliente', currency: 'crc', language: 'es' });
+
+        expect(JSON.parse(localStorage.getItem(`horizon_hill_ingredients_${client.id}`) || '[]')).toHaveLength(0);
+        expect(JSON.parse(localStorage.getItem(`horizon_hill_recipes_${client.id}`) || '[]')).toHaveLength(0);
+        expect(JSON.parse(localStorage.getItem(`horizon_hill_recipe_items_${client.id}`) || '[]')).toHaveLength(0);
+
+        const settings = JSON.parse(localStorage.getItem(`horizon_hill_settings_${client.id}`) || '{}');
+        expect(settings.restaurant_name).toBe('Nuevo Cliente');
+    });
+
     it('updates an existing client', async () => {
         await getClients();
         const client = await createClient({ name: 'A', currency: 'usd', language: 'en' });

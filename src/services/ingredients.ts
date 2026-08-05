@@ -127,11 +127,16 @@ export const registerPurchase = async (items: PurchaseItem[]): Promise<void> => 
         const index = ingredients.findIndex(i => i.id === item.ingredientId);
         if (index !== -1) {
             const currentStock = ingredients[index].stock || 0;
+            const history = ingredients[index].price_history || [];
+            if (item.price !== ingredients[index].price) {
+                history.push({ date: new Date().toISOString(), price: item.price });
+            }
             ingredients[index] = {
                 ...ingredients[index],
                 stock: currentStock + item.quantity,
                 price: item.price,
-                last_price_update: new Date().toISOString()
+                last_price_update: new Date().toISOString(),
+                price_history: history
             };
         }
     });

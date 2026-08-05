@@ -12,6 +12,7 @@ export interface Ingredient {
     max_stock?: number;
     expiration_date?: string;
     last_price_update?: string;
+    price_history?: { date: string; price: number }[];
 }
 
 export interface Recipe {

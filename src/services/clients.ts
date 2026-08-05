@@ -90,6 +90,23 @@ export const createClient = async (data: Omit<Client, 'id' | 'created_at'>): Pro
     const clients = getClientsRaw();
     clients.push(client);
     setClientsRaw(clients);
+
+    // New clients start empty (no demo seed). Pre-write empty keys so
+    // the seed logic in ingredients/recipes does not populate demo data.
+    localStorage.setItem(`horizon_hill_ingredients_${client.id}`, '[]');
+    localStorage.setItem(`horizon_hill_recipes_${client.id}`, '[]');
+    localStorage.setItem(`horizon_hill_recipe_items_${client.id}`, '[]');
+    localStorage.setItem(`horizon_hill_settings_${client.id}`, JSON.stringify({
+        id: 'local-settings',
+        chef_name: data.chef_name || 'Chef',
+        restaurant_name: data.name,
+        location: data.location || '',
+        currency: data.currency,
+        language: data.language,
+        gemini_api_key: '',
+        updated_at: new Date().toISOString(),
+    }));
+
     return client;
 };
 

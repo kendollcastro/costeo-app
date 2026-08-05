@@ -249,6 +249,7 @@ export const translations = {
         'dash.estimate_only': 'Estimates only',
         'dash.units': 'sold',
         'dash.min': 'min',
+        'dash.no_change': 'No change',
 
         // Notifications
         'notif.title': 'Notifications',
@@ -557,6 +558,7 @@ export const translations = {
         'dash.estimate_only': 'Solo estimados',
         'dash.units': 'vendidos',
         'dash.min': 'mín',
+        'dash.no_change': 'Sin cambio',
 
         // Notifications
         'notif.title': 'Notificaciones',

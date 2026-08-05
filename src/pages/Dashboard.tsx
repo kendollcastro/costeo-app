@@ -260,21 +260,44 @@ const Dashboard: React.FC = () => {
                         extra={<Button type="link" size="small" onClick={() => navigate('/inventory')}>{t('dash.view_all')}</Button>}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                            {ingredients
-                                .slice()
-                                .sort((a, b) => ((b.stock || 0) * (b.price || 0)) - ((a.stock || 0) * (a.price || 0)))
-                                .slice(0, 3)
-                                .map((item, i) => (
-                                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: i < 2 ? '1px solid #F9FAFB' : 'none' }}>
-                                        <div>
-                                            <Text strong style={{ display: 'block', fontSize: 14 }}>{item.name}</Text>
-                                            <Text type="secondary" style={{ fontSize: 12 }}>{formatCurrency(item.price)}/{item.unit}</Text>
+                            {(() => {
+                                const watchList = ingredients
+                                    .slice()
+                                    .sort((a, b) => {
+                                        const aHist = a.price_history || [];
+                                        const aPrev = aHist.length > 1 ? aHist[aHist.length - 2].price : a.price;
+                                        const bHist = b.price_history || [];
+                                        const bPrev = bHist.length > 1 ? bHist[bHist.length - 2].price : b.price;
+                                        return (b.price - bPrev) - (a.price - aPrev);
+                                    })
+                                    .slice(0, 3);
+                                return watchList.map((item, i) => {
+                                    const hist = item.price_history || [];
+                                    const prev = hist.length > 1 ? hist[hist.length - 2].price : item.price;
+                                    const pct = prev > 0 ? ((item.price - prev) / prev) * 100 : 0;
+                                    const hasChange = hist.length > 1 && Math.abs(pct) > 0.01;
+                                    return (
+                                        <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: i < 2 ? '1px solid #F9FAFB' : 'none' }}>
+                                            <div>
+                                                <Text strong style={{ display: 'block', fontSize: 14 }}>{item.name}</Text>
+                                                <Text type="secondary" style={{ fontSize: 12 }}>{formatCurrency(item.price)}/{item.unit}</Text>
+                                            </div>
+                                            {hasChange ? (
+                                                <Tag
+                                                    color={pct > 0 ? 'volcano' : 'green'}
+                                                    style={{ margin: 0, borderRadius: 12, fontWeight: 600 }}
+                                                >
+                                                    {pct > 0 ? '↗' : '↘'} {Math.abs(pct).toFixed(1)}%
+                                                </Tag>
+                                            ) : (
+                                                <Tag style={{ margin: 0, borderRadius: 12, fontWeight: 600, background: '#F3F4F6', border: 0, color: '#6B7280' }}>
+                                                    {t('dash.no_change')}
+                                                </Tag>
+                                            )}
                                         </div>
-                                        <Tag color={((item.stock || 0) * (item.price || 0)) > 0 ? 'geekblue' : 'default'} style={{ margin: 0, borderRadius: 12, fontWeight: 600 }}>
-                                            {formatCurrency((item.stock || 0) * (item.price || 0))}
-                                        </Tag>
-                                    </div>
-                                ))}
+                                    );
+                                });
+                            })()}
                             {ingredients.length === 0 && (
                                 <Text type="secondary" style={{ fontSize: 13 }}>{t('dash.no_ingredients')}</Text>
                             )}

@@ -70,6 +70,31 @@ describe('ingredients service', () => {
         expect(updated?.last_price_update).toBeDefined();
     });
 
+    it('registerPurchase records price history when price changes', async () => {
+        const created = await createIngredient(newIngredient());
+        await registerPurchase([{ ingredientId: created.id, quantity: 1, price: 2500 }]);
+
+        let ingredients = await getIngredients();
+        let updated = ingredients.find(i => i.id === created.id);
+        expect(updated?.price_history).toHaveLength(1);
+        expect(updated?.price_history?.[0].price).toBe(2500);
+
+        await registerPurchase([{ ingredientId: created.id, quantity: 1, price: 3000 }]);
+        ingredients = await getIngredients();
+        updated = ingredients.find(i => i.id === created.id);
+        expect(updated?.price).toBe(3000);
+        expect(updated?.price_history).toHaveLength(2);
+        expect(updated?.price_history?.[1].price).toBe(3000);
+    });
+
+    it('registerPurchase does not duplicate price history when price is unchanged', async () => {
+        const created = await createIngredient({ ...newIngredient(), price: 2000 });
+        await registerPurchase([{ ingredientId: created.id, quantity: 1, price: 2000 }]);
+        const ingredients = await getIngredients();
+        const updated = ingredients.find(i => i.id === created.id);
+        expect(updated?.price_history).toHaveLength(0);
+    });
+
     it('migrates items missing a category', async () => {
         localStorage.setItem(
             'horizon_hill_ingredients',
