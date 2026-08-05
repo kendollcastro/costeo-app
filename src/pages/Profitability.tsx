@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Typography, Row, Col, Card, Slider, Table, Tag, Button, Grid } from 'antd';
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Label, Cell } from 'recharts';
 import { DownloadOutlined } from '@ant-design/icons';
-import { getRecipes } from '../services/recipes';
+import { getRecipeSales } from '../services/production';
 import { formatCurrency } from '../utils/currency';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -19,10 +19,12 @@ interface SalesData {
     category: Category;
     price: number;
     cost: number;
+    source: 'real' | 'estimate';
 }
 
 const Profitability: React.FC = () => {
     const [data, setData] = useState<SalesData[]>([]);
+    const [realCount, setRealCount] = useState(0);
     const [scenario, setScenario] = useState({
         costIncrease: 0,
         priceIncrease: 0
@@ -48,28 +50,30 @@ const Profitability: React.FC = () => {
     useEffect(() => {
         const load = async () => {
             try {
-                const recipes = await getRecipes();
-                const salesData = recipes.map(item => {
+                const sales = await getRecipeSales();
+                const salesData = sales.map(item => {
                     // Use stored values or fallbacks
-                    const volume = item.sales_volume || 0;
-                    const price = item.price_per_portion || 0;
-                    const cost = item.cost_per_portion || 0;
+                    const volume = item.quantity;
+                    const price = item.recipe.price_per_portion || 0;
+                    const cost = item.recipe.cost_per_portion || 0;
                     const margin = price - cost;
 
                     return {
-                        id: item.id,
-                        name: item.name,
+                        id: item.recipe.id,
+                        name: item.recipe.name,
                         x: volume, // Popularity (Sales Volume)
                         y: margin, // Profitability (Contribution Margin)
                         z: 10, // Bubble size
                         category: getCategory(volume, margin),
                         // Store raw for calculations
                         price,
-                        cost
+                        cost,
+                        source: item.source
                     };
                 }).filter(d => d.x > 0 || d.y > 0); // Optional: Filter out empty recipes
 
                 setData(salesData);
+                setRealCount(sales.filter(s => s.source === 'real').length);
             } catch (error) {
                 console.error(error);
             }
@@ -160,6 +164,11 @@ const Profitability: React.FC = () => {
                     <Title level={4} style={{ margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>{t('prof.title')}</Title>
                     {!isMobile && <div style={{ width: 1, height: 24, background: '#E5E7EB' }} />}
                     {!isMobile && <Text type="secondary" style={{ fontSize: 13 }}>{t('prof.matrix.prof')} & {t('prof.matrix.pop')}</Text>}
+                    {realCount > 0 && (
+                        <Tag color="green" style={{ borderRadius: 12, border: 0, background: '#ECFDF5', color: '#059669', fontWeight: 600, marginLeft: 8 }}>
+                            {t('prof.realData')} {realCount}
+                        </Tag>
+                    )}
                 </div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
@@ -287,9 +296,14 @@ const Profitability: React.FC = () => {
                                                 Vol: <span style={{ color: 'black', fontWeight: 500 }}>{item.x}</span> • Margen: <span style={{ color: '#10B981', fontWeight: 500 }}>{formatCurrency(item.y)}</span>
                                             </div>
                                         </div>
-                                        <Tag color={COLORS[item.category]} style={{ borderRadius: 12, border: 0, margin: 0 }}>
-                                            {getTranslatedCategory(item.category).toUpperCase()}
-                                        </Tag>
+                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                                            <Tag color={COLORS[item.category]} style={{ borderRadius: 12, border: 0, margin: 0 }}>
+                                                {getTranslatedCategory(item.category).toUpperCase()}
+                                            </Tag>
+                                            <Tag style={{ borderRadius: 10, border: 0, margin: 0, fontSize: 10, background: item.source === 'real' ? '#ECFDF5' : '#F3F4F6', color: item.source === 'real' ? '#059669' : '#6B7280' }}>
+                                                {item.source === 'real' ? t('prof.source.real') : t('prof.source.estimate')}
+                                            </Tag>
+                                        </div>
                                     </div>
                                 ))}
                             </div>
@@ -312,6 +326,17 @@ const Profitability: React.FC = () => {
                                             ),
                                             filters: Object.keys(COLORS).map(k => ({ text: k, value: k })),
                                             onFilter: (value, record) => record.category === value,
+                                        },
+                                        {
+                                            title: t('prof.table.source'),
+                                            dataIndex: 'source',
+                                            key: 'source',
+                                            width: 100,
+                                            render: (src: 'real' | 'estimate') => (
+                                                src === 'real'
+                                                    ? <Tag color="green" style={{ borderRadius: 10, border: 0, fontWeight: 600 }}>{t('prof.source.real')}</Tag>
+                                                    : <Tag style={{ borderRadius: 10, border: 0, fontWeight: 600, background: '#F3F4F6', color: '#6B7280' }}>{t('prof.source.estimate')}</Tag>
+                                            ),
                                         }
                                     ]}
                                     pagination={{ pageSize: 5 }}

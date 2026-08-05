@@ -1,4 +1,5 @@
 import type { Ingredient, Recipe } from '../types';
+import type { ProductionRecord } from './production';
 
 const readClientData = <T>(baseKey: string, clientId: string): T[] => {
     try {
@@ -11,6 +12,9 @@ const readClientData = <T>(baseKey: string, clientId: string): T[] => {
     }
 };
 
+const currentMonthKey = (): string => new Date().toISOString().slice(0, 7);
+const monthKey = (iso: string): string => iso.slice(0, 7);
+
 export interface RecipeAnalysis {
     id: string;
     name: string;
@@ -20,6 +24,7 @@ export interface RecipeAnalysis {
     marginPerPortion: number;
     monthlySales: number;
     monthlyProfit: number;
+    source: 'real' | 'estimate';
     status: 'star' | 'plowhorse' | 'puzzle' | 'dog';
 }
 
@@ -41,7 +46,7 @@ export interface DiagnosticReport {
     recipes: RecipeAnalysis[];
 }
 
-const classifyRecipes = (recipes: Recipe[]): RecipeAnalysis[] => {
+const classifyRecipes = (recipes: Recipe[], realVolumes: Map<string, number>): RecipeAnalysis[] => {
     const analysis = recipes
         .map(recipe => {
             const foodCost = (recipe.cost_per_portion && recipe.price_per_portion)
@@ -51,7 +56,10 @@ const classifyRecipes = (recipes: Recipe[]): RecipeAnalysis[] => {
             const costPerPortion = recipe.cost_per_portion || 0;
             const pricePerPortion = recipe.price_per_portion || 0;
             const marginPerPortion = pricePerPortion - costPerPortion;
-            const monthlySales = recipe.sales_volume || 0;
+
+            const realVolume = realVolumes.get(recipe.id) || 0;
+            const hasRealData = realVolume > 0;
+            const monthlySales = hasRealData ? realVolume : (recipe.sales_volume || 0);
             const monthlyProfit = marginPerPortion * monthlySales;
 
             if (!recipe.name) return null;
@@ -65,6 +73,7 @@ const classifyRecipes = (recipes: Recipe[]): RecipeAnalysis[] => {
                 marginPerPortion,
                 monthlySales,
                 monthlyProfit,
+                source: (hasRealData ? 'real' : 'estimate') as 'real' | 'estimate',
             };
         })
         .filter((r): r is NonNullable<typeof r> => r !== null);
@@ -91,6 +100,14 @@ const classifyRecipes = (recipes: Recipe[]): RecipeAnalysis[] => {
 export const buildDiagnosticReport = (clientId: string, clientName: string): DiagnosticReport => {
     const ingredients = readClientData<Ingredient>('horizon_hill_ingredients', clientId);
     const recipes = readClientData<Recipe>('horizon_hill_recipes', clientId);
+    const production = readClientData<ProductionRecord>('horizon_hill_production', clientId);
+    const month = currentMonthKey();
+
+    const realVolumes = new Map<string, number>();
+    production.forEach(r => {
+        if (monthKey(r.produced_at) !== month) return;
+        realVolumes.set(r.recipe_id, (realVolumes.get(r.recipe_id) || 0) + r.quantity);
+    });
 
     const lowStockItems = ingredients
         .filter(ing => (ing.min_stock ?? 0) > 0 && (ing.stock ?? 0) <= (ing.min_stock ?? 0))
@@ -99,7 +116,7 @@ export const buildDiagnosticReport = (clientId: string, clientName: string): Dia
 
     const inventoryValue = ingredients.reduce((acc, ing) => acc + (ing.stock || 0) * (ing.price || 0), 0);
 
-    const analysis = classifyRecipes(recipes);
+    const analysis = classifyRecipes(recipes, realVolumes);
 
     const avgFoodCost = analysis.length > 0
         ? Math.round((analysis.reduce((acc, r) => acc + r.foodCost, 0) / analysis.length) * 10) / 10

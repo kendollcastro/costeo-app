@@ -177,6 +177,7 @@ export const saveRecipeItems = async (recipeId: string, items: { ingredient_id: 
 
 // Production / Inventory Integration
 import { updateIngredient } from './ingredients';
+import { addProductionRecord } from './production';
 
 export const recordRecipeProduction = async (recipeId: string, quantity: number): Promise<void> => {
     // 1. Get Recipe Items (Ingredients)
@@ -188,6 +189,7 @@ export const recordRecipeProduction = async (recipeId: string, quantity: number)
 
     // 2. Iterate and Deduct Stock
     // We run this sequentially to ensure data integrity, though parallel could work since keys are unique.
+    let batchCost = 0;
     for (const item of items) {
         if (item.ingredient_id && item.ingredient) {
             const amountToDeduct = item.quantity * quantity;
@@ -204,8 +206,21 @@ export const recordRecipeProduction = async (recipeId: string, quantity: number)
             // 4. Update Ingredient
             await updateIngredient(item.ingredient_id, {
                 stock: newStock,
-                // Optional: last_usage_date: new Date().toISOString()
             });
+
+            const itemCost = (item.ingredient.price / (item.ingredient.yield_percent / 100)) * item.quantity;
+            batchCost += itemCost;
         }
     }
+
+    // 5. Record the production run in the history
+    const recipe = (await getRecipe(recipeId));
+    await addProductionRecord({
+        recipe_id: recipeId,
+        recipe_name: recipe.name,
+        quantity,
+        unit_cost: batchCost / quantity,
+        total_cost: batchCost,
+        produced_at: new Date().toISOString(),
+    });
 };

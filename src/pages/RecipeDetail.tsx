@@ -24,13 +24,15 @@ import {
     SaveOutlined,
     ArrowLeftOutlined,
     CheckCircleFilled,
-    PrinterOutlined
+    PrinterOutlined,
+    CarryOutOutlined
 } from '@ant-design/icons';
 import { getRecipe, createRecipe, updateRecipe, getRecipeItems, saveRecipeItems } from '../services/recipes';
 import { getIngredients, createIngredient } from '../services/ingredients';
 import { formatCurrency } from '../utils/currency';
 import type { Ingredient } from '../types';
 import MobileIngredientCard from '../components/recipes/MobileIngredientCard';
+import ProductionModal from '../components/recipes/ProductionModal';
 import { useLanguage } from '../contexts/LanguageContext';
 import RecipePrintView from '../components/recipes/RecipePrintView';
 
@@ -67,6 +69,7 @@ const RecipeDetail: React.FC = () => {
     const [form] = Form.useForm();
     const [loading, setLoading] = useState(false);
     const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+    const [productionVisible, setProductionVisible] = useState(false);
 
 
 
@@ -340,6 +343,7 @@ const RecipeDetail: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
+                    {id && <Button icon={<CarryOutOutlined />} size="large" onClick={() => setProductionVisible(true)}>{t('prod.title')}</Button>}
                     {!isMobile && <Button icon={<PrinterOutlined />} size="large" onClick={() => window.print()}>{t('recipe.button.print')}</Button>}
                     <Button type="primary" shape="round" icon={<CheckCircleFilled />} size="large" loading={loading} onClick={form.submit} style={{ padding: '0 24px', height: 48 }}>
                         {t('recipe.button.save')}
@@ -699,6 +703,12 @@ const RecipeDetail: React.FC = () => {
             }
 
             {/* Production Modal */}
+            <ProductionModal
+                recipeId={id || ''}
+                recipeName={form.getFieldValue('name') || ''}
+                visible={productionVisible && !!id}
+                onClose={() => setProductionVisible(false)}
+            />
 
         </div >
     );

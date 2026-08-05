@@ -38,6 +38,7 @@ const RecipeRow: React.FC<{ r: RecipeAnalysis; index: number }> = ({ r, index })
         <td style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'center' }}>
             <span style={{ color: statusColor[r.status], fontWeight: 'bold' }}>{statusLabel[r.status]}</span>
         </td>
+        <td style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'center' }}>{r.source === 'real' ? 'REAL' : 'EST.'}</td>
         <td style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'right' }}>{r.foodCost}%</td>
         <td style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'right' }}>{formatCurrency(r.costPerPortion)}</td>
         <td style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'right' }}>{formatCurrency(r.pricePerPortion)}</td>
@@ -169,7 +170,7 @@ const DiagnosticPrintView: React.FC<Props> = ({ report, currency }) => {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11, marginBottom: 20 }}>
                 <tbody>
                     <tr>
-                        <td colSpan={8} style={{ background: themeBlue, color: 'white', padding: 8, fontWeight: 'bold' }}>
+                        <td colSpan={9} style={{ background: themeBlue, color: 'white', padding: 8, fontWeight: 'bold' }}>
                             MATRIZ DE RENTABILIDAD DEL MENÚ ({report.recipes.length})
                         </td>
                     </tr>
@@ -178,6 +179,7 @@ const DiagnosticPrintView: React.FC<Props> = ({ report, currency }) => {
                     <tr style={{ background: '#EFF6FF' }}>
                         <th style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'left' }}>Plato</th>
                         <th style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'left' }}>Categoría</th>
+                        <th style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'center' }}>Fuente</th>
                         <th style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'right' }}>Food cost</th>
                         <th style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'right' }}>Costo</th>
                         <th style={{ padding: 6, border: `1px solid ${borderGray}`, textAlign: 'right' }}>Precio</th>

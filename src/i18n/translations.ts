@@ -61,6 +61,10 @@ export const translations = {
         'prof.table.volume': 'Volume',
         'prof.table.margin': 'Margin',
         'prof.table.category': 'Category',
+        'prof.table.source': 'Data Source',
+        'prof.source.real': 'Real',
+        'prof.source.estimate': 'Estimate',
+        'prof.realData': 'Real data',
         'prof.unnamed': 'Unnamed Recipe',
 
         // Dashboard Extra
@@ -188,6 +192,13 @@ export const translations = {
 
         // Production
         'prod.msg.fail': 'Failed to update stock',
+        'prod.title': 'Record Production',
+        'prod.record': 'Record Production',
+        'prod.label': 'How many portions were produced?',
+        'prod.success': 'Production recorded',
+        'prod.totalProduced': 'Total produced',
+        'prod.totalCost': 'Total cost',
+        'prod.unit': 'portions',
 
         // Purchase
         'inv.purchase.modalTitle': 'Register Purchase / Restock',
@@ -373,6 +384,10 @@ export const translations = {
         'prof.table.volume': 'Volumen',
         'prof.table.margin': 'Margen',
         'prof.table.category': 'Categoría',
+        'prof.table.source': 'Fuente de Datos',
+        'prof.source.real': 'Real',
+        'prof.source.estimate': 'Estimado',
+        'prof.realData': 'Datos reales',
         'prof.unnamed': 'Receta sin nombre',
 
         // Dashboard Extra
@@ -481,6 +496,13 @@ export const translations = {
 
         // Production
         'prod.msg.fail': 'Error al actualizar stock',
+        'prod.title': 'Registrar Producción',
+        'prod.record': 'Registrar Producción',
+        'prod.label': '¿Cuántas porciones se produjeron?',
+        'prod.success': 'Producción registrada',
+        'prod.totalProduced': 'Total producido',
+        'prod.totalCost': 'Costo total',
+        'prod.unit': 'porciones',
 
         // Purchase
         'inv.purchase.modalTitle': 'Registrar Compra / Reabastecer',
