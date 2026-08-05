@@ -1,0 +1,86 @@
+@import "tailwindcss";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+
+:root {
+  font-family: 'Inter', system-ui, Avenir, Helvetica, Arial, sans-serif;
+  background-color: #F3F4F6;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #F3F4F6;
+}
+
+/* Modern Inventory Styles */
+.glass-toolbar {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+}
+
+.custom-table-container .ant-table {
+  background: transparent !important;
+}
+
+.custom-table-container .ant-table-thead>tr>th {
+  background: transparent !important;
+  color: #6B7280;
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid #E5E7EB;
+}
+
+.custom-table-container .ant-table-tbody>tr>td {
+  border-bottom: 1px solid #F3F4F6;
+  padding: 16px 16px !important;
+  /* Variable row height */
+  transition: background-color 0.2s;
+}
+
+.custom-table-container .ant-table-tbody>tr:hover>td {
+  background: #F9FAFB !important;
+}
+
+.font-mono-price {
+  font-family: 'SF Mono', 'Roboto Mono', Menlo, monospace;
+  letter-spacing: -0.02em;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+
+  #print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 20px;
+    background: white;
+    z-index: 9999;
+  }
+
+  /* Hide standard page elements explicitly to avoid layout shifts */
+  #root>div {
+    display: none;
+  }
+}
+
+#print-area {
+  display: none;
+}
