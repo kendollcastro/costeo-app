@@ -51,6 +51,21 @@ describe('ingredientImport service', () => {
         expect(rows[0].category).toBeUndefined();
     });
 
+    it('parses quoted fields containing commas', () => {
+        const csv = 'name,price,category\n"Cebolla, Roja",1200,produce\nPollo,3000,meats\n';
+        const rows = parseIngredientCsv(csv);
+        expect(rows).toHaveLength(2);
+        expect(rows[0].name).toBe('Cebolla, Roja');
+        expect(rows[0].price).toBe(1200);
+        expect(rows[1].name).toBe('Pollo');
+    });
+
+    it('handles escaped quotes inside quoted fields', () => {
+        const csv = 'name,price\n"Lomo ""Prime""",5000\n';
+        const rows = parseIngredientCsv(csv);
+        expect(rows[0].name).toBe('Lomo "Prime"');
+    });
+
     it('imports new ingredients into the active client', async () => {
         await getClients();
         const result = await importIngredientsFromCsv(parseIngredientCsv(SAMPLE_CSV));

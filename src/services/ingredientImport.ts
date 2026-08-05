@@ -28,17 +28,47 @@ const mapCategory = (value: string | undefined): Ingredient['category'] | undefi
     return match;
 };
 
+const parseCsvLine = (line: string): string[] => {
+    const cells: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (line[i + 1] === '"') {
+                    current += '"';
+                    i++;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                current += ch;
+            }
+        } else if (ch === '"') {
+            inQuotes = true;
+        } else if (ch === ',') {
+            cells.push(current);
+            current = '';
+        } else {
+            current += ch;
+        }
+    }
+    cells.push(current);
+    return cells;
+};
+
 export const parseIngredientCsv = (content: string): ImportRow[] => {
     const lines = content.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (lines.length < 2) throw new Error('CSV must have a header row and at least one data row');
 
-    const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+    const headers = parseCsvLine(lines[0]).map(h => h.trim().toLowerCase());
     const requiredIndex = headers.indexOf('name');
     if (requiredIndex === -1) throw new Error('CSV must include a "name" column');
 
     const rows: ImportRow[] = [];
     for (let i = 1; i < lines.length; i++) {
-        const cells = lines[i].split(',').map(c => c.trim());
+        const cells = parseCsvLine(lines[i]).map(c => c.trim());
         if (cells.every(c => c === '')) continue;
 
         const get = (header: string): string | undefined => {
