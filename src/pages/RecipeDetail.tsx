@@ -175,6 +175,8 @@ const RecipeDetail: React.FC = () => {
                 const parsedData = location.state.prefillData;
                 const currentIngredients = [...ingredients];
                 let createdCount = 0;
+                const createdNames: string[] = [];
+                let estimatedCount = 0;
 
                 const matchedItems = [];
                 for (const parsedIng of parsedData.ingredients) {
@@ -199,10 +201,15 @@ const RecipeDetail: React.FC = () => {
                                 max_stock: 0
                             });
                             currentIngredients.push(match);
+                            createdNames.push(match.name);
                             createdCount++;
+                            estimatedCount++;
                         } catch (e) {
                             console.error("Failed to auto-create ingredient from AI", e);
                         }
+                    } else if (match && parsedIng.estimatedCost) {
+                        // Existing ingredient matched, but AI estimated a price for it
+                        estimatedCount++;
                     }
 
                     matchedItems.push({
@@ -215,7 +222,9 @@ const RecipeDetail: React.FC = () => {
 
                 if (createdCount > 0) {
                     setIngredients(currentIngredients);
-                    message.success(`AI Auto-created ${createdCount} new ingredients with estimated costs.`);
+                    message.warning(
+                        `${createdNames.length} ${t('recipe.ai.createdLabel')}: ${createdNames.join(', ')}`
+                    );
                 }
 
                 const initialVals = {
@@ -230,7 +239,13 @@ const RecipeDetail: React.FC = () => {
                 form.setFieldsValue(initialVals);
                 calculateCosts(initialVals);
 
-                message.info(`AI Extracted: ${matchedItems.filter(i => i.ingredient_id).length} ingredients matched or created.`);
+                const matchedCount = matchedItems.filter(i => i.ingredient_id).length;
+                if (matchedCount > 0) {
+                    const estimatedNote = estimatedCount > 0
+                        ? ` ${estimatedCount} ${t('recipe.ai.estimatedLabel')}`
+                        : '';
+                    message.success(`${matchedCount} ${t('recipe.ai.extractedLabel')}${estimatedNote}`);
+                }
 
                 // Clear location state to prevent loop
                 navigate(location.pathname, { replace: true, state: {} });
@@ -238,7 +253,7 @@ const RecipeDetail: React.FC = () => {
 
             processPrefill();
         }
-    }, [ingredients.length, id, location.state?.prefillData, navigate, location.pathname, form, calculateCosts, ingredients]);
+    }, [ingredients.length, id, location.state?.prefillData, navigate, location.pathname, form, calculateCosts, ingredients, t]);
 
     const onValuesChange = (_: Partial<RecipeFormValues>, allValues: RecipeFormValues) => {
         calculateCosts(allValues);

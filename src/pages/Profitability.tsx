@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Typography, Row, Col, Card, Slider, Table, Tag, Button, Grid } from 'antd';
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Label, Cell } from 'recharts';
+import { DownloadOutlined } from '@ant-design/icons';
 import { getRecipes } from '../services/recipes';
 import { formatCurrency } from '../utils/currency';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -95,6 +96,31 @@ const Profitability: React.FC = () => {
         setScenario(prev => ({ ...prev, [type]: val }));
     };
 
+    const handleExportCSV = () => {
+        const headers = ['Recipe', 'Volume', 'Margin', 'Category'];
+        const rows = displayData.map(d => [
+            d.name || t('prof.unnamed'),
+            d.x,
+            d.y.toFixed(2),
+            getTranslatedCategory(d.category)
+        ]);
+
+        const csvContent = [
+            headers.join(','),
+            ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        ].join('\n');
+
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `profitability_${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
+
     // Apply scenario adjustments (cost increase / price increase) to base data
     const displayData = data.map(d => {
         const adjustedCost = d.cost * (1 + scenario.costIncrease / 100);
@@ -138,8 +164,9 @@ const Profitability: React.FC = () => {
 
                 <div style={{ display: 'flex', gap: 12 }}>
                     <Button
-                        icon={<span style={{ fontSize: 16 }}>📥</span>}
+                        icon={<DownloadOutlined />}
                         style={{ borderRadius: 12, fontWeight: 500 }}
+                        onClick={handleExportCSV}
                     >
                         {t('prof.button.export')}
                     </Button>

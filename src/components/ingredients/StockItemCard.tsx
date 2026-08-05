@@ -4,6 +4,7 @@ import { Button, InputNumber, Tag, Typography, Card } from 'antd';
 import { CheckCircleFilled, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import type { Ingredient } from '../../types';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { formatCurrency } from '../../utils/currency';
 
 const { Text } = Typography;
 
@@ -57,7 +58,7 @@ const StockItemCard: React.FC<StockItemCardProps> = ({
                         {ingredient.name}
                     </Text>
                     <Text type="secondary" style={{ fontSize: 13 }}>
-                        {t('stock.item.price')}: <Text strong style={{ color: '#111827' }}>₡{ingredient.price.toLocaleString()}</Text> / {ingredient.unit}
+                        {t('stock.item.price')}: <Text strong style={{ color: '#111827' }}>{formatCurrency(ingredient.price)}</Text> / {ingredient.unit}
                     </Text>
                 </div>
                 {isVerified && (

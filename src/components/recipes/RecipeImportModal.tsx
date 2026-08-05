@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Upload, Button, Typography, message, Spin, Input } from 'antd';
-import { InboxOutlined, RobotOutlined } from '@ant-design/icons';
+import { Modal, Upload, Button, Typography, message, Spin, Input, Switch, Tooltip } from 'antd';
+import { InboxOutlined, RobotOutlined, QuestionCircleOutlined, PictureOutlined, FileTextOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { analyzeRecipeImage, analyzeRecipeText } from '../../services/aiService';
 import type { ParsedRecipeResult } from '../../services/aiService';
@@ -21,6 +21,7 @@ const RecipeImportModal: React.FC<RecipeImportModalProps> = ({ visible, onClose,
     const [mode, setMode] = useState<'image' | 'text'>('image');
     const [imageBase64, setImageBase64] = useState<string | null>(null);
     const [pastedText, setPastedText] = useState('');
+    const [estimateCosts, setEstimateCosts] = useState(true);
 
     const handleUpload = (file: File) => {
         const reader = new FileReader();
@@ -39,9 +40,9 @@ const RecipeImportModal: React.FC<RecipeImportModalProps> = ({ visible, onClose,
         try {
             let result;
             if (mode === 'image') {
-                result = await analyzeRecipeImage(imageBase64!);
+                result = await analyzeRecipeImage(imageBase64!, estimateCosts);
             } else {
-                result = await analyzeRecipeText(pastedText);
+                result = await analyzeRecipeText(pastedText, estimateCosts);
             }
 
             message.success(t('recipe.ai.success'));
@@ -89,16 +90,15 @@ const RecipeImportModal: React.FC<RecipeImportModalProps> = ({ visible, onClose,
                         onClick={() => setMode('image')}
                         style={{ flex: 1, borderRadius: 8 }}
                     >
-                        📸 {t('recipe.ai.modeImage')}
+                        <PictureOutlined /> {t('recipe.ai.modeImage')}
                     </Button>
                     <Button
                         type={mode === 'text' ? 'primary' : 'default'}
                         onClick={() => setMode('text')}
                         style={{ flex: 1, borderRadius: 8 }}
                     >
-                        📝 {t('recipe.ai.modeText')}
-                    </Button>
-                </div>
+                        <FileTextOutlined /> {t('recipe.ai.modeText')}
+                    </Button>                </div>
 
                 {mode === 'image' && (
                     !imageBase64 ? (
@@ -147,6 +147,35 @@ const RecipeImportModal: React.FC<RecipeImportModalProps> = ({ visible, onClose,
                         )}
                     </div>
                 )}
+
+                {/* Estimate Costs Toggle */}
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    marginTop: 20,
+                    padding: '12px 16px',
+                    background: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: 12
+                }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Text strong style={{ fontSize: 13 }}>{t('recipe.ai.estimateCosts')}</Text>
+                        <Tooltip title={t('recipe.ai.estimateCostsHelp')}>
+                            <QuestionCircleOutlined style={{ color: '#94A3B8' }} />
+                        </Tooltip>
+                    </div>
+                    <Switch
+                        checked={estimateCosts}
+                        onChange={setEstimateCosts}
+                        disabled={loading}
+                        size="small"
+                    />
+                </div>
+                <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 8, color: '#64748B' }}>
+                    {estimateCosts ? t('recipe.ai.costsOnNote') : t('recipe.ai.costsOffNote')}
+                </Text>
 
                 {/* Shared Footer Actions */}
                 <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 24 }}>

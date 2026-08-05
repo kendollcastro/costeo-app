@@ -23,7 +23,7 @@ const App: React.FC = () => {
       <ConfigProvider
         theme={{
           token: {
-            colorPrimary: '#003eb3',
+            colorPrimary: '#2563EB',
             fontFamily: 'Inter, sans-serif',
             borderRadius: 6,
           },

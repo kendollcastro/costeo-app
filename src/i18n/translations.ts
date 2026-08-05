@@ -31,6 +31,7 @@ export const translations = {
         'inv.title': 'Ingredient Inventory',
         'inv.search': 'Search ingredients...',
         'inv.button.add': 'Add Ingredient',
+        'inv.button.purchase': 'Register Purchase',
 
         // Recipes
         'recipes.title': 'Recipes',
@@ -74,6 +75,14 @@ export const translations = {
         'recipe.ai.modeText': 'Text',
         'recipe.ai.textPlaceholder': 'Paste your recipe text here (ingredients and instructions)...',
         'recipe.ai.previewAlt': 'Recipe preview',
+        'recipe.ai.estimateCosts': 'Estimate ingredient costs',
+        'recipe.ai.estimateCostsHelp': 'Ask the AI to estimate market prices for new ingredients. Turn off to only match against existing inventory.',
+        'recipe.ai.costsOnNote': 'New ingredients will be created with an estimated CRC cost. Adjust prices before saving.',
+        'recipe.ai.costsOffNote': 'No costs will be estimated. Ingredients will only be matched to existing inventory.',
+        'recipe.ai.createdLabel': 'new ingredients created with estimated costs. Review prices before saving:',
+        'recipe.ai.extractedLabel': 'ingredients matched or created from your recipe.',
+        'recipe.ai.estimatedLabel': 'with estimated costs. Review prices before saving.',
+        'recipe.ai.importButton': 'Import with AI',
         'recipe.placeholder.name': 'Recipe Name',
         'recipe.label.portions': 'Portions',
         'recipe.section.ingredientsYield': 'Ingredients & Yield',
@@ -198,10 +207,12 @@ export const translations = {
         'stock.item.verified': 'Verified',
         'stock.placeholder.search': 'Search ingredient...',
         'stock.save': 'Save Inventory',
+        'stock.saved': 'Inventory saved successfully',
         'stock.cancel': 'Cancel',
         'stock.action.decrement': 'Decrease stock',
         'stock.action.increment': 'Increase stock',
         'stock.action.quantity': 'Physical stock quantity',
+        'stock.action.start': 'Stocktaking',
 
         // Global / Layout
         'nav.overview': 'Overview',
@@ -280,6 +291,7 @@ export const translations = {
         'inv.title': 'Inventario de Ingredientes',
         'inv.search': 'Buscar ingredientes...',
         'inv.button.add': 'Agregar Ingrediente',
+        'inv.button.purchase': 'Registrar Compra',
         'inventory.no_data': 'Sin datos',
 
         // Recipes
@@ -437,10 +449,12 @@ export const translations = {
         'stock.item.verified': 'Verificado',
         'stock.placeholder.search': 'Buscar ingrediente...',
         'stock.save': 'Guardar Inventario',
+        'stock.saved': 'Inventario guardado exitosamente',
         'stock.cancel': 'Cancelar',
         'stock.action.decrement': 'Disminuir stock',
         'stock.action.increment': 'Aumentar stock',
         'stock.action.quantity': 'Cantidad física en stock',
+        'stock.action.start': 'Conteo Físico',
 
         // Global / Layout
         'nav.overview': 'Resumen',
@@ -486,6 +500,14 @@ export const translations = {
         'recipe.ai.modeText': 'Texto',
         'recipe.ai.textPlaceholder': 'Pegue el texto de la receta aquí (ingredientes e instrucciones)...',
         'recipe.ai.previewAlt': 'Vista previa de la receta',
+        'recipe.ai.estimateCosts': 'Estimar costos de ingredientes',
+        'recipe.ai.estimateCostsHelp': 'Pide a la IA que estime precios de mercado para ingredientes nuevos. Desactiva para solo buscar coincidencias con tu inventario actual.',
+        'recipe.ai.costsOnNote': 'Los ingredientes nuevos se crearán con un costo estimado en CRC. Ajusta los precios antes de guardar.',
+        'recipe.ai.costsOffNote': 'No se estimarán costos. Los ingredientes solo se vincularán con los existentes en el inventario.',
+        'recipe.ai.createdLabel': 'ingredientes nuevos creados con costos estimados. Revisa los precios antes de guardar:',
+        'recipe.ai.extractedLabel': 'ingredientes vinculados o creados desde tu receta.',
+        'recipe.ai.estimatedLabel': 'con costos estimados. Revisa los precios antes de guardar.',
+        'recipe.ai.importButton': 'Importar con IA',
 
         // Profitability Matrix Categories
         'prof.star': 'Estrella',

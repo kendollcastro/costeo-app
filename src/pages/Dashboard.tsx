@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Typography, Row, Col, Card, Tag, Button, Grid } from 'antd';
-import { PlusOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
+import { PlusOutlined, ExclamationCircleOutlined, ExperimentOutlined } from '@ant-design/icons';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { getRecipes } from '../services/recipes';
 import { getIngredients } from '../services/ingredients';
@@ -274,7 +274,7 @@ const Dashboard: React.FC = () => {
                             <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
                                 {recipes.slice(0, 3).map(recipe => (
                                     <Link key={recipe.id} to={`/recipes/${recipe.id}`} style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }} className="hover:opacity-75 transition-opacity">
-                                        <div style={{ width: 32, height: 32, borderRadius: 8, background: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>🍽️</div>
+                                        <div style={{ width: 32, height: 32, borderRadius: 8, background: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><ExperimentOutlined style={{ color: '#2563EB', fontSize: 16 }} /></div>
                                         <Text style={{ flex: 1, fontSize: 13 }} ellipsis>{recipe.name}</Text>
                                         <Text strong style={{ fontSize: 13, color: '#10B981' }}>{Number(recipe.target_cost_percent).toFixed(0)}%</Text>
                                     </Link>

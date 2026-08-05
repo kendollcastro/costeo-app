@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Typography, Button, message, Card, Grid, Input } from 'antd';
-import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined, ShoppingCartOutlined, AuditOutlined } from '@ant-design/icons';
 import IngredientTable from '../components/ingredients/IngredientTable';
 import IngredientModal from '../components/ingredients/IngredientModal';
-// import PurchaseModal from '../components/ingredients/PurchaseModal';
-import { getIngredients, deleteIngredient } from '../services/ingredients';
+import PurchaseModal from '../components/ingredients/PurchaseModal';
+import StocktakingView from '../components/ingredients/StocktakingView';
+import { getIngredients, deleteIngredient, updateIngredient } from '../services/ingredients';
 import type { Ingredient } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -19,8 +20,13 @@ const Inventory: React.FC = () => {
     const [ingredients, setIngredients] = useState<Ingredient[]>([]);
     const [loading, setLoading] = useState(false);
     const [modalVisible, setModalVisible] = useState(false);
-    // const [purchaseModalVisible, setPurchaseModalVisible] = useState(false);
+    const [purchaseModalVisible, setPurchaseModalVisible] = useState(false);
     const [editingIngredient, setEditingIngredient] = useState<Ingredient | null>(null);
+
+    const [stocktakingMode, setStocktakingMode] = useState(false);
+    const [systemSnapshot, setSystemSnapshot] = useState<Ingredient[]>([]);
+    const [stocktakeDraft, setStocktakeDraft] = useState<Ingredient[]>([]);
+    const [stocktakeLoading, setStocktakeLoading] = useState(false);
 
     const fetchIngredients = useCallback(async () => {
         setLoading(true);
@@ -60,40 +66,41 @@ const Inventory: React.FC = () => {
         }
     };
 
-    /* const handleExportCSV = () => {
-        const headers = ['ID', 'Name', 'Unit', 'Price', 'Yield %', 'Stock', 'Min Stock', 'Value', 'Status'];
-        const rows = ingredients.map(ing => [
-            ing.id,
-            ing.name,
-            ing.unit,
-            ing.price,
-            ing.yield_percent,
-            ing.stock || 0,
-            ing.min_stock || 0,
-            (ing.price * (ing.stock || 0)).toFixed(2),
-            (ing.stock || 0) <= (ing.min_stock || 0) ? 'Low' : 'OK'
-        ]);
+    const handleStartStocktaking = () => {
+        setSystemSnapshot(ingredients.map(ing => ({ ...ing })));
+        setStocktakeDraft(ingredients.map(ing => ({ ...ing })));
+        setStocktakingMode(true);
+    };
 
-        const csvContent = [
-            headers.join(','),
-            ...rows.map(row => row.join(','))
-        ].join('\n');
+    const handleStockChange = (id: string, field: keyof Ingredient, value: number) => {
+        setStocktakeDraft(prev => prev.map(ing =>
+            ing.id === id ? { ...ing, [field]: value } : ing
+        ));
+    };
 
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.setAttribute('href', url);
-        link.setAttribute('download', `inventory_${new Date().toISOString().split('T')[0]}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-    }; */
+    const handleStockSave = async () => {
+        setStocktakeLoading(true);
+        try {
+            const changed = stocktakeDraft.filter((draft, index) =>
+                (draft.stock || 0) !== (systemSnapshot[index]?.stock || 0)
+            );
+            await Promise.all(changed.map(ing => updateIngredient(ing.id, { stock: ing.stock })));
+            message.success(t('stock.saved') || 'Inventory saved');
+            setStocktakingMode(false);
+            fetchIngredients();
+        } catch (error) {
+            console.error(error);
+            message.error(t('prod.msg.fail'));
+        } finally {
+            setStocktakeLoading(false);
+        }
+    };
 
-
-
-
-
-
+    const handleStockCancel = () => {
+        setStocktakingMode(false);
+        setStocktakeDraft([]);
+        setSystemSnapshot([]);
+    };
 
     const [searchTerm, setSearchTerm] = useState('');
 
@@ -101,6 +108,19 @@ const Inventory: React.FC = () => {
         (ing.name || '').toLowerCase().includes((searchTerm || '').toLowerCase()) ||
         (ing.category || '').toLowerCase().includes((searchTerm || '').toLowerCase())
     );
+
+    if (stocktakingMode) {
+        return (
+            <StocktakingView
+                ingredients={stocktakeDraft}
+                systemIngredients={systemSnapshot}
+                onStockChange={handleStockChange}
+                onSave={handleStockSave}
+                onCancel={handleStockCancel}
+                loading={stocktakeLoading}
+            />
+        );
+    }
 
     return (
         <div style={{ padding: isMobile ? '0 12px' : '0px', paddingBottom: isMobile ? 80 : 0 }}>
@@ -138,7 +158,37 @@ const Inventory: React.FC = () => {
                     </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 12 }}>
+                <div style={{ display: 'flex', gap: 12, flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+                    <Button
+                        icon={<AuditOutlined />}
+                        onClick={handleStartStocktaking}
+                        size="large"
+                        style={{
+                            borderRadius: 12,
+                            height: 40,
+                            fontWeight: 600,
+                            color: '#2563EB',
+                            borderColor: '#BFDBFE',
+                            background: '#EFF6FF'
+                        }}
+                    >
+                        {t('stock.action.start')}
+                    </Button>
+                    <Button
+                        icon={<ShoppingCartOutlined />}
+                        onClick={() => setPurchaseModalVisible(true)}
+                        size="large"
+                        style={{
+                            borderRadius: 12,
+                            height: 40,
+                            fontWeight: 600,
+                            color: '#059669',
+                            borderColor: '#A7F3D0',
+                            background: '#ECFDF5'
+                        }}
+                    >
+                        {t('inv.button.purchase')}
+                    </Button>
                     <Button
                         type="primary"
                         icon={<PlusOutlined />}
@@ -175,12 +225,12 @@ const Inventory: React.FC = () => {
                 editingIngredient={editingIngredient}
             />
 
-            {/* <PurchaseModal
+            <PurchaseModal
                 visible={purchaseModalVisible}
                 onClose={() => setPurchaseModalVisible(false)}
                 onSuccess={fetchIngredients}
                 allIngredients={ingredients}
-            /> */}
+            />
         </div>
     );
 };

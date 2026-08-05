@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Typography, Row, Col, Card, Tabs, Form, Input, Select, Button, Avatar, Divider, message } from 'antd';
+import { Typography, Row, Col, Card, Tabs, Form, Input, Select, Button, Avatar, Divider, message, theme } from 'antd';
 import { UserOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getSettings, updateSettings } from '../services/settings';
@@ -10,6 +10,7 @@ const { Option } = Select;
 
 const Settings: React.FC = () => {
     const { language, setLanguage, t } = useLanguage();
+    const { token } = theme.useToken();
     const [form] = Form.useForm();
     const [loading, setLoading] = useState(false);
     const [settings, setSettingsData] = useState<AppSettings | null>(null);
@@ -98,7 +99,7 @@ const Settings: React.FC = () => {
                                         <div style={{ padding: '24px 0' }}>
                                             <Row gutter={48}>
                                                 <Col xs={24} md={8} style={{ textAlign: 'center', marginBottom: 24 }}>
-                                                    <Avatar size={120} icon={<UserOutlined />} style={{ backgroundColor: '#003eb3', marginBottom: 16 }} />
+                                                    <Avatar size={120} icon={<UserOutlined />} style={{ backgroundColor: token.colorPrimary, marginBottom: 16 }} />
                                                     <br />
                                                     <Button>{settings?.chef_name || t('settings.chefName')}</Button>
                                                 </Col>
@@ -134,12 +135,24 @@ const Settings: React.FC = () => {
                                                                 style={{
                                                                     width: 140,
                                                                     textAlign: 'center',
-                                                                    border: language === 'en' ? '2px solid #003eb3' : '1px solid #f0f0f0',
+                                                                    border: language === 'en' ? `2px solid ${token.colorPrimary}` : '1px solid #f0f0f0',
                                                                     background: language === 'en' ? '#f0f5ff' : 'white'
                                                                 }}
                                                                 onClick={() => handleLanguageChange('en')}
                                                             >
-                                                                <div style={{ fontSize: 24 }}>🇺🇸</div>
+                                                                <div style={{
+                                                                    width: 40,
+                                                                    height: 40,
+                                                                    borderRadius: '50%',
+                                                                    background: language === 'en' ? token.colorPrimary : '#F3F4F6',
+                                                                    color: language === 'en' ? 'white' : '#374151',
+                                                                    display: 'flex',
+                                                                    alignItems: 'center',
+                                                                    justifyContent: 'center',
+                                                                    fontWeight: 700,
+                                                                    fontSize: 14,
+                                                                    margin: '0 auto 12px'
+                                                                }}>EN</div>
                                                                 <Text strong>English</Text>
                                                             </Card>
                                                             <Card
@@ -148,12 +161,24 @@ const Settings: React.FC = () => {
                                                                 style={{
                                                                     width: 140,
                                                                     textAlign: 'center',
-                                                                    border: language === 'es' ? '2px solid #003eb3' : '1px solid #f0f0f0',
+                                                                    border: language === 'es' ? `2px solid ${token.colorPrimary}` : '1px solid #f0f0f0',
                                                                     background: language === 'es' ? '#f0f5ff' : 'white'
                                                                 }}
                                                                 onClick={() => handleLanguageChange('es')}
                                                             >
-                                                                <div style={{ fontSize: 24 }}>🇪🇸</div>
+                                                                <div style={{
+                                                                    width: 40,
+                                                                    height: 40,
+                                                                    borderRadius: '50%',
+                                                                    background: language === 'es' ? token.colorPrimary : '#F3F4F6',
+                                                                    color: language === 'es' ? 'white' : '#374151',
+                                                                    display: 'flex',
+                                                                    alignItems: 'center',
+                                                                    justifyContent: 'center',
+                                                                    fontWeight: 700,
+                                                                    fontSize: 14,
+                                                                    margin: '0 auto 12px'
+                                                                }}>ES</div>
                                                                 <Text strong>Español</Text>
                                                             </Card>
                                                         </div>

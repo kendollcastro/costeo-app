@@ -18,12 +18,12 @@ interface StocktakingViewProps {
 }
 
 const CATEGORIES = [
-    { key: 'meats', label: 'Carnes' },
-    { key: 'seafood', label: 'Mariscos' },
-    { key: 'produce', label: 'Vegetales/Frutas' },
-    { key: 'groceries', label: 'Abarrotes' },
-    { key: 'dairy', label: 'Lácteos' },
-    { key: 'other', label: 'Otros' }
+    { key: 'meats' },
+    { key: 'seafood' },
+    { key: 'produce' },
+    { key: 'groceries' },
+    { key: 'dairy' },
+    { key: 'other' }
 ] as const;
 
 const StocktakingView: React.FC<StocktakingViewProps> = ({
@@ -108,7 +108,7 @@ const StocktakingView: React.FC<StocktakingViewProps> = ({
                         key: cat.key,
                         label: (
                             <span>
-                                {cat.label}
+                                {t(`cat.${cat.key}`)}
                                 <Badge
                                     count={groupedIngredients[cat.key]?.length || 0}
                                     style={{ marginLeft: 8, backgroundColor: activeCategory === cat.key ? '#10B981' : '#E5E7EB', color: activeCategory === cat.key ? 'white' : '#6B7280' }}

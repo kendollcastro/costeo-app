@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Table, Button, Space, Popconfirm, Grid } from 'antd';
-import { EditOutlined, DeleteOutlined } from '@ant-design/icons';
+import { EditOutlined, DeleteOutlined, ExperimentOutlined, InboxOutlined } from '@ant-design/icons';
 import type { Recipe } from '../../types';
 import { useNavigate } from 'react-router-dom';
 
@@ -79,7 +79,7 @@ const RecipeList: React.FC<RecipeListProps> = ({ recipes, loading, onDelete }) =
                     }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                             <div style={{ fontWeight: 600, fontSize: 16, color: '#111827' }}>{recipe.name}</div>
-                            <div style={{ width: 32, height: 32, borderRadius: 8, background: '#F9FAFB', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>🍽️</div>
+                            <div style={{ width: 32, height: 32, borderRadius: 8, background: '#F9FAFB', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ExperimentOutlined style={{ color: '#2563EB', fontSize: 16 }} /></div>
                         </div>
 
                         <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -115,7 +115,7 @@ const RecipeList: React.FC<RecipeListProps> = ({ recipes, loading, onDelete }) =
                 ))}
                 {recipes.length === 0 && (
                     <div style={{ textAlign: 'center', padding: 48, color: '#9CA3AF' }}>
-                        <div style={{ fontSize: 48, marginBottom: 16 }}>🥣</div>
+                        <InboxOutlined style={{ fontSize: 48, marginBottom: 16, color: '#D1D5DB' }} />
                         {t('msg.rule.noResult')}
                     </div>
                 )}

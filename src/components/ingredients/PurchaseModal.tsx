@@ -209,7 +209,8 @@ const PurchaseModal: React.FC<PurchaseModalProps> = ({ visible, onClose, onSucce
                         <InputNumber
                             min={0}
                             style={{ width: '100%' }}
-                            prefix="₡"
+                            formatter={value => formatCurrency(Number(value) || 0).replace(/[^\d.,]/g, '').trim()}
+                            parser={(value: string | undefined) => Number((value || '').replace(/[^\d.]/g, '')) || 0}
                         />
                     </Form.Item>
 

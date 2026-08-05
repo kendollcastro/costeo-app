@@ -1,18 +1,22 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Button, Typography, message, Card, Grid } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined, RobotOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import RecipeList from '../components/recipes/RecipeList';
 import { getRecipes, deleteRecipe } from '../services/recipes';
 import type { Recipe } from '../types';
+import type { ParsedRecipeResult } from '../services/aiService';
 
 const { Title } = Typography;
+
+const RecipeImportModal = React.lazy(() => import('../components/recipes/RecipeImportModal'));
 
 const Recipes: React.FC = () => {
     const { t } = useLanguage();
     const [recipes, setRecipes] = useState<Recipe[]>([]);
     const [loading, setLoading] = useState(false);
+    const [aiModalOpen, setAiModalOpen] = useState(false);
     const navigate = useNavigate();
 
     const fetchRecipes = useCallback(async () => {
@@ -43,6 +47,10 @@ const Recipes: React.FC = () => {
         }
     };
 
+    const handleAiImport = (data: ParsedRecipeResult) => {
+        navigate('/recipes/new', { state: { prefillData: data } });
+    };
+
     const { useBreakpoint } = Grid;
     const screens = useBreakpoint();
     const isMobile = !screens.md;
@@ -67,6 +75,20 @@ const Recipes: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
+                    <Button
+                        icon={<RobotOutlined />}
+                        size="large"
+                        onClick={() => setAiModalOpen(true)}
+                        style={{
+                            borderRadius: 12,
+                            height: 40,
+                            fontWeight: 600,
+                            color: '#8B5CF6',
+                            borderColor: '#C4B5FD'
+                        }}
+                    >
+                        {t('recipe.ai.importButton')}
+                    </Button>
                     <Button
                         type="primary"
                         icon={<PlusOutlined />}
@@ -94,6 +116,14 @@ const Recipes: React.FC = () => {
                     />
                 </Card>
             </div>
+
+            <React.Suspense fallback={null}>
+                <RecipeImportModal
+                    visible={aiModalOpen}
+                    onClose={() => setAiModalOpen(false)}
+                    onSuccess={handleAiImport}
+                />
+            </React.Suspense>
         </div>
     );
 };
