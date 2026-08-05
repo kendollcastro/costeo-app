@@ -1,8 +1,11 @@
 import React, { useEffect } from 'react';
-import { Modal, Form, Input, InputNumber, Select, Button, message } from 'antd';
+import { Modal, Form, Input, InputNumber, Select, Button, message, Typography, Timeline } from 'antd';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { createIngredient, updateIngredient } from '../../services/ingredients';
+import { formatCurrency } from '../../utils/currency';
 import type { Ingredient } from '../../types';
+
+const { Text } = Typography;
 
 interface IngredientModalProps {
     visible: boolean;
@@ -128,6 +131,22 @@ const IngredientModal: React.FC<IngredientModalProps> = ({ visible, onClose, onS
                         style={{ width: '100%' }}
                     />
                 </Form.Item>
+
+                {editingIngredient && (editingIngredient.price_history?.length || 0) > 0 && (
+                    <div style={{ background: '#F9FAFB', padding: 16, borderRadius: 12, marginBottom: 16 }}>
+                        <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 12 }}>{t('ing.modal.priceHistory')}</Text>
+                        <Timeline
+                            items={editingIngredient.price_history!.slice().reverse().map(h => ({
+                                children: (
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                                        <Text style={{ fontSize: 12 }}>{formatCurrency(h.price)}/{editingIngredient.unit}</Text>
+                                        <Text type="secondary" style={{ fontSize: 12 }}>{new Date(h.date).toLocaleDateString()}</Text>
+                                    </div>
+                                )
+                            }))}
+                        />
+                    </div>
+                )}
 
                 <Form.Item>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
