@@ -1,5 +1,6 @@
 import type { Ingredient } from '../types';
 import { v4 as uuidv4 } from 'uuid';
+import { simulateNetworkDelay } from '../utils/simulateNetworkDelay';
 
 const STORAGE_KEY = 'horizon_hill_ingredients';
 
@@ -75,12 +76,12 @@ const setStoredIngredients = (ingredients: Ingredient[]) => {
 
 export const getIngredients = async (): Promise<Ingredient[]> => {
     // Simulate network delay
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await simulateNetworkDelay();
     return getStoredIngredients();
 };
 
 export const createIngredient = async (ingredient: Omit<Ingredient, 'id' | 'created_at'>): Promise<Ingredient> => {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await simulateNetworkDelay();
     const newIngredient: Ingredient = {
         ...ingredient,
         id: uuidv4(),
@@ -93,7 +94,7 @@ export const createIngredient = async (ingredient: Omit<Ingredient, 'id' | 'crea
 };
 
 export const updateIngredient = async (id: string, updates: Partial<Ingredient>): Promise<Ingredient> => {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await simulateNetworkDelay();
     const ingredients = getStoredIngredients();
     const index = ingredients.findIndex(i => i.id === id);
     if (index === -1) throw new Error('Ingredient not found');
@@ -105,7 +106,7 @@ export const updateIngredient = async (id: string, updates: Partial<Ingredient>)
 };
 
 export const deleteIngredient = async (id: string): Promise<void> => {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await simulateNetworkDelay();
     let ingredients = getStoredIngredients();
     ingredients = ingredients.filter(i => i.id !== id);
     setStoredIngredients(ingredients);
@@ -118,7 +119,7 @@ export interface PurchaseItem {
 }
 
 export const registerPurchase = async (items: PurchaseItem[]): Promise<void> => {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await simulateNetworkDelay();
     const ingredients = getStoredIngredients();
 
     items.forEach(item => {

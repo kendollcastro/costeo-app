@@ -1,6 +1,7 @@
 import type { Recipe, RecipeItem } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { getIngredients } from './ingredients';
+import { simulateNetworkDelay } from '../utils/simulateNetworkDelay';
 
 const RECIPES_KEY = 'horizon_hill_recipes';
 const RECIPE_ITEMS_KEY = 'horizon_hill_recipe_items';
@@ -84,12 +85,12 @@ const setStoredData = <T>(key: string, data: T[]) => {
 };
 
 export const getRecipes = async (): Promise<Recipe[]> => {
-    await new Promise(r => setTimeout(r, 500));
+    await simulateNetworkDelay();
     return getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
 };
 
 export const getRecipe = async (id: string): Promise<Recipe> => {
-    await new Promise(r => setTimeout(r, 500));
+    await simulateNetworkDelay();
     const recipes = getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
     const recipe = recipes.find(r => r.id === id);
     if (!recipe) throw new Error('Recipe not found');
@@ -97,7 +98,7 @@ export const getRecipe = async (id: string): Promise<Recipe> => {
 };
 
 export const createRecipe = async (recipe: Omit<Recipe, 'id' | 'created_at'>): Promise<Recipe> => {
-    await new Promise(r => setTimeout(r, 500));
+    await simulateNetworkDelay();
     const newRecipe = {
         ...recipe,
         id: uuidv4(),
@@ -110,7 +111,7 @@ export const createRecipe = async (recipe: Omit<Recipe, 'id' | 'created_at'>): P
 };
 
 export const updateRecipe = async (id: string, updates: Partial<Recipe>): Promise<Recipe> => {
-    await new Promise(r => setTimeout(r, 500));
+    await simulateNetworkDelay();
     const recipes = getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
     const index = recipes.findIndex(r => r.id === id);
     if (index === -1) throw new Error('Recipe not found');
@@ -121,7 +122,7 @@ export const updateRecipe = async (id: string, updates: Partial<Recipe>): Promis
 };
 
 export const deleteRecipe = async (id: string): Promise<void> => {
-    await new Promise(r => setTimeout(r, 500));
+    await simulateNetworkDelay();
     let recipes = getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
     recipes = recipes.filter(r => r.id !== id);
     setStoredData(RECIPES_KEY, recipes);
@@ -135,7 +136,7 @@ export const deleteRecipe = async (id: string): Promise<void> => {
 
 // Recipe Items
 export const getRecipeItems = async (recipeId: string): Promise<RecipeItem[]> => {
-    await new Promise(r => setTimeout(r, 500));
+    await simulateNetworkDelay();
     const items = getStoredData<RecipeItem>(RECIPE_ITEMS_KEY, initialRecipeItems);
     const recipeItems = items.filter(i => i.recipe_id === recipeId);
 
@@ -152,7 +153,7 @@ export const getRecipeItems = async (recipeId: string): Promise<RecipeItem[]> =>
 };
 
 export const saveRecipeItems = async (recipeId: string, items: { ingredient_id: string; quantity: number, unit: string }[]): Promise<void> => {
-    await new Promise(r => setTimeout(r, 500));
+    await simulateNetworkDelay();
 
     // 1. Remove existing items for this recipe (Logic restored)
     let allItems = getStoredData<RecipeItem>(RECIPE_ITEMS_KEY, initialRecipeItems);

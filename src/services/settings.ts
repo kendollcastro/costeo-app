@@ -1,5 +1,6 @@
 import type { AppSettings } from '../types';
 import { invalidateCurrencyCache } from '../utils/currency';
+import { simulateNetworkDelay } from '../utils/simulateNetworkDelay';
 
 const STORAGE_KEY = 'horizon_hill_settings';
 
@@ -33,7 +34,7 @@ export const getSettings = async (): Promise<AppSettings> => {
 
 export const updateSettings = async (updates: Partial<AppSettings>): Promise<AppSettings> => {
     // Simulate async network delay
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await simulateNetworkDelay();
 
     const current = await getSettings();
     const newSettings = {
