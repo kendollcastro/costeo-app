@@ -73,6 +73,26 @@ const IngredientTable: React.FC<IngredientTableProps> = ({
             }
         },
         {
+            title: t('ing.col.stock'),
+            key: 'stock',
+            align: 'right' as const,
+            width: 140,
+            sorter: (a: Ingredient, b: Ingredient) => (a.stock || 0) - (b.stock || 0),
+            render: (_: unknown, record: Ingredient) => {
+                const stock = record.stock || 0;
+                const min = record.min_stock || 0;
+                const low = min > 0 && stock <= min;
+                return (
+                    <Tag
+                        color={low ? 'volcano' : stock > 0 ? 'green' : 'default'}
+                        style={{ borderRadius: 12, fontWeight: 600, margin: 0 }}
+                    >
+                        {stock} {record.unit}
+                    </Tag>
+                );
+            }
+        },
+        {
             title: t('ing.col.waste'),
             key: 'waste_cost',
             align: 'right' as const,
@@ -123,10 +143,16 @@ const IngredientTable: React.FC<IngredientTableProps> = ({
                                 <div>{formatCurrency(ing.price)}</div>
                             </div>
                             <div>
+                                <div style={{ fontSize: 10, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.stock')}</div>
+                                <div style={{ color: (ing.min_stock || 0) > 0 && (ing.stock || 0) <= (ing.min_stock || 0) ? '#EF4444' : '#111827' }}>
+                                    {ing.stock || 0} {ing.unit}
+                                </div>
+                            </div>
+                            <div>
                                 <div style={{ fontSize: 10, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.yield')}</div>
                                 <div style={{ color: ing.yield_percent < 80 ? '#D97706' : '#059669' }}>{ing.yield_percent}%</div>
                             </div>
-                            <div style={{ gridColumn: 'span 2', marginTop: 4 }}>
+                            <div>
                                 <div style={{ fontSize: 10, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.realCost')}</div>
                                 <div style={{ fontWeight: 700, color: '#2563EB' }}>
                                     {formatCurrency((ing.price || 0) / ((ing.yield_percent || 100) > 0 ? (ing.yield_percent || 100) / 100 : 1))}
@@ -160,7 +186,7 @@ const IngredientTable: React.FC<IngredientTableProps> = ({
             dataSource={ingredients}
             rowKey="id"
             loading={loading}
-            scroll={{ x: 1000 }}
+            scroll={{ x: 1100 }}
             pagination={{ pageSize: 10 }}
             className="custom-table-container"
             rowClassName={() => 'custom-row'}
