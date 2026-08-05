@@ -280,6 +280,10 @@ export const translations = {
         'clients.foodCost': 'Food Cost',
         'clients.inventoryValue': 'Inventory Value',
         'clients.lowStock': 'low stock',
+        'clients.diagnose': 'View Diagnosis',
+        'clients.print': 'Print / PDF',
+        'clients.avgMargin': 'Avg Margin',
+        'clients.diagnoseHint': 'A complete profitability report (health status, menu matrix, low stock alerts) will be printed. Choose "Save as PDF" in the print dialog to generate the deliverable.',
         'clients.created': 'Client registered successfully',
 
         // CSV Import
@@ -584,6 +588,10 @@ export const translations = {
         'clients.foodCost': 'Costo de Alimentos',
         'clients.inventoryValue': 'Valor de Inventario',
         'clients.lowStock': 'stock bajo',
+        'clients.diagnose': 'Ver Diagnóstico',
+        'clients.print': 'Imprimir / PDF',
+        'clients.avgMargin': 'Margen Promedio',
+        'clients.diagnoseHint': 'Se imprimirá un reporte completo de rentabilidad (estado de salud, matriz del menú, alertas de stock bajo). Elige "Guardar como PDF" en el diálogo de impresión para generar el entregable.',
         'clients.created': 'Cliente registrado exitosamente',
 
         // Importación CSV

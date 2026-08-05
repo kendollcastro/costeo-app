@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { Typography, Button, Card, Row, Col, Grid, Modal, Form, Input, Select, Space, Tag, message, Empty, Skeleton } from 'antd';
-import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined } from '@ant-design/icons';
+import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined, FileSearchOutlined, PrinterOutlined } from '@ant-design/icons';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useClient } from '../contexts/ClientContext';
 import { getClientSummary } from '../services/clientAnalytics';
+import { buildDiagnosticReport } from '../services/diagnostics';
+import DiagnosticPrintView from '../components/diagnostics/DiagnosticPrintView';
 import { formatCurrency } from '../utils/currency';
 import type { Client } from '../types';
 
@@ -12,7 +15,66 @@ const { Title, Text } = Typography;
 const { useBreakpoint } = Grid;
 const { Option } = Select;
 
-const ClientCard: React.FC<{ client: Client; onClick: () => void }> = ({ client, onClick }) => {
+const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ client, onClose }) => {
+    const { t } = useLanguage();
+    const report = buildDiagnosticReport(client.id, client.name);
+
+    const renderPrint = () => createPortal(
+        <div id="print-area">
+            <DiagnosticPrintView report={report} currency={client.currency} />
+        </div>,
+        document.body
+    );
+
+    return (
+        <>
+            <Modal
+                title={`${t('clients.diagnose')} — ${client.name}`}
+                open
+                onCancel={onClose}
+                width={520}
+                footer={[
+                    <Button key="print" type="primary" icon={<PrinterOutlined />} onClick={() => window.print()} style={{ borderRadius: 10, fontWeight: 600 }}>
+                        {t('clients.print')}
+                    </Button>
+                ]}
+            >
+                <Row gutter={[12, 12]}>
+                    <Col span={12}>
+                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
+                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.foodCost')}</Text>
+                            <Text strong style={{ fontSize: 20, color: report.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>{report.avgFoodCost}%</Text>
+                        </div>
+                    </Col>
+                    <Col span={12}>
+                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
+                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.avgMargin')}</Text>
+                            <Text strong style={{ fontSize: 20, color: '#10B981' }}>{report.avgMargin}%</Text>
+                        </div>
+                    </Col>
+                    <Col span={12}>
+                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
+                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.lowStock')}</Text>
+                            <Text strong style={{ fontSize: 20, color: report.lowStockCount > 0 ? '#EF4444' : '#111827' }}>{report.lowStockCount}</Text>
+                        </div>
+                    </Col>
+                    <Col span={12}>
+                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
+                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.inventoryValue')}</Text>
+                            <Text strong style={{ fontSize: 20 }}>{formatCurrency(report.inventoryValue)}</Text>
+                        </div>
+                    </Col>
+                </Row>
+                <Text type="secondary" style={{ display: 'block', marginTop: 16, fontSize: 13 }}>
+                    {t('clients.diagnoseHint')}
+                </Text>
+            </Modal>
+            {renderPrint()}
+        </>
+    );
+};
+
+const ClientCard: React.FC<{ client: Client; onClick: () => void; onDiagnose: () => void }> = ({ client, onClick, onDiagnose }) => {
     const { t } = useLanguage();
     const summary = getClientSummary(client.id);
 
@@ -89,6 +151,17 @@ const ClientCard: React.FC<{ client: Client; onClick: () => void }> = ({ client,
                     </Tag>
                 )}
             </div>
+
+            <Button
+                type="primary"
+                block
+                ghost
+                icon={<FileSearchOutlined />}
+                onClick={e => { e.stopPropagation(); onDiagnose(); }}
+                style={{ borderRadius: 10, fontWeight: 600, height: 38, borderColor: '#BFDBFE' }}
+            >
+                {t('clients.diagnose')}
+            </Button>
         </Card>
     );
 };
@@ -101,11 +174,16 @@ const Clients: React.FC = () => {
     const isMobile = !screens.md;
 
     const [modalVisible, setModalVisible] = useState(false);
+    const [diagnoseClient, setDiagnoseClient] = useState<Client | null>(null);
     const [form] = Form.useForm();
 
     const handleOpen = (client: Client) => {
         selectClient(client.id);
         navigate('/dashboard');
+    };
+
+    const handleDiagnose = (client: Client) => {
+        setDiagnoseClient(client);
     };
 
     const handleCreate = async () => {
@@ -178,7 +256,7 @@ const Clients: React.FC = () => {
                 <Row gutter={[24, 24]}>
                     {clients.map(client => (
                         <Col key={client.id} xs={24} md={12} lg={8}>
-                            <ClientCard client={client} onClick={() => handleOpen(client)} />
+                            <ClientCard client={client} onClick={() => handleOpen(client)} onDiagnose={() => handleDiagnose(client)} />
                         </Col>
                     ))}
                 </Row>
@@ -219,6 +297,13 @@ const Clients: React.FC = () => {
                     </Form.Item>
                 </Form>
             </Modal>
+
+            {diagnoseClient && (
+                <DiagnosticModal
+                    client={diagnoseClient}
+                    onClose={() => setDiagnoseClient(null)}
+                />
+            )}
         </div>
     );
 };
