@@ -4,6 +4,7 @@ import { PlusOutlined, ExclamationCircleOutlined, ExperimentOutlined } from '@an
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { getIngredients } from '../services/ingredients';
 import { getRecipeSales, getRecipeMonthlyVolumes } from '../services/production';
+import { MIN_PROFIT_MARGIN_PCT } from '../services/menuAnalysis';
 import type { Ingredient } from '../types';
 import { useNavigate, Link } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -180,7 +181,7 @@ const Dashboard: React.FC = () => {
                         title={t('dash.netMargin')}
                         value={avgMargin}
                         suffix="%"
-                        status={Number(avgMargin) >= 40 ? 'up' : 'down'}
+                        status={Number(avgMargin) >= MIN_PROFIT_MARGIN_PCT ? 'up' : 'down'}
                         subtext={`vs 40% ${t('dash.target').toLowerCase()}`}
                         gradient="linear-gradient(135deg, #10B981 0%, #059669 100%)"
                     />

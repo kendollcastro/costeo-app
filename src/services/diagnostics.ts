@@ -1,5 +1,6 @@
 import type { Ingredient, Recipe } from '../types';
 import type { ProductionRecord } from './production';
+import { isProfitable } from './menuAnalysis';
 
 const readClientData = <T>(baseKey: string, clientId: string): T[] => {
     try {
@@ -83,9 +84,8 @@ const classifyRecipes = (recipes: Recipe[], realVolumes: Map<string, number>): R
     const highSalesThreshold = medianSales > 0 ? medianSales : 0;
 
     return analysis.map(r => {
-        const marginPct = r.pricePerPortion > 0 ? (r.marginPerPortion / r.pricePerPortion) * 100 : 0;
         const popular = r.monthlySales >= highSalesThreshold && r.monthlySales > 0;
-        const profitable = marginPct >= 40;
+        const profitable = isProfitable(r.marginPerPortion, r.pricePerPortion);
 
         let status: RecipeAnalysis['status'];
         if (popular && profitable) status = 'star';

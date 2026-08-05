@@ -3,6 +3,7 @@ import { Typography, Row, Col, Card, Slider, Table, Tag, Button, Grid, Empty } f
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Label, Cell } from 'recharts';
 import { DownloadOutlined } from '@ant-design/icons';
 import { getRecipeSales } from '../services/production';
+import { isProfitable } from '../services/menuAnalysis';
 import { formatCurrency } from '../utils/currency';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -18,8 +19,7 @@ const median = (values: number[]): number => {
 
 const classify = (vol: number, margin: number, price: number, avgVolume: number): Category => {
     const popular = vol >= avgVolume && vol > 0;
-    const marginPct = price > 0 ? (margin / price) * 100 : 0;
-    const profitable = marginPct >= 40;
+    const profitable = isProfitable(margin, price);
     if (popular && profitable) return 'Star';
     if (popular) return 'Plowhorse';
     if (profitable) return 'Puzzle';
