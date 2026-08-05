@@ -134,12 +134,17 @@ const MainLayout: React.FC = () => {
                             color: 'white',
                             fontWeight: 'bold'
                         }}>
-                            H
+                            S
                         </div>
                         {!collapsed && (
-                            <Text style={{ color: 'white', fontSize: 18, fontWeight: 600, fontFamily: 'Inter' }}>
-                                {activeClient?.name || appSettings.restaurant_name}
-                            </Text>
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                <Text style={{ color: 'white', fontSize: 18, fontWeight: 700, fontFamily: 'Inter', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+                                    SiwaFood
+                                </Text>
+                                <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, lineHeight: 1.2 }}>
+                                    {t('brand.tagline')}
+                                </Text>
+                            </div>
                         )}
                     </div>
                     <Menu
@@ -208,10 +213,10 @@ const MainLayout: React.FC = () => {
                                     fontWeight: 'bold',
                                     fontSize: 16
                                 }}>
-                                    H
+                                    S
                                 </div>
                                 <Text strong style={{ fontSize: 18, letterSpacing: '-0.02em', color: '#111827' }}>
-                                    {activeClient?.name || appSettings.restaurant_name}
+                                    SiwaFood
                                 </Text>
                             </div>
                         )}

@@ -3,6 +3,7 @@ export const translations = {
         // Sidebar
         'nav.dashboard': 'Dashboard',
         'nav.clients': 'Clients',
+        'brand.tagline': 'Restaurant cost analytics',
         'nav.inventory': 'Inventory',
         'nav.recipes': 'Recipes',
         'nav.profitability': 'Profitability',
@@ -309,6 +310,7 @@ export const translations = {
         // Sidebar
         'nav.dashboard': 'Tablero',
         'nav.clients': 'Clientes',
+        'brand.tagline': 'Analítica de costos para restaurantes',
         'nav.inventory': 'Inventario',
         'nav.recipes': 'Recetas',
         'nav.profitability': 'Rentabilidad',
