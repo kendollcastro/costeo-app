@@ -12,10 +12,13 @@ import {
     SettingOutlined,
     UserOutlined,
     BellOutlined,
-    SearchOutlined
+    SearchOutlined,
+    TeamOutlined,
+    BankOutlined
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useClient } from '../contexts/ClientContext';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -27,6 +30,7 @@ const MainLayout: React.FC = () => {
     const location = useLocation();
     const { token } = antTheme.useToken();
     const { t } = useLanguage();
+    const { activeClient, clients, selectClient } = useClient();
     const screens = useBreakpoint();
     const isMobile = !screens.lg;
 
@@ -39,8 +43,6 @@ const MainLayout: React.FC = () => {
     React.useEffect(() => {
         const loadSettings = async () => {
             try {
-                // Inline import to avoid circular dependencies if any, 
-                // though direct import is fine here.
                 const { getSettings } = await import('../services/settings');
                 const data = await getSettings();
                 setAppSettings({
@@ -52,9 +54,17 @@ const MainLayout: React.FC = () => {
             }
         };
         loadSettings();
-    }, []);
+    }, [activeClient?.id]);
 
     const menuItems: MenuProps['items'] = [
+        {
+            key: '/clients',
+            icon: <TeamOutlined />,
+            label: t('nav.clients'),
+        },
+        {
+            type: 'divider',
+        },
         {
             key: '/dashboard',
             icon: <DashboardOutlined />,
@@ -128,7 +138,7 @@ const MainLayout: React.FC = () => {
                         </div>
                         {!collapsed && (
                             <Text style={{ color: 'white', fontSize: 18, fontWeight: 600, fontFamily: 'Inter' }}>
-                                {appSettings.restaurant_name}
+                                {activeClient?.name || appSettings.restaurant_name}
                             </Text>
                         )}
                     </div>
@@ -201,7 +211,7 @@ const MainLayout: React.FC = () => {
                                     H
                                 </div>
                                 <Text strong style={{ fontSize: 18, letterSpacing: '-0.02em', color: '#111827' }}>
-                                    {appSettings.restaurant_name}
+                                    {activeClient?.name || appSettings.restaurant_name}
                                 </Text>
                             </div>
                         )}
@@ -214,6 +224,42 @@ const MainLayout: React.FC = () => {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                        {!isMobile && (
+                            <Dropdown
+                                trigger={['click']}
+                                placement="bottomRight"
+                                menu={{
+                                    items: clients.map(c => ({
+                                        key: c.id,
+                                        icon: <BankOutlined />,
+                                        label: c.name,
+                                        disabled: c.id === activeClient?.id,
+                                    })),
+                                    onClick: ({ key }) => selectClient(key),
+                                    style: { maxHeight: 400, overflow: 'auto' }
+                                }}
+                            >
+                                <Button
+                                    icon={<BankOutlined />}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        height: 36,
+                                        borderRadius: 10,
+                                        fontWeight: 600,
+                                        borderColor: '#E5E7EB',
+                                        background: '#F9FAFB',
+                                        color: '#111827',
+                                        maxWidth: 220
+                                    }}
+                                >
+                                    <Text ellipsis style={{ maxWidth: 150, fontSize: 14, fontWeight: 600 }}>
+                                        {activeClient?.name || appSettings.restaurant_name}
+                                    </Text>
+                                </Button>
+                            </Dropdown>
+                        )}
                         {!isMobile && <Button type="text" aria-label={t('a11y.search')} icon={<SearchOutlined />} />}
                         <Dropdown
                             trigger={['click']}
@@ -264,7 +310,9 @@ const MainLayout: React.FC = () => {
                         minHeight: 280,
                     }}
                 >
-                    <Outlet />
+                    <div key={activeClient?.id || 'no-client'}>
+                        <Outlet />
+                    </div>
                 </Content>
             </Layout>
 

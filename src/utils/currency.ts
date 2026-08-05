@@ -1,3 +1,5 @@
+import { clientStorageKey } from '../services/clientStorage';
+
 let cachedCurrency: 'crc' | 'usd' | null = null;
 
 const readCurrency = (): 'crc' | 'usd' => {
@@ -5,7 +7,7 @@ const readCurrency = (): 'crc' | 'usd' => {
 
     let currency: 'crc' | 'usd' = 'crc';
     try {
-        const stored = localStorage.getItem('horizon_hill_settings');
+        const stored = localStorage.getItem(clientStorageKey('horizon_hill_settings'));
         if (stored) {
             const settings = JSON.parse(stored);
             if (settings.currency === 'usd' || settings.currency === 'crc') {

@@ -2,9 +2,10 @@ import type { Recipe, RecipeItem } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { getIngredients } from './ingredients';
 import { simulateNetworkDelay } from '../utils/simulateNetworkDelay';
+import { clientStorageKey } from './clientStorage';
 
-const RECIPES_KEY = 'horizon_hill_recipes';
-const RECIPE_ITEMS_KEY = 'horizon_hill_recipe_items';
+const recipesKey = () => clientStorageKey('horizon_hill_recipes');
+const recipeItemsKey = () => clientStorageKey('horizon_hill_recipe_items');
 
 // Seed Data
 const initialRecipes: Recipe[] = [
@@ -86,12 +87,12 @@ const setStoredData = <T>(key: string, data: T[]) => {
 
 export const getRecipes = async (): Promise<Recipe[]> => {
     await simulateNetworkDelay();
-    return getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
+    return getStoredData<Recipe>(recipesKey(), initialRecipes);
 };
 
 export const getRecipe = async (id: string): Promise<Recipe> => {
     await simulateNetworkDelay();
-    const recipes = getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
+    const recipes = getStoredData<Recipe>(recipesKey(), initialRecipes);
     const recipe = recipes.find(r => r.id === id);
     if (!recipe) throw new Error('Recipe not found');
     return recipe;
@@ -104,40 +105,40 @@ export const createRecipe = async (recipe: Omit<Recipe, 'id' | 'created_at'>): P
         id: uuidv4(),
         created_at: new Date().toISOString()
     };
-    const recipes = getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
+    const recipes = getStoredData<Recipe>(recipesKey(), initialRecipes);
     recipes.push(newRecipe);
-    setStoredData(RECIPES_KEY, recipes);
+    setStoredData(recipesKey(), recipes);
     return newRecipe;
 };
 
 export const updateRecipe = async (id: string, updates: Partial<Recipe>): Promise<Recipe> => {
     await simulateNetworkDelay();
-    const recipes = getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
+    const recipes = getStoredData<Recipe>(recipesKey(), initialRecipes);
     const index = recipes.findIndex(r => r.id === id);
     if (index === -1) throw new Error('Recipe not found');
 
     recipes[index] = { ...recipes[index], ...updates };
-    setStoredData(RECIPES_KEY, recipes);
+    setStoredData(recipesKey(), recipes);
     return recipes[index];
 };
 
 export const deleteRecipe = async (id: string): Promise<void> => {
     await simulateNetworkDelay();
-    let recipes = getStoredData<Recipe>(RECIPES_KEY, initialRecipes);
+    let recipes = getStoredData<Recipe>(recipesKey(), initialRecipes);
     recipes = recipes.filter(r => r.id !== id);
-    setStoredData(RECIPES_KEY, recipes);
+    setStoredData(recipesKey(), recipes);
 
     // Cascade delete items
-    let items = getStoredData<RecipeItem>(RECIPE_ITEMS_KEY, initialRecipeItems);
+    let items = getStoredData<RecipeItem>(recipeItemsKey(), initialRecipeItems);
     items = items.filter(i => i.recipe_id !== id);
-    setStoredData(RECIPE_ITEMS_KEY, items);
+    setStoredData(recipeItemsKey(), items);
 };
 
 
 // Recipe Items
 export const getRecipeItems = async (recipeId: string): Promise<RecipeItem[]> => {
     await simulateNetworkDelay();
-    const items = getStoredData<RecipeItem>(RECIPE_ITEMS_KEY, initialRecipeItems);
+    const items = getStoredData<RecipeItem>(recipeItemsKey(), initialRecipeItems);
     const recipeItems = items.filter(i => i.recipe_id === recipeId);
 
     // Join with Ingredient data manually since we are mocking Supabase joins
@@ -156,7 +157,7 @@ export const saveRecipeItems = async (recipeId: string, items: { ingredient_id: 
     await simulateNetworkDelay();
 
     // 1. Remove existing items for this recipe (Logic restored)
-    let allItems = getStoredData<RecipeItem>(RECIPE_ITEMS_KEY, initialRecipeItems);
+    let allItems = getStoredData<RecipeItem>(recipeItemsKey(), initialRecipeItems);
     allItems = allItems.filter(i => i.recipe_id !== recipeId);
 
     // 2. Add new items
@@ -171,7 +172,7 @@ export const saveRecipeItems = async (recipeId: string, items: { ingredient_id: 
     }));
 
     allItems = [...allItems, ...newItems];
-    setStoredData(RECIPE_ITEMS_KEY, allItems);
+    setStoredData(recipeItemsKey(), allItems);
 };
 
 // Production / Inventory Integration

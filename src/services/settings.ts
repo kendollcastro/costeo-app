@@ -1,8 +1,9 @@
 import type { AppSettings } from '../types';
 import { invalidateCurrencyCache } from '../utils/currency';
 import { simulateNetworkDelay } from '../utils/simulateNetworkDelay';
+import { clientStorageKey } from './clientStorage';
 
-const STORAGE_KEY = 'horizon_hill_settings';
+const storageKey = () => clientStorageKey('horizon_hill_settings');
 
 const DEFAULT_SETTINGS: AppSettings = {
     id: 'local-settings',
@@ -19,7 +20,7 @@ export const getSettings = async (): Promise<AppSettings> => {
     // Simulate async network delay
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(storageKey());
     if (stored) {
         try {
             return JSON.parse(stored);
@@ -43,7 +44,7 @@ export const updateSettings = async (updates: Partial<AppSettings>): Promise<App
         updated_at: new Date().toISOString()
     };
 
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(newSettings));
+    localStorage.setItem(storageKey(), JSON.stringify(newSettings));
     invalidateCurrencyCache();
     return newSettings;
 };

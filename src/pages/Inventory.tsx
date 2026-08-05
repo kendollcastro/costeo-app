@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Typography, Button, message, Card, Grid, Input } from 'antd';
-import { PlusOutlined, SearchOutlined, ShoppingCartOutlined, AuditOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined, ShoppingCartOutlined, AuditOutlined, UploadOutlined } from '@ant-design/icons';
 import IngredientTable from '../components/ingredients/IngredientTable';
 import IngredientModal from '../components/ingredients/IngredientModal';
 import PurchaseModal from '../components/ingredients/PurchaseModal';
+import CsvImportModal from '../components/ingredients/CsvImportModal';
 import StocktakingView from '../components/ingredients/StocktakingView';
 import { getIngredients, deleteIngredient, updateIngredient } from '../services/ingredients';
 import type { Ingredient } from '../types';
@@ -21,6 +22,7 @@ const Inventory: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const [modalVisible, setModalVisible] = useState(false);
     const [purchaseModalVisible, setPurchaseModalVisible] = useState(false);
+    const [csvModalVisible, setCsvModalVisible] = useState(false);
     const [editingIngredient, setEditingIngredient] = useState<Ingredient | null>(null);
 
     const [stocktakingMode, setStocktakingMode] = useState(false);
@@ -160,6 +162,21 @@ const Inventory: React.FC = () => {
 
                 <div style={{ display: 'flex', gap: 12, flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
                     <Button
+                        icon={<UploadOutlined />}
+                        onClick={() => setCsvModalVisible(true)}
+                        size="large"
+                        style={{
+                            borderRadius: 12,
+                            height: 40,
+                            fontWeight: 600,
+                            color: '#7C3AED',
+                            borderColor: '#DDD6FE',
+                            background: '#F5F3FF'
+                        }}
+                    >
+                        {t('inv.button.import')}
+                    </Button>
+                    <Button
                         icon={<AuditOutlined />}
                         onClick={handleStartStocktaking}
                         size="large"
@@ -230,6 +247,12 @@ const Inventory: React.FC = () => {
                 onClose={() => setPurchaseModalVisible(false)}
                 onSuccess={fetchIngredients}
                 allIngredients={ingredients}
+            />
+
+            <CsvImportModal
+                visible={csvModalVisible}
+                onClose={() => setCsvModalVisible(false)}
+                onSuccess={fetchIngredients}
             />
         </div>
     );

@@ -1,8 +1,9 @@
 import type { Ingredient } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { simulateNetworkDelay } from '../utils/simulateNetworkDelay';
+import { clientStorageKey } from './clientStorage';
 
-const STORAGE_KEY = 'horizon_hill_ingredients';
+const storageKey = () => clientStorageKey('horizon_hill_ingredients');
 
 // Seed data
 const initialIngredients: Ingredient[] = [
@@ -37,9 +38,9 @@ const initialIngredients: Ingredient[] = [
 ];
 
 const getStoredIngredients = (): Ingredient[] => {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(storageKey());
     if (!stored) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initialIngredients));
+        localStorage.setItem(storageKey(), JSON.stringify(initialIngredients));
         return initialIngredients;
     }
 
@@ -48,7 +49,7 @@ const getStoredIngredients = (): Ingredient[] => {
     try {
         parsed = JSON.parse(stored);
     } catch {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initialIngredients));
+        localStorage.setItem(storageKey(), JSON.stringify(initialIngredients));
         return initialIngredients;
     }
     let changed = false;
@@ -64,14 +65,14 @@ const getStoredIngredients = (): Ingredient[] => {
     });
 
     if (changed) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        localStorage.setItem(storageKey(), JSON.stringify(parsed));
     }
 
     return parsed;
 };
 
 const setStoredIngredients = (ingredients: Ingredient[]) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(ingredients));
+    localStorage.setItem(storageKey(), JSON.stringify(ingredients));
 };
 
 export const getIngredients = async (): Promise<Ingredient[]> => {

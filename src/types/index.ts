@@ -44,6 +44,16 @@ export interface RecipeItem {
     ingredient?: Ingredient; // Joined
 }
 
+export interface Client {
+    id: string;
+    name: string;
+    location?: string;
+    currency: 'usd' | 'crc';
+    language: 'en' | 'es';
+    chef_name?: string;
+    created_at: string;
+}
+
 export interface AppSettings {
     id?: string;
     chef_name: string;

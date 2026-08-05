@@ -6,7 +6,8 @@ import {
     ContainerOutlined,
     ExperimentOutlined,
     LineChartOutlined,
-    UserOutlined
+    UserOutlined,
+    TeamOutlined
 } from '@ant-design/icons';
 import { theme } from 'antd';
 
@@ -16,6 +17,7 @@ const MobileNav: React.FC = () => {
     const { t } = useLanguage();
 
     const navItems = [
+        { key: '/clients', icon: <TeamOutlined />, label: t('nav.clients') },
         { key: '/dashboard', icon: <AppstoreOutlined />, label: t('nav.dashboard') },
         { key: '/inventory', icon: <ContainerOutlined />, label: t('nav.inventory') },
         { key: '/recipes', icon: <ExperimentOutlined />, label: t('nav.recipes') },
@@ -52,7 +54,7 @@ const MobileNav: React.FC = () => {
                             justifyContent: 'center',
                             color: isActive ? token.colorPrimary : '#9CA3AF',
                             textDecoration: 'none',
-                            width: '20%'
+                            width: '16.66%'
                         }}
                     >
                         <div style={{ fontSize: 20, marginBottom: 2 }}>{item.icon}</div>

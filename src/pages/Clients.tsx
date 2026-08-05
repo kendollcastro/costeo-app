@@ -1,0 +1,226 @@
+import React, { useState } from 'react';
+import { Typography, Button, Card, Row, Col, Grid, Modal, Form, Input, Select, Space, Tag, message, Empty, Skeleton } from 'antd';
+import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
+import { useLanguage } from '../contexts/LanguageContext';
+import { useClient } from '../contexts/ClientContext';
+import { getClientSummary } from '../services/clientAnalytics';
+import { formatCurrency } from '../utils/currency';
+import type { Client } from '../types';
+
+const { Title, Text } = Typography;
+const { useBreakpoint } = Grid;
+const { Option } = Select;
+
+const ClientCard: React.FC<{ client: Client; onClick: () => void }> = ({ client, onClick }) => {
+    const { t } = useLanguage();
+    const summary = getClientSummary(client.id);
+
+    return (
+        <Card
+            hoverable
+            variant="borderless"
+            onClick={onClick}
+            style={{
+                borderRadius: 16,
+                boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                cursor: 'pointer',
+                height: '100%'
+            }}
+        >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 12,
+                        background: 'linear-gradient(135deg, #3B82F6 0%, #2563EB 100%)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'white',
+                        fontSize: 18,
+                        fontWeight: 700
+                    }}>
+                        {client.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div>
+                        <Title level={5} style={{ margin: 0, fontWeight: 700 }}>{client.name}</Title>
+                        <Space size={6} style={{ fontSize: 12, color: '#6B7280' }}>
+                            {client.location && <span><GlobalOutlined style={{ marginRight: 4 }} />{client.location}</span>}
+                            <span>{client.currency.toUpperCase()}</span>
+                        </Space>
+                    </div>
+                </div>
+                <RightOutlined style={{ color: '#9CA3AF' }} />
+            </div>
+
+            <Row gutter={[8, 8]} style={{ marginBottom: 16 }}>
+                <Col span={12}>
+                    <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
+                        <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
+                            {t('clients.foodCost')}
+                        </Text>
+                        <Text strong style={{ fontSize: 18, color: summary.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>
+                            {summary.avgFoodCost || '—'}%
+                        </Text>
+                    </div>
+                </Col>
+                <Col span={12}>
+                    <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
+                        <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
+                            {t('clients.inventoryValue')}
+                        </Text>
+                        <Text strong style={{ fontSize: 18 }}>{formatCurrency(summary.inventoryValue)}</Text>
+                    </div>
+                </Col>
+            </Row>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+                <Tag icon={<ExperimentOutlined />} style={{ borderRadius: 8, background: '#EFF6FF', border: 'none', color: '#2563EB' }}>
+                    {summary.recipeCount} {t('nav.recipes')}
+                </Tag>
+                <Tag icon={<StockOutlined />} style={{ borderRadius: 8, background: '#F9FAFB', border: 'none', color: '#6B7280' }}>
+                    {summary.ingredientCount} {t('nav.inventory')}
+                </Tag>
+                {summary.lowStockCount > 0 && (
+                    <Tag icon={<WarningOutlined />} style={{ borderRadius: 8, background: '#FEF2F2', border: 'none', color: '#EF4444' }}>
+                        {summary.lowStockCount} {t('clients.lowStock')}
+                    </Tag>
+                )}
+            </div>
+        </Card>
+    );
+};
+
+const Clients: React.FC = () => {
+    const { t } = useLanguage();
+    const { clients, loading, selectClient, addClient } = useClient();
+    const navigate = useNavigate();
+    const screens = useBreakpoint();
+    const isMobile = !screens.md;
+
+    const [modalVisible, setModalVisible] = useState(false);
+    const [form] = Form.useForm();
+
+    const handleOpen = (client: Client) => {
+        selectClient(client.id);
+        navigate('/dashboard');
+    };
+
+    const handleCreate = async () => {
+        try {
+            const values = await form.validateFields();
+            await addClient({
+                name: values.name,
+                location: values.location || '',
+                currency: values.currency,
+                language: values.language,
+                chef_name: values.chef_name || '',
+            });
+            message.success(t('clients.created'));
+            setModalVisible(false);
+            form.resetFields();
+        } catch (error) {
+            if (error && typeof error === 'object' && 'errorFields' in error) return;
+            console.error(error);
+            message.error(t('prod.msg.fail'));
+        }
+    };
+
+    return (
+        <div style={{ padding: isMobile ? 0 : '0px', paddingBottom: isMobile ? 80 : 0 }}>
+            <div className="glass-toolbar" style={{
+                marginBottom: 24,
+                padding: isMobile ? '20px' : '24px 32px',
+                borderRadius: 24,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: isMobile ? 'stretch' : 'center',
+                flexDirection: isMobile ? 'column' : 'row',
+                gap: isMobile ? 16 : 0
+            }}>
+                <div>
+                    <Title level={2} style={{ margin: 0, color: '#111827', letterSpacing: '-0.03em' }}>{t('nav.clients')}</Title>
+                    <Text type="secondary" style={{ fontSize: 16 }}>{t('clients.subtitle')}</Text>
+                </div>
+                <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setModalVisible(true)}
+                    size="large"
+                    style={{ borderRadius: 12, height: 44, fontWeight: 600, boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)' }}
+                >
+                    {t('clients.new')}
+                </Button>
+            </div>
+
+            {loading ? (
+                <Row gutter={[24, 24]}>
+                    {[1, 2, 3].map(i => (
+                        <Col key={i} xs={24} md={12} lg={8}>
+                            <Card variant="borderless" style={{ borderRadius: 16 }}>
+                                <Skeleton active paragraph={{ rows: 4 }} />
+                            </Card>
+                        </Col>
+                    ))}
+                </Row>
+            ) : clients.length === 0 ? (
+                <Empty
+                    style={{ marginTop: 80 }}
+                    description={<Text type="secondary" style={{ fontSize: 15 }}>{t('clients.empty')}</Text>}
+                >
+                    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalVisible(true)}>
+                        {t('clients.new')}
+                    </Button>
+                </Empty>
+            ) : (
+                <Row gutter={[24, 24]}>
+                    {clients.map(client => (
+                        <Col key={client.id} xs={24} md={12} lg={8}>
+                            <ClientCard client={client} onClick={() => handleOpen(client)} />
+                        </Col>
+                    ))}
+                </Row>
+            )}
+
+            <Modal
+                title={t('clients.newTitle')}
+                open={modalVisible}
+                onCancel={() => setModalVisible(false)}
+                onOk={handleCreate}
+                okText={t('clients.create')}
+                cancelText={t('ing.modal.cancel')}
+                destroyOnClose
+            >
+                <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+                    <Form.Item name="name" label={t('clients.name')} rules={[{ required: true, message: t('msg.required') }]}>
+                        <Input placeholder={t('clients.namePlaceholder')} prefix={<BankOutlined style={{ color: '#9CA3AF' }} />} style={{ height: 40, borderRadius: 10 }} />
+                    </Form.Item>
+                    <Form.Item name="location" label={t('clients.location')}>
+                        <Input placeholder={t('clients.locationPlaceholder')} prefix={<GlobalOutlined style={{ color: '#9CA3AF' }} />} style={{ height: 40, borderRadius: 10 }} />
+                    </Form.Item>
+                    <Space size={16} style={{ display: 'flex', width: '100%' }}>
+                        <Form.Item name="currency" label={t('clients.currency')} initialValue="usd" style={{ flex: 1 }}>
+                            <Select style={{ height: 40 }}>
+                                <Option value="usd">USD — $</Option>
+                                <Option value="crc">CRC — ₡</Option>
+                            </Select>
+                        </Form.Item>
+                        <Form.Item name="language" label={t('clients.language')} initialValue="es" style={{ flex: 1 }}>
+                            <Select style={{ height: 40 }}>
+                                <Option value="en">{t('clients.langEn')}</Option>
+                                <Option value="es">{t('clients.langEs')}</Option>
+                            </Select>
+                        </Form.Item>
+                    </Space>
+                    <Form.Item name="chef_name" label={t('clients.chef')}>
+                        <Input placeholder={t('clients.chefPlaceholder')} style={{ height: 40, borderRadius: 10 }} />
+                    </Form.Item>
+                </Form>
+            </Modal>
+        </div>
+    );
+};
+
+export default Clients;
