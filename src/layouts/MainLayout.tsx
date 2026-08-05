@@ -29,7 +29,7 @@ const MainLayout: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { token } = antTheme.useToken();
-    const { t } = useLanguage();
+    const { t, language, setLanguage } = useLanguage();
     const { activeClient, clients, selectClient } = useClient();
     const screens = useBreakpoint();
     const isMobile = !screens.lg;
@@ -71,6 +71,14 @@ const MainLayout: React.FC = () => {
         };
         loadSettings();
     }, [activeClient?.id]);
+
+    // Keep the UI language in sync with the active client
+    React.useEffect(() => {
+        if (activeClient?.language && activeClient.language !== language) {
+            setLanguage(activeClient.language);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeClient?.language]);
 
     const menuItems: MenuProps['items'] = [
         {
