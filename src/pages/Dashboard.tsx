@@ -111,8 +111,15 @@ const Dashboard: React.FC = () => {
         : '0.0';
 
     const avgTargetCost = sales.length > 0
-        ? (sales.reduce((acc, s) => acc + (s.recipe.target_cost_percent || 0), 0) / sales.length).toFixed(1)
+        ? (sales.reduce((acc, s) => acc + s.recipe.target_cost_percent, 0) / sales.length).toFixed(1)
         : 0;
+
+    const realFoodCost = (() => {
+        const withCosts = sales.filter(s => (s.recipe.cost_per_portion ?? 0) > 0 && (s.recipe.price_per_portion ?? 0) > 0);
+        if (withCosts.length === 0) return null;
+        const avg = withCosts.reduce((acc, s) => acc + ((s.recipe.cost_per_portion ?? 0) / (s.recipe.price_per_portion ?? 1)) * 100, 0) / withCosts.length;
+        return avg.toFixed(1);
+    })();
 
     // Inventory value: sum of stock * price per ingredient
     const inventoryValue = ingredients.reduce((acc, ing) => acc + (ing.stock || 0) * (ing.price || 0), 0);
@@ -171,8 +178,9 @@ const Dashboard: React.FC = () => {
                 <Col xs={24} sm={12} lg={6}>
                     <MetricCard
                         title={t('dash.avgCost')}
-                        value={avgTargetCost}
+                        value={realFoodCost !== null ? realFoodCost : avgTargetCost}
                         suffix="%"
+                        subtext={realFoodCost !== null ? `vs ${avgTargetCost}% ${t('dash.target').toLowerCase()}` : t('dash.estimate_only')}
                         gradient="linear-gradient(135deg, #3B82F6 0%, #2563EB 100%)"
                     />
                 </Col>
