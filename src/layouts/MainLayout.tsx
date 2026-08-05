@@ -39,6 +39,22 @@ const MainLayout: React.FC = () => {
         chef_name: 'Chef Julian',
         restaurant_name: 'Horizon Hill'
     });
+    const [lowStockItems, setLowStockItems] = useState<{ name: string; stock: number; min_stock: number; unit: string }[]>([]);
+    const lowStockCount = lowStockItems.length;
+    React.useEffect(() => {
+        const loadLowStock = async () => {
+            try {
+                const { getIngredients } = await import('../services/ingredients');
+                const ings = await getIngredients();
+                setLowStockItems(ings
+                    .filter(ing => (ing.min_stock || 0) > 0 && (ing.stock || 0) <= (ing.min_stock || 0))
+                    .map(ing => ({ name: ing.name, stock: ing.stock || 0, min_stock: ing.min_stock || 0, unit: ing.unit })));
+            } catch (e) {
+                console.error(e);
+            }
+        };
+        loadLowStock();
+    }, [activeClient?.id]);
 
     React.useEffect(() => {
         const loadSettings = async () => {
@@ -273,12 +289,17 @@ const MainLayout: React.FC = () => {
                                 <div style={{ background: 'white', borderRadius: 8, boxShadow: '0 4px 12px rgba(0,0,0,0.15)', width: 320, padding: 0, overflow: 'hidden' }}>
                                     <div style={{ padding: '12px 16px', borderBottom: '1px solid #f0f0f0', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                         <span>{t('notif.title')}</span>
-                                        <Badge count={2} style={{ backgroundColor: '#EF4444' }} />
+                                        <Badge count={lowStockCount} style={{ backgroundColor: '#EF4444' }} />
                                     </div>
                                     <List
                                         itemLayout="horizontal"
                                         dataSource={[
-                                            { title: t('dash.cost_alert'), desc: t('dash.significant_increase'), time: '10 min', color: '#EF4444' },
+                                            ...lowStockItems.slice(0, 5).map(ing => ({
+                                                title: ing.name,
+                                                desc: `${t('dash.stock_alert')} ${ing.stock} ${ing.unit}`,
+                                                time: ing.min_stock > 0 ? `${t('dash.min')} ${ing.min_stock}` : '',
+                                                color: '#EF4444'
+                                            })),
                                             { title: t('notif.feature.title'), desc: t('notif.feature.desc'), time: '1 hr', color: '#10B981' }
                                         ]}
                                         renderItem={(item, index) => (

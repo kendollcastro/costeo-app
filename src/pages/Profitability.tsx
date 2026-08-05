@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Typography, Row, Col, Card, Slider, Table, Tag, Button, Grid } from 'antd';
+import { Typography, Row, Col, Card, Slider, Table, Tag, Button, Grid, Empty } from 'antd';
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Label, Cell } from 'recharts';
 import { DownloadOutlined } from '@ant-design/icons';
 import { getRecipeSales } from '../services/production';
@@ -9,6 +9,22 @@ import { useLanguage } from '../contexts/LanguageContext';
 const { Title, Text } = Typography;
 
 type Category = 'Star' | 'Plowhorse' | 'Puzzle' | 'Dog';
+
+const median = (values: number[]): number => {
+    if (values.length === 0) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+};
+
+const classify = (vol: number, margin: number, price: number, avgVolume: number): Category => {
+    const popular = vol >= avgVolume && vol > 0;
+    const marginPct = price > 0 ? (margin / price) * 100 : 0;
+    const profitable = marginPct >= 40;
+    if (popular && profitable) return 'Star';
+    if (popular) return 'Plowhorse';
+    if (profitable) return 'Puzzle';
+    return 'Dog';
+};
 
 interface SalesData {
     id: string;
@@ -30,15 +46,10 @@ const Profitability: React.FC = () => {
         priceIncrease: 0
     });
 
-    const avgVolume = 120;
-    const avgMargin = 4500;
+    const avgVolume = median(data.map(d => d.x));
+    const avgMargin = median(data.map(d => d.y));
 
-    const getCategory = (vol: number, margin: number): Category => {
-        if (vol >= avgVolume && margin >= avgMargin) return 'Star';
-        if (vol >= avgVolume && margin < avgMargin) return 'Plowhorse';
-        if (vol < avgVolume && margin >= avgMargin) return 'Puzzle';
-        return 'Dog';
-    };
+    const getCategory = (vol: number, margin: number, price: number): Category => classify(vol, margin, price, avgVolume);
 
     const COLORS: Record<Category, string> = {
         'Star': '#10B981', // Green
@@ -64,7 +75,7 @@ const Profitability: React.FC = () => {
                         x: volume, // Popularity (Sales Volume)
                         y: margin, // Profitability (Contribution Margin)
                         z: 10, // Bubble size
-                        category: getCategory(volume, margin),
+                        category: classify(volume, margin, price, 0),
                         // Store raw for calculations
                         price,
                         cost,
@@ -133,7 +144,7 @@ const Profitability: React.FC = () => {
         return {
             ...d,
             y: adjustedMargin,
-            category: getCategory(d.x, adjustedMargin)
+            category: getCategory(d.x, adjustedMargin, adjustedPrice)
         };
     });
 
@@ -186,6 +197,13 @@ const Profitability: React.FC = () => {
                 {/* Menu Engineering Matrix */}
                 <Col xs={24} lg={16}>
                     <Card title={t('prof.matrix.title')} variant="borderless" style={{ height: isMobile ? 400 : 500, borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }} headStyle={{ borderBottom: '1px solid #F3F4F6' }}>
+                        {displayData.length === 0 ? (
+                            <Empty
+                                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                description={<Text type="secondary" style={{ fontSize: 13 }}>{t('dash.no_sales')}</Text>}
+                                style={{ height: '90%', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
+                            />
+                        ) : (
                         <ResponsiveContainer width="100%" height="90%">
                             <ScatterChart margin={{ top: 20, right: 20, bottom: 20, left: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" />
@@ -219,6 +237,7 @@ const Profitability: React.FC = () => {
                                 </Scatter>
                             </ScatterChart>
                         </ResponsiveContainer>
+                        )}
                         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: isMobile ? 0 : -20, flexWrap: 'wrap' }}>
                             {(Object.keys(COLORS) as Category[]).map(cat => (
                                 <div key={cat} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

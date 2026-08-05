@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Typography, Row, Col, Card, Tag, Button, Grid } from 'antd';
+import { Typography, Row, Col, Card, Tag, Button, Grid, Empty } from 'antd';
 import { PlusOutlined, ExclamationCircleOutlined, ExperimentOutlined } from '@ant-design/icons';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { getRecipes } from '../services/recipes';
 import { getIngredients } from '../services/ingredients';
-import type { Recipe, Ingredient } from '../types';
+import { getRecipeSales, getRecipeMonthlyVolumes } from '../services/production';
+import type { Ingredient } from '../types';
 import { useNavigate, Link } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatCurrency } from '../utils/currency';
@@ -24,8 +24,6 @@ interface MetricCardProps {
 }
 
 const MetricCard: React.FC<MetricCardProps> = ({ title, value, prefix = '', suffix = '', status, subtext, color = '#111827', gradient }) => {
-    const { t } = useLanguage();
-
     return (
         <Card
             variant="borderless"
@@ -48,18 +46,17 @@ const MetricCard: React.FC<MetricCardProps> = ({ title, value, prefix = '', suff
                 }}>
                     {title}
                 </Text>
-                {status && (
+                {subtext && (
                     <Tag
-                        color={status === 'up' ? 'green' : 'red'}
                         style={{
                             borderRadius: 12,
                             border: 0,
-                            background: gradient ? 'rgba(255,255,255,0.2)' : undefined,
-                            color: gradient ? 'white' : undefined,
+                            background: gradient ? 'rgba(255,255,255,0.2)' : '#F3F4F6',
+                            color: gradient ? 'white' : (status === 'up' ? '#059669' : '#6B7280'),
                             fontWeight: 600
                         }}
                     >
-                        {status === 'up' ? '+' : '-'}{subtext}%
+                        {subtext}
                     </Tag>
                 )}
             </div>
@@ -67,16 +64,14 @@ const MetricCard: React.FC<MetricCardProps> = ({ title, value, prefix = '', suff
                 <Typography.Title level={2} style={{ margin: 0, color: gradient ? 'white' : color }}>
                     {prefix}{value}{suffix}
                 </Typography.Title>
-                <Text style={{ fontSize: 12, color: gradient ? 'rgba(255,255,255,0.8)' : '#9CA3AF' }}>
-                    {status === 'up' ? t('dash.target') + ' 20%' : t('dash.updated_just_now')}
-                </Text>
             </div>
         </Card>
     );
 };
 
 const Dashboard: React.FC = () => {
-    const [recipes, setRecipes] = useState<Recipe[]>([]);
+    const [sales, setSales] = useState<Awaited<ReturnType<typeof getRecipeSales>>>([]);
+    const [volumes, setVolumes] = useState<Awaited<ReturnType<typeof getRecipeMonthlyVolumes>>>([]);
     const [ingredients, setIngredients] = useState<Ingredient[]>([]);
     const navigate = useNavigate();
     const screens = useBreakpoint();
@@ -85,8 +80,9 @@ const Dashboard: React.FC = () => {
     useEffect(() => {
         const loadData = async () => {
             try {
-                const [data, ing] = await Promise.all([getRecipes(), getIngredients()]);
-                setRecipes(data);
+                const [salesData, volumeData, ing] = await Promise.all([getRecipeSales(), getRecipeMonthlyVolumes(), getIngredients()]);
+                setSales(salesData);
+                setVolumes(volumeData);
                 setIngredients(ing);
             } catch (error) {
                 console.error(error);
@@ -96,26 +92,42 @@ const Dashboard: React.FC = () => {
     }, []);
 
     // metrics
-    const recipeCount = recipes.length;
-    const avgTargetCost = recipes.length > 0
-        ? (recipes.reduce((acc, r) => acc + (r.target_cost_percent || 0), 0) / recipes.length).toFixed(1)
+    const recipeCount = sales.length;
+
+    const realSales = sales.filter(s => s.source === 'real');
+    const realCount = realSales.length;
+    const totalSold = realSales.reduce((acc, s) => acc + s.quantity, 0);
+
+    const margins = sales
+        .filter(s => s.recipe.price_per_portion && s.recipe.price_per_portion > 0)
+        .map(s => {
+            const price = s.recipe.price_per_portion || 0;
+            const cost = s.recipe.cost_per_portion || 0;
+            return price > 0 ? ((price - cost) / price) * 100 : 0;
+        });
+    const avgMargin = margins.length > 0
+        ? (margins.reduce((a, b) => a + b, 0) / margins.length).toFixed(1)
+        : '0.0';
+
+    const avgTargetCost = sales.length > 0
+        ? (sales.reduce((acc, s) => acc + (s.recipe.target_cost_percent || 0), 0) / sales.length).toFixed(1)
         : 0;
 
     // Inventory value: sum of stock * price per ingredient
     const inventoryValue = ingredients.reduce((acc, ing) => acc + (ing.stock || 0) * (ing.price || 0), 0);
 
-    // Mock trend data
-    const data = [
-        { name: 'Wk 01', cost: 24 },
-        { name: 'Wk 02', cost: 22 },
-        { name: 'Wk 03', cost: 28 },
-        { name: 'Wk 04', cost: 26 },
-        { name: 'Wk 05', cost: 35 }, // Peak
-        { name: 'Wk 06', cost: 28 },
-        { name: 'Wk 07', cost: 38 },
-    ];
+    // Trend data from real production: food cost % by month
+    const trendData = volumes
+        .filter(v => v.quantity > 0 && v.totalCost > 0)
+        .map(v => {
+            const salesFor = sales.find(s => s.recipe.id === v.recipeId);
+            const revenue = (salesFor?.recipe.price_per_portion || 0) * v.quantity;
+            const costPct = revenue > 0 ? Math.round((v.totalCost / revenue) * 1000) / 10 : 0;
+            return { name: v.month, cost: costPct };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
 
-
+    const data = trendData.length > 0 ? trendData.slice(-7) : [];
 
     const { t } = useLanguage();
 
@@ -147,7 +159,7 @@ const Dashboard: React.FC = () => {
                         </div>
                         <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase' }}>{t('dash.avg_margin')}</div>
-                            <div style={{ fontWeight: 600, fontSize: 16, color: '#10B981' }}>+18.2%</div>
+                            <div style={{ fontWeight: 600, fontSize: 16, color: '#10B981' }}>{avgMargin}%</div>
                         </div>
                     </div>
                 </div>
@@ -160,18 +172,16 @@ const Dashboard: React.FC = () => {
                         title={t('dash.avgCost')}
                         value={avgTargetCost}
                         suffix="%"
-                        status="down"
-                        subtext="1.2"
                         gradient="linear-gradient(135deg, #3B82F6 0%, #2563EB 100%)"
                     />
                 </Col>
                 <Col xs={24} sm={12} lg={6}>
                     <MetricCard
                         title={t('dash.netMargin')}
-                        value="18.2"
+                        value={avgMargin}
                         suffix="%"
-                        status="up"
-                        subtext="0.8"
+                        status={Number(avgMargin) >= 40 ? 'up' : 'down'}
+                        subtext={`vs 40% ${t('dash.target').toLowerCase()}`}
                         gradient="linear-gradient(135deg, #10B981 0%, #059669 100%)"
                     />
                 </Col>
@@ -179,16 +189,13 @@ const Dashboard: React.FC = () => {
                     <MetricCard
                         title={t('dash.inventory')}
                         value={formatCurrency(inventoryValue)}
-                        status="up"
-                        subtext="3.4"
                     />
                 </Col>
                 <Col xs={24} sm={12} lg={6}>
                     <MetricCard
                         title={t('dash.activeRecipes')}
-                        value={recipeCount}
-                        status="up"
-                        subtext="4"
+                        value={realCount > 0 ? `${totalSold} / ${recipeCount}` : recipeCount}
+                        subtext={realCount > 0 ? `${realCount} ${t('prof.source.real').toLowerCase()}` : t('dash.estimate_only')}
                     />
                 </Col>
             </Row>
@@ -203,6 +210,13 @@ const Dashboard: React.FC = () => {
                         style={{ borderRadius: 16, height: '100%' }}
                     >
                         <div style={{ height: 320, width: '100%' }}>
+                            {data.length === 0 ? (
+                                <Empty
+                                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                    description={<Text type="secondary" style={{ fontSize: 13 }}>{t('dash.no_trend_data')}</Text>}
+                                    style={{ height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
+                                />
+                            ) : (
                             <ResponsiveContainer width="100%" height="100%">
                                 <AreaChart data={data}>
                                     <defs>
@@ -228,16 +242,16 @@ const Dashboard: React.FC = () => {
                                     />
                                 </AreaChart>
                             </ResponsiveContainer>
+                            )}
                         </div>
                     </Card>
                 </Col>
                 <Col span={isMobile ? 24 : 9}>
-                    {/* Price Watch Widget */}
+                    {/* Cost Watch Widget */}
                     <Card
                         title={
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <span style={{ fontSize: 16, fontWeight: 600 }}>{t('dash.price_watch')}</span>
-                                <Tag color="orange" style={{ borderRadius: 12, fontSize: 10, margin: 0 }}>{t('dash.live')}</Tag>
                             </div>
                         }
                         variant="borderless"
@@ -246,62 +260,71 @@ const Dashboard: React.FC = () => {
                         extra={<Button type="link" size="small" onClick={() => navigate('/inventory')}>{t('dash.view_all')}</Button>}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                            {[
-                                { name: 'Avocado Hass', price: 2800, change: 15.2, trend: 'up' },
-                                { name: 'Beef Tenderloin', price: 14500, change: 5.4, trend: 'up' },
-                                { name: 'Lime', price: 1200, change: -2.1, trend: 'down' },
-                            ].map((item, i) => (
-                                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: i < 2 ? '1px solid #F9FAFB' : 'none' }}>
-                                    <div>
-                                        <Text strong style={{ display: 'block', fontSize: 14 }}>{item.name}</Text>
-                                        <Text type="secondary" style={{ fontSize: 12 }}>{formatCurrency(item.price)}/kg</Text>
-                                    </div>
-                                    <div style={{ textAlign: 'right' }}>
-                                        <Tag
-                                            color={item.trend === 'up' ? 'volcano' : 'green'}
-                                            style={{ margin: 0, borderRadius: 12, fontWeight: 600 }}
-                                        >
-                                            {item.trend === 'up' ? '↗' : '↘'} {Math.abs(item.change)}%
+                            {ingredients
+                                .slice()
+                                .sort((a, b) => ((b.stock || 0) * (b.price || 0)) - ((a.stock || 0) * (a.price || 0)))
+                                .slice(0, 3)
+                                .map((item, i) => (
+                                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: i < 2 ? '1px solid #F9FAFB' : 'none' }}>
+                                        <div>
+                                            <Text strong style={{ display: 'block', fontSize: 14 }}>{item.name}</Text>
+                                            <Text type="secondary" style={{ fontSize: 12 }}>{formatCurrency(item.price)}/{item.unit}</Text>
+                                        </div>
+                                        <Tag color={((item.stock || 0) * (item.price || 0)) > 0 ? 'geekblue' : 'default'} style={{ margin: 0, borderRadius: 12, fontWeight: 600 }}>
+                                            {formatCurrency((item.stock || 0) * (item.price || 0))}
                                         </Tag>
                                     </div>
-                                </div>
-                            ))}
+                                ))}
+                            {ingredients.length === 0 && (
+                                <Text type="secondary" style={{ fontSize: 13 }}>{t('dash.no_ingredients')}</Text>
+                            )}
                         </div>
 
-                        {/* Mini Top Recipes List (Simplified) */}
+                        {/* Mini Top Recipes List */}
                         <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #F3F4F6' }}>
                             <Text strong type="secondary" style={{ fontSize: 12, textTransform: 'uppercase' }}>{t('dash.top_performers')}</Text>
                             <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                {recipes.slice(0, 3).map(recipe => (
+                                {sales.slice().sort((a, b) => b.quantity - a.quantity).slice(0, 3).map(({ recipe, quantity }) => (
                                     <Link key={recipe.id} to={`/recipes/${recipe.id}`} style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }} className="hover:opacity-75 transition-opacity">
                                         <div style={{ width: 32, height: 32, borderRadius: 8, background: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><ExperimentOutlined style={{ color: '#2563EB', fontSize: 16 }} /></div>
                                         <Text style={{ flex: 1, fontSize: 13 }} ellipsis>{recipe.name}</Text>
-                                        <Text strong style={{ fontSize: 13, color: '#10B981' }}>{Number(recipe.target_cost_percent).toFixed(0)}%</Text>
+                                        <Text strong style={{ fontSize: 13, color: '#10B981' }}>{quantity} {t('dash.units')}</Text>
                                     </Link>
                                 ))}
+                                {sales.length === 0 && (
+                                    <Text type="secondary" style={{ fontSize: 13 }}>{t('dash.no_sales')}</Text>
+                                )}
                             </div>
                         </div>
                     </Card>
                 </Col>
             </Row>
 
-            {/* Critical Alerts Row - Only if needed, simplified */}
-            <Row gutter={[24, 24]} style={{ marginTop: 24 }}>
-                <Col span={24}>
-                    <Card variant="borderless" style={{ borderRadius: 16, background: 'linear-gradient(90deg, #FFF7ED 0%, #FFFFFF 100%)', border: '1px solid #FFEDD5' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                            <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#FFF7ED', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #FDBA74' }}>
-                                <ExclamationCircleOutlined style={{ fontSize: 20, color: '#F97316' }} />
-                            </div>
-                            <div style={{ flex: 1 }}>
-                                <Text strong style={{ color: '#9A3412', display: 'block' }}>{t('dash.cost_alert')} Wagyu Beef</Text>
-                                <Text type="secondary" style={{ fontSize: 13 }}>{t('dash.significant_increase')}</Text>
-                            </div>
-                            <Button size="small" type="primary" danger ghost onClick={() => navigate('/recipes')}>{t('dash.review_impact')}</Button>
-                        </div>
-                    </Card>
-                </Col>
-            </Row>
+            {/* Low Stock Alerts Row - real data */}
+            {(() => {
+                const lowStock = ingredients.filter(ing => (ing.min_stock || 0) > 0 && (ing.stock || 0) <= (ing.min_stock || 0));
+                if (lowStock.length === 0) return null;
+                return (
+                    <Row gutter={[24, 24]} style={{ marginTop: 24 }}>
+                        <Col span={24}>
+                            <Card variant="borderless" style={{ borderRadius: 16, background: 'linear-gradient(90deg, #FFF7ED 0%, #FFFFFF 100%)', border: '1px solid #FFEDD5' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#FFF7ED', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #FDBA74' }}>
+                                        <ExclamationCircleOutlined style={{ fontSize: 20, color: '#F97316' }} />
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 200 }}>
+                                        <Text strong style={{ color: '#9A3412', display: 'block' }}>{t('dash.stock_alert')}</Text>
+                                        <Text type="secondary" style={{ fontSize: 13 }}>
+                                            {lowStock.map(ing => `${ing.name} (${ing.stock}${ing.unit})`).join(' · ')}
+                                        </Text>
+                                    </div>
+                                    <Button size="small" type="primary" danger ghost onClick={() => navigate('/inventory')}>{t('dash.review_impact')}</Button>
+                                </div>
+                            </Card>
+                        </Col>
+                    </Row>
+                );
+            })()}
 
             {/* Floating Action Button for Mobile */}
             {isMobile && (
