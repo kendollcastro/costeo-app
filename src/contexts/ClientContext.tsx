@@ -3,6 +3,7 @@ import type { Client } from '../types';
 import { getClients, createClient, updateClient, deleteClient } from '../services/clients';
 import { getActiveClientId, setActiveClientId as persistActiveClientId } from '../services/clientStorage';
 import { invalidateCurrencyCache } from '../utils/currency';
+import { useAuth } from './AuthContext';
 
 interface ClientContextType {
     clients: Client[];
@@ -18,9 +19,13 @@ interface ClientContextType {
 const ClientContext = createContext<ClientContextType | undefined>(undefined);
 
 export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    const { session } = useAuth();
     const [clients, setClients] = useState<Client[]>([]);
     const [activeClient, setActiveClient] = useState<Client | null>(null);
     const [loading, setLoading] = useState(true);
+
+    const isAdminRestricted = session?.user.role === 'restaurant_admin';
+    const restrictedClientId = session?.user.client_id || null;
 
     const syncActive = useCallback((list: Client[]) => {
         const id = getActiveClientId();
@@ -35,12 +40,15 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setLoading(true);
         try {
             const data = await getClients();
-            setClients(data);
-            syncActive(data);
+            const filtered = isAdminRestricted
+                ? data.filter(c => restrictedClientId ? c.id === restrictedClientId : false)
+                : data;
+            setClients(filtered);
+            syncActive(filtered);
         } finally {
             setLoading(false);
         }
-    }, [syncActive]);
+    }, [syncActive, isAdminRestricted, restrictedClientId]);
 
     useEffect(() => {
         refresh();

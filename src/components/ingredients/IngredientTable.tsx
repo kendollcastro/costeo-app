@@ -12,6 +12,7 @@ interface IngredientTableProps {
     onEdit: (ingredient: Ingredient) => void;
     onDelete: (id: string) => void;
     isStocktaking?: boolean;
+    canEdit?: boolean;
     onStockChange?: (id: string, field: keyof Ingredient, value: number | null) => void;
 }
 
@@ -21,6 +22,7 @@ const IngredientTable: React.FC<IngredientTableProps> = ({
     onEdit,
     onDelete,
     isStocktaking = false,
+    canEdit = true,
     onStockChange
 }) => {
     const { t } = useLanguage();
@@ -109,16 +111,16 @@ const IngredientTable: React.FC<IngredientTableProps> = ({
             key: 'actions',
             width: 100,
             fixed: 'right' as const,
-            render: (_: unknown, record: Ingredient) => (
+            render: (_: unknown, record: Ingredient) => canEdit ? (
                 <Space size="small">
                     <Button type="text" aria-label={t('ing.action.edit')} icon={<EditOutlined />} onClick={() => onEdit(record)} style={{ color: '#2563EB' }} />
                     <Popconfirm title={t('ing.popconfirm.delete')} onConfirm={() => onDelete(record.id)}>
                         <Button type="text" aria-label={t('ing.action.delete')} icon={<DeleteOutlined />} danger />
                     </Popconfirm>
                 </Space>
-            ),
+            ) : null,
         },
-    ], [t, onEdit, onDelete, isStocktaking, onStockChange]);
+    ], [t, onEdit, onDelete, isStocktaking, onStockChange, canEdit]);
 
     // Mobile Card View
     if (isMobile) {
@@ -160,12 +162,14 @@ const IngredientTable: React.FC<IngredientTableProps> = ({
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', paddingTop: 12, borderTop: '1px solid #F3F4F6' }}>
-                            <Button icon={<EditOutlined />} aria-label={t('ing.action.edit')} onClick={() => onEdit(ing)} size="small">{t('recipe.status.edit')}</Button>
-                            <Popconfirm title={t('ing.popconfirm.delete')} onConfirm={() => onDelete(ing.id)}>
-                                <Button icon={<DeleteOutlined />} aria-label={t('ing.action.delete')} danger size="small" />
-                            </Popconfirm>
-                        </div>
+                        {canEdit && (
+                            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', paddingTop: 12, borderTop: '1px solid #F3F4F6' }}>
+                                <Button icon={<EditOutlined />} aria-label={t('ing.action.edit')} onClick={() => onEdit(ing)} size="small">{t('recipe.status.edit')}</Button>
+                                <Popconfirm title={t('ing.popconfirm.delete')} onConfirm={() => onDelete(ing.id)}>
+                                    <Button icon={<DeleteOutlined />} aria-label={t('ing.action.delete')} danger size="small" />
+                                </Popconfirm>
+                            </div>
+                        )}
                     </div>
                 ))}
                 {ingredients.length === 0 && (

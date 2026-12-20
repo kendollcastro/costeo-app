@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { Typography, Button, Card, Row, Col, Grid, Modal, Form, Input, Select, Space, Tag, message, Empty, Skeleton } from 'antd';
-import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined, FileSearchOutlined, PrinterOutlined } from '@ant-design/icons';
+import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined, FileSearchOutlined, PrinterOutlined, UserAddOutlined, MailOutlined, ShopOutlined } from '@ant-design/icons';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useClient } from '../contexts/ClientContext';
+import { useAuth } from '../contexts/AuthContext';
 import { getClientSummary } from '../services/clientAnalytics';
 import { buildDiagnosticReport } from '../services/diagnostics';
 import DiagnosticPrintView from '../components/diagnostics/DiagnosticPrintView';
 import { formatCurrency } from '../utils/currency';
+import { inviteRestaurantAdmin } from '../services/auth';
 import type { Client } from '../types';
 
 const { Title, Text } = Typography;
@@ -166,14 +168,84 @@ const ClientCard: React.FC<{ client: Client; onClick: () => void; onDiagnose: ()
     );
 };
 
+const InviteAdminModal: React.FC<{
+    clients: Client[];
+    onClose: () => void;
+    onInvited: () => void;
+}> = ({ clients, onClose, onInvited }) => {
+    const { t } = useLanguage();
+    const { session } = useAuth();
+    const [form] = Form.useForm();
+    const [loading, setLoading] = useState(false);
+
+    const handleInvite = async () => {
+        try {
+            const values = await form.validateFields();
+            if (session && values.email.toLowerCase().trim() === session.user.email.toLowerCase().trim()) {
+                message.warning(t('auth.invite.self'));
+                return;
+            }
+            setLoading(true);
+            try {
+                await inviteRestaurantAdmin(values.email, values.name, values.client_id);
+                message.success(t('auth.invite.success'));
+                form.resetFields();
+                onInvited();
+                onClose();
+            } catch (e) {
+                if (e instanceof Error && e.message === 'NO_ACCOUNT') {
+                    message.error(t('auth.invite.noAccount'));
+                } else {
+                    message.error(t('auth.invite.fail'));
+                }
+            } finally {
+                setLoading(false);
+            }
+        } catch (error) {
+            if (error && typeof error === 'object' && 'errorFields' in error) return;
+        }
+    };
+
+    return (
+        <Modal
+            title={<span><UserAddOutlined style={{ marginRight: 8 }} />{t('auth.invite.title')}</span>}
+            open
+            onCancel={onClose}
+            onOk={handleInvite}
+            okText={t('auth.invite.send')}
+            okButtonProps={{ loading }}
+            cancelText={t('ing.modal.cancel')}
+            destroyOnClose
+        >
+            <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+                <Form.Item name="name" label={t('auth.invite.name')} rules={[{ required: true, message: t('msg.required') }]}>
+                    <Input placeholder={t('auth.invite.name')} style={{ height: 40, borderRadius: 10 }} />
+                </Form.Item>
+                <Form.Item name="email" label={t('auth.invite.email')} rules={[{ required: true, type: 'email', message: t('msg.required') }]}>
+                    <Input placeholder="name@restaurant.com" prefix={<MailOutlined style={{ color: '#9CA3AF' }} />} style={{ height: 40, borderRadius: 10 }} />
+                </Form.Item>
+                <Form.Item name="client_id" label={t('auth.invite.client')} rules={[{ required: true, message: t('msg.required') }]}>
+                    <Select
+                        placeholder={t('auth.invite.selectClient')}
+                        style={{ height: 40 }}
+                        options={clients.map(c => ({ value: c.id, label: c.name, icon: <ShopOutlined /> }))}
+                    />
+                </Form.Item>
+            </Form>
+        </Modal>
+    );
+};
+
 const Clients: React.FC = () => {
     const { t } = useLanguage();
     const { clients, loading, selectClient, addClient } = useClient();
+    const { isConsultant } = useAuth();
     const navigate = useNavigate();
     const screens = useBreakpoint();
     const isMobile = !screens.md;
 
     const [modalVisible, setModalVisible] = useState(false);
+    const [inviteVisible, setInviteVisible] = useState(false);
     const [diagnoseClient, setDiagnoseClient] = useState<Client | null>(null);
     const [form] = Form.useForm();
 
@@ -222,15 +294,30 @@ const Clients: React.FC = () => {
                     <Title level={2} style={{ margin: 0, color: '#111827', letterSpacing: '-0.03em' }}>{t('nav.clients')}</Title>
                     <Text type="secondary" style={{ fontSize: 16 }}>{t('clients.subtitle')}</Text>
                 </div>
-                <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => setModalVisible(true)}
-                    size="large"
-                    style={{ borderRadius: 12, height: 44, fontWeight: 600, boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)' }}
-                >
-                    {t('clients.new')}
-                </Button>
+                <Space size={12} wrap>
+                    {isConsultant && (
+                        <Button
+                            type="default"
+                            icon={<UserAddOutlined />}
+                            onClick={() => setInviteVisible(true)}
+                            size="large"
+                            style={{ borderRadius: 12, height: 44, fontWeight: 600 }}
+                        >
+                            {t('auth.invite')}
+                        </Button>
+                    )}
+                    {isConsultant && (
+                        <Button
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            onClick={() => setModalVisible(true)}
+                            size="large"
+                            style={{ borderRadius: 12, height: 44, fontWeight: 600, boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)' }}
+                        >
+                            {t('clients.new')}
+                        </Button>
+                    )}
+                </Space>
             </div>
 
             {loading ? (
@@ -248,9 +335,9 @@ const Clients: React.FC = () => {
                     style={{ marginTop: 80 }}
                     description={<Text type="secondary" style={{ fontSize: 15 }}>{t('clients.empty')}</Text>}
                 >
-                    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalVisible(true)}>
+                    {isConsultant && <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalVisible(true)}>
                         {t('clients.new')}
-                    </Button>
+                    </Button>}
                 </Empty>
             ) : (
                 <Row gutter={[24, 24]}>
@@ -297,6 +384,14 @@ const Clients: React.FC = () => {
                     </Form.Item>
                 </Form>
             </Modal>
+
+            {inviteVisible && (
+                <InviteAdminModal
+                    clients={clients}
+                    onClose={() => setInviteVisible(false)}
+                    onInvited={() => undefined}
+                />
+            )}
 
             {diagnoseClient && (
                 <DiagnosticModal

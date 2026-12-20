@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Typography, Row, Col, Card, Tabs, Form, Input, Select, Button, Avatar, Divider, message, theme } from 'antd';
 import { UserOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useAuth } from '../contexts/AuthContext';
 import { getSettings, updateSettings } from '../services/settings';
 import type { AppSettings } from '../types';
 
@@ -10,6 +11,7 @@ const { Option } = Select;
 
 const Settings: React.FC = () => {
     const { language, setLanguage, t } = useLanguage();
+    const { canEdit } = useAuth();
     const { token } = theme.useToken();
     const [form] = Form.useForm();
     const [loading, setLoading] = useState(false);
@@ -108,6 +110,7 @@ const Settings: React.FC = () => {
                                                         form={form}
                                                         layout="vertical"
                                                         onFinish={handleSave}
+                                                        disabled={!canEdit}
                                                     >
                                                         <Row gutter={16}>
                                                             <Col span={12}>
@@ -183,9 +186,11 @@ const Settings: React.FC = () => {
                                                             </Card>
                                                         </div>
 
-                                                        <Button type="primary" htmlType="submit" loading={loading}>
-                                                            {t('settings.save')}
-                                                        </Button>
+                                                        {canEdit && (
+                                                            <Button type="primary" htmlType="submit" loading={loading}>
+                                                                {t('settings.save')}
+                                                            </Button>
+                                                        )}
                                                     </Form>
                                                 </Col>
                                             </Row>
@@ -203,6 +208,7 @@ const Settings: React.FC = () => {
                                                 labelCol={{ span: 8 }}
                                                 wrapperCol={{ span: 16 }}
                                                 onFinish={handleSave}
+                                                disabled={!canEdit}
                                             >
                                                 <Form.Item name="currency" label={t('settings.currency')}>
                                                     <Select defaultValue="crc">
@@ -210,11 +216,13 @@ const Settings: React.FC = () => {
                                                         <Option value="usd">USD ($)</Option>
                                                     </Select>
                                                 </Form.Item>
-                                                <Form.Item wrapperCol={{ offset: 8, span: 16 }}>
-                                                    <Button type="primary" htmlType="submit" loading={loading}>
-                                                        {t('settings.save')}
-                                                    </Button>
-                                                </Form.Item>
+                                                {canEdit && (
+                                                    <Form.Item wrapperCol={{ offset: 8, span: 16 }}>
+                                                        <Button type="primary" htmlType="submit" loading={loading}>
+                                                            {t('settings.save')}
+                                                        </Button>
+                                                    </Form.Item>
+                                                )}
                                             </Form>
                                         </div>
                                     )

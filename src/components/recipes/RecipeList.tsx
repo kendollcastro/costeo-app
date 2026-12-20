@@ -10,9 +10,10 @@ interface RecipeListProps {
     recipes: Recipe[];
     loading: boolean;
     onDelete: (id: string) => void;
+    canEdit?: boolean;
 }
 
-const RecipeList: React.FC<RecipeListProps> = ({ recipes, loading, onDelete }) => {
+const RecipeList: React.FC<RecipeListProps> = ({ recipes, loading, onDelete, canEdit = true }) => {
     const navigate = useNavigate();
     const { t } = useLanguage();
 
@@ -52,19 +53,21 @@ const RecipeList: React.FC<RecipeListProps> = ({ recipes, loading, onDelete }) =
                 <Space size="small">
                     <Button
                         type="text"
-                        icon={<EditOutlined />}
+                        icon={canEdit ? <EditOutlined /> : <InboxOutlined />}
                         onClick={() => navigate(`/recipes/${record.id}`)}
                         style={{ color: '#2563EB', background: '#EFF6FF' }}
                     >
-                        {t('recipe.status.edit')}
+                        {canEdit ? t('recipe.status.edit') : t('recipe.status.view')}
                     </Button>
-                    <Popconfirm title={t('recipe.popconfirm.delete')} onConfirm={() => onDelete(record.id)}>
-                        <Button type="text" danger icon={<DeleteOutlined />} />
-                    </Popconfirm>
+                    {canEdit && (
+                        <Popconfirm title={t('recipe.popconfirm.delete')} onConfirm={() => onDelete(record.id)}>
+                            <Button type="text" danger icon={<DeleteOutlined />} />
+                        </Popconfirm>
+                    )}
                 </Space>
             ),
         },
-    ], [t, navigate, onDelete]);
+    ], [t, navigate, onDelete, canEdit]);
 
     if (isMobile) {
         return (
@@ -105,11 +108,13 @@ const RecipeList: React.FC<RecipeListProps> = ({ recipes, loading, onDelete }) =
                                 onClick={() => navigate(`/recipes/${recipe.id}`)}
                                 style={{ borderRadius: 8, fontWeight: 500 }}
                             >
-                                {t('recipe.status.edit')}
+                                {canEdit ? t('recipe.status.edit') : t('recipe.status.view')}
                             </Button>
-                            <Popconfirm title={t('recipe.popconfirm.delete')} onConfirm={() => onDelete(recipe.id)}>
-                                <Button icon={<DeleteOutlined />} danger style={{ borderRadius: 8 }} />
-                            </Popconfirm>
+                            {canEdit && (
+                                <Popconfirm title={t('recipe.popconfirm.delete')} onConfirm={() => onDelete(recipe.id)}>
+                                    <Button icon={<DeleteOutlined />} danger style={{ borderRadius: 8 }} />
+                                </Popconfirm>
+                            )}
                         </div>
                     </div>
                 ))}

@@ -3,6 +3,7 @@ import { Button, Typography, message, Card, Grid } from 'antd';
 import { PlusOutlined, RobotOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useAuth } from '../contexts/AuthContext';
 import RecipeList from '../components/recipes/RecipeList';
 import { getRecipes, deleteRecipe } from '../services/recipes';
 import type { Recipe } from '../types';
@@ -14,6 +15,7 @@ const RecipeImportModal = React.lazy(() => import('../components/recipes/RecipeI
 
 const Recipes: React.FC = () => {
     const { t } = useLanguage();
+    const { canEdit } = useAuth();
     const [recipes, setRecipes] = useState<Recipe[]>([]);
     const [loading, setLoading] = useState(false);
     const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -75,35 +77,39 @@ const Recipes: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
-                    <Button
-                        icon={<RobotOutlined />}
-                        size="large"
-                        onClick={() => setAiModalOpen(true)}
-                        style={{
-                            borderRadius: 12,
-                            height: 40,
-                            fontWeight: 600,
-                            color: '#8B5CF6',
-                            borderColor: '#C4B5FD'
-                        }}
-                    >
-                        {t('recipe.ai.importButton')}
-                    </Button>
-                    <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        size="large"
-                        onClick={() => navigate('/recipes/new')}
-                        style={{
-                            borderRadius: 12,
-                            height: 40,
-                            fontWeight: 600,
-                            boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)',
-                            width: isMobile ? '100%' : 'auto'
-                        }}
-                    >
-                        {t('recipes.button.create')}
-                    </Button>
+                    {canEdit && (
+                        <Button
+                            icon={<RobotOutlined />}
+                            size="large"
+                            onClick={() => setAiModalOpen(true)}
+                            style={{
+                                borderRadius: 12,
+                                height: 40,
+                                fontWeight: 600,
+                                color: '#8B5CF6',
+                                borderColor: '#C4B5FD'
+                            }}
+                        >
+                            {t('recipe.ai.importButton')}
+                        </Button>
+                    )}
+                    {canEdit && (
+                        <Button
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            size="large"
+                            onClick={() => navigate('/recipes/new')}
+                            style={{
+                                borderRadius: 12,
+                                height: 40,
+                                fontWeight: 600,
+                                boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)',
+                                width: isMobile ? '100%' : 'auto'
+                            }}
+                        >
+                            {t('recipes.button.create')}
+                        </Button>
+                    )}
                 </div>
             </div>
 
@@ -113,6 +119,7 @@ const Recipes: React.FC = () => {
                         recipes={recipes}
                         loading={loading}
                         onDelete={handleDelete}
+                        canEdit={canEdit}
                     />
                 </Card>
             </div>

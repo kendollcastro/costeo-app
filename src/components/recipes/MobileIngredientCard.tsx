@@ -13,6 +13,7 @@ interface MobileIngredientCardProps {
     quantity: number | undefined;
     unit: string;
     yieldPercent: number;
+    canEdit?: boolean;
     onUpdate: (field: string, value: number | string | null) => void;
     onRemove: () => void;
     ingredientsList: Ingredient[];
@@ -23,6 +24,7 @@ const MobileIngredientCard: React.FC<MobileIngredientCardProps> = ({
     quantity,
     unit,
     yieldPercent,
+    canEdit = true,
     onUpdate,
     onRemove,
     ingredientsList
@@ -119,11 +121,13 @@ const MobileIngredientCard: React.FC<MobileIngredientCardProps> = ({
                 </Col>
             </Row>
 
-            <div style={{ position: 'absolute', top: 12, right: 12 }}>
-                <Popconfirm title="Remove item?" onConfirm={onRemove} okText="Yes" cancelText="No">
-                    <Button type="text" size="small" icon={<DeleteOutlined style={{ color: '#EF4444' }} />} />
-                </Popconfirm>
-            </div>
+            {canEdit && (
+                <div style={{ position: 'absolute', top: 12, right: 12 }}>
+                    <Popconfirm title="Remove item?" onConfirm={onRemove} okText="Yes" cancelText="No">
+                        <Button type="text" size="small" icon={<DeleteOutlined style={{ color: '#EF4444' }} />} />
+                    </Popconfirm>
+                </div>
+            )}
         </div>
     );
 };

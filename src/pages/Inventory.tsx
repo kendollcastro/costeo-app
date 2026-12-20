@@ -9,12 +9,14 @@ import StocktakingView from '../components/ingredients/StocktakingView';
 import { getIngredients, deleteIngredient, updateIngredient } from '../services/ingredients';
 import type { Ingredient } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useAuth } from '../contexts/AuthContext';
 
 const { Title } = Typography;
 const { useBreakpoint } = Grid;
 
 const Inventory: React.FC = () => {
     const { t } = useLanguage();
+    const { canEdit } = useAuth();
     const screens = useBreakpoint();
     const isMobile = !screens.md;
 
@@ -161,65 +163,73 @@ const Inventory: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', gap: 12, flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
-                    <Button
-                        icon={<UploadOutlined />}
-                        onClick={() => setCsvModalVisible(true)}
-                        size="large"
-                        style={{
-                            borderRadius: 12,
-                            height: 40,
-                            fontWeight: 600,
-                            color: '#7C3AED',
-                            borderColor: '#DDD6FE',
-                            background: '#F5F3FF'
-                        }}
-                    >
-                        {t('inv.button.import')}
-                    </Button>
-                    <Button
-                        icon={<AuditOutlined />}
-                        onClick={handleStartStocktaking}
-                        size="large"
-                        style={{
-                            borderRadius: 12,
-                            height: 40,
-                            fontWeight: 600,
-                            color: '#2563EB',
-                            borderColor: '#BFDBFE',
-                            background: '#EFF6FF'
-                        }}
-                    >
-                        {t('stock.action.start')}
-                    </Button>
-                    <Button
-                        icon={<ShoppingCartOutlined />}
-                        onClick={() => setPurchaseModalVisible(true)}
-                        size="large"
-                        style={{
-                            borderRadius: 12,
-                            height: 40,
-                            fontWeight: 600,
-                            color: '#059669',
-                            borderColor: '#A7F3D0',
-                            background: '#ECFDF5'
-                        }}
-                    >
-                        {t('inv.button.purchase')}
-                    </Button>
-                    <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={handleAdd}
-                        size="large"
-                        style={{
-                            borderRadius: 12,
-                            height: 40,
-                            fontWeight: 600,
-                            boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)'
-                        }}
-                    >
-                        {t('inv.button.add')}
-                    </Button>
+                    {canEdit && (
+                        <Button
+                            icon={<UploadOutlined />}
+                            onClick={() => setCsvModalVisible(true)}
+                            size="large"
+                            style={{
+                                borderRadius: 12,
+                                height: 40,
+                                fontWeight: 600,
+                                color: '#7C3AED',
+                                borderColor: '#DDD6FE',
+                                background: '#F5F3FF'
+                            }}
+                        >
+                            {t('inv.button.import')}
+                        </Button>
+                    )}
+                    {canEdit && (
+                        <Button
+                            icon={<AuditOutlined />}
+                            onClick={handleStartStocktaking}
+                            size="large"
+                            style={{
+                                borderRadius: 12,
+                                height: 40,
+                                fontWeight: 600,
+                                color: '#2563EB',
+                                borderColor: '#BFDBFE',
+                                background: '#EFF6FF'
+                            }}
+                        >
+                            {t('stock.action.start')}
+                        </Button>
+                    )}
+                    {canEdit && (
+                        <Button
+                            icon={<ShoppingCartOutlined />}
+                            onClick={() => setPurchaseModalVisible(true)}
+                            size="large"
+                            style={{
+                                borderRadius: 12,
+                                height: 40,
+                                fontWeight: 600,
+                                color: '#059669',
+                                borderColor: '#A7F3D0',
+                                background: '#ECFDF5'
+                            }}
+                        >
+                            {t('inv.button.purchase')}
+                        </Button>
+                    )}
+                    {canEdit && (
+                        <Button
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            onClick={handleAdd}
+                            size="large"
+                            style={{
+                                borderRadius: 12,
+                                height: 40,
+                                fontWeight: 600,
+                                boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)'
+                            }}
+                        >
+                            {t('inv.button.add')}
+                        </Button>
+                    )}
                 </div>
             </div>
 
@@ -231,6 +241,7 @@ const Inventory: React.FC = () => {
                         onEdit={handleEdit}
                         onDelete={handleDelete}
                         isStocktaking={false}
+                        canEdit={canEdit}
                     />
                 </Card>
             </div>

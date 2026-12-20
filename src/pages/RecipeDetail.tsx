@@ -34,6 +34,7 @@ import type { Ingredient } from '../types';
 import MobileIngredientCard from '../components/recipes/MobileIngredientCard';
 import ProductionModal from '../components/recipes/ProductionModal';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useAuth } from '../contexts/AuthContext';
 import RecipePrintView from '../components/recipes/RecipePrintView';
 
 const { Text } = Typography;
@@ -87,6 +88,7 @@ const RecipeDetail: React.FC = () => {
     });
 
     const { t } = useLanguage();
+    const { canEdit } = useAuth();
 
     const fetchIngredients = useCallback(async () => {
         try {
@@ -343,11 +345,13 @@ const RecipeDetail: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', gap: 12 }}>
-                    {id && <Button icon={<CarryOutOutlined />} size="large" onClick={() => setProductionVisible(true)}>{t('prod.title')}</Button>}
+                    {canEdit && id && <Button icon={<CarryOutOutlined />} size="large" onClick={() => setProductionVisible(true)}>{t('prod.title')}</Button>}
                     {!isMobile && <Button icon={<PrinterOutlined />} size="large" onClick={() => window.print()}>{t('recipe.button.print')}</Button>}
-                    <Button type="primary" shape="round" icon={<CheckCircleFilled />} size="large" loading={loading} onClick={form.submit} style={{ padding: '0 24px', height: 48 }}>
-                        {t('recipe.button.save')}
-                    </Button>
+                    {canEdit && (
+                        <Button type="primary" shape="round" icon={<CheckCircleFilled />} size="large" loading={loading} onClick={form.submit} style={{ padding: '0 24px', height: 48 }}>
+                            {t('recipe.button.save')}
+                        </Button>
+                    )}
                 </div>
             </div>
 
@@ -357,6 +361,7 @@ const RecipeDetail: React.FC = () => {
                 onFinish={onFinish}
                 onValuesChange={onValuesChange}
                 initialValues={{ items: [], target_cost_percent: 30 }}
+                disabled={!canEdit}
             >
                 <Row gutter={[24, 24]}>
                     <Col xs={24} lg={16}>
@@ -449,12 +454,14 @@ const RecipeDetail: React.FC = () => {
                                                 >
                                                     <Input.TextArea placeholder={t('recipe.placeholder.step')} autoSize />
                                                 </Form.Item>
-                                                <Button icon={<MinusCircleOutlined />} aria-label={t('recipe.button.removeItem')} onClick={() => remove(field.name)} size="small" type="text" danger />
+                                                {canEdit && <Button icon={<MinusCircleOutlined />} aria-label={t('recipe.button.removeItem')} onClick={() => remove(field.name)} size="small" type="text" danger />}
                                             </div>
                                         ))}
-                                        <Button type="dashed" onClick={() => add()} block icon={<PlusOutlined />}>
-                                            {t('recipe.button.addStep')}
-                                        </Button>
+                                        {canEdit && (
+                                            <Button type="dashed" onClick={() => add()} block icon={<PlusOutlined />}>
+                                                {t('recipe.button.addStep')}
+                                            </Button>
+                                        )}
                                     </div>
                                 )}
                             </Form.List>
@@ -466,10 +473,10 @@ const RecipeDetail: React.FC = () => {
                             <div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, padding: '0 4px' }}>
                                     <Text strong style={{ fontSize: 12, letterSpacing: 1, textTransform: 'uppercase', color: '#6B7280' }}>{t('recipe.section.ingredientsYield')}</Text>
-                                    <Button type="link" icon={<PlusOutlined />} onClick={() => {
+                                    {canEdit && <Button type="link" icon={<PlusOutlined />} onClick={() => {
                                         const items = form.getFieldValue('items') || [];
                                         form.setFieldsValue({ items: [...items, {}] });
-                                    }}>{t('recipe.button.addItem')}</Button>
+                                    }}>{t('recipe.button.addItem')}</Button>}
                                 </div>
                                 <Form.List name="items">
                                     {(fields, { remove }) => (
@@ -485,6 +492,7 @@ const RecipeDetail: React.FC = () => {
                                                         unit={item?.unit}
                                                         yieldPercent={ingredient?.yield_percent || 100}
                                                         ingredientsList={ingredients}
+                                                        canEdit={canEdit}
                                                         onRemove={() => remove(field.name)}
                                                         onUpdate={(key, val) => {
                                                             const newItems = [...form.getFieldValue('items')];
@@ -501,10 +509,10 @@ const RecipeDetail: React.FC = () => {
                             </div>
                         ) : (
                             // Desktop View: Table
-                            <Card title={<div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{t('recipe.section.ingredientsYield')}</span><Button type="link" icon={<PlusOutlined />} onClick={() => {
+                            <Card title={<div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{t('recipe.section.ingredientsYield')}</span>{canEdit && <Button type="link" icon={<PlusOutlined />} onClick={() => {
                                 const items = form.getFieldValue('items') || [];
                                 form.setFieldsValue({ items: [...items, {}] });
-                            }}>{t('recipe.button.addItem')}</Button></div>} variant="borderless" style={{ borderRadius: 16, marginBottom: 24 }}>
+                            }}>{t('recipe.button.addItem')}</Button>}</div>} variant="borderless" style={{ borderRadius: 16, marginBottom: 24 }}>
                                 <Form.List name="items">
                                     {(fields, { remove }) => (
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -561,7 +569,7 @@ const RecipeDetail: React.FC = () => {
                                                             </Form.Item>
                                                         </Col>
                                                         <Col span={4} style={{ textAlign: 'right' }}>
-                                                            <Button type="text" danger icon={<MinusCircleOutlined />} aria-label={t('recipe.button.removeItem')} onClick={() => remove(field.name)} />
+                                                            {canEdit && <Button type="text" danger icon={<MinusCircleOutlined />} aria-label={t('recipe.button.removeItem')} onClick={() => remove(field.name)} />}
                                                         </Col>
                                                     </Row>
                                                 </div>
@@ -615,9 +623,11 @@ const RecipeDetail: React.FC = () => {
                                         </Form.Item>
                                     </div>
 
-                                    <Button type="primary" block size="large" onClick={form.submit} loading={loading} icon={<SaveOutlined />} style={{ height: 48, fontSize: 16, fontWeight: 600, border: 'none' }}>
-                                        {t('recipe.button.save')}
-                                    </Button>
+                                    {canEdit && (
+                                        <Button type="primary" block size="large" onClick={form.submit} loading={loading} icon={<SaveOutlined />} style={{ height: 48, fontSize: 16, fontWeight: 600, border: 'none' }}>
+                                            {t('recipe.button.save')}
+                                        </Button>
+                                    )}
                                 </Card>
 
                                 {/* Helper/Tips Card */}
@@ -681,9 +691,11 @@ const RecipeDetail: React.FC = () => {
                             </Form.Item>
                         </div>
 
-                        <Button type="primary" block size="large" onClick={form.submit} loading={loading} icon={<SaveOutlined />} style={{ height: 44, fontSize: 15, borderRadius: 12, fontWeight: 600 }}>
-                            {t('recipe.button.save')}
-                        </Button>
+                        {canEdit && (
+                            <Button type="primary" block size="large" onClick={form.submit} loading={loading} icon={<SaveOutlined />} style={{ height: 44, fontSize: 15, borderRadius: 12, fontWeight: 600 }}>
+                                {t('recipe.button.save')}
+                            </Button>
+                        )}
                     </div>
                 )}
             </Form>

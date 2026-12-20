@@ -14,11 +14,14 @@ import {
     BellOutlined,
     SearchOutlined,
     TeamOutlined,
-    BankOutlined
+    BankOutlined,
+    LogoutOutlined,
+    ShopOutlined
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useClient } from '../contexts/ClientContext';
+import { useAuth } from '../contexts/AuthContext';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -31,8 +34,11 @@ const MainLayout: React.FC = () => {
     const { token } = antTheme.useToken();
     const { t, language, setLanguage } = useLanguage();
     const { activeClient, clients, selectClient } = useClient();
+    const { session, signOut } = useAuth();
     const screens = useBreakpoint();
     const isMobile = !screens.lg;
+
+    const currentUser = session?.user ?? null;
 
     // Settings State
     const [appSettings, setAppSettings] = useState({
@@ -93,6 +99,11 @@ const MainLayout: React.FC = () => {
             key: '/dashboard',
             icon: <DashboardOutlined />,
             label: t('nav.dashboard'),
+        },
+        {
+            key: '/pos',
+            icon: <ShopOutlined />,
+            label: t('nav.pos'),
         },
         {
             key: '/inventory',
@@ -183,17 +194,84 @@ const MainLayout: React.FC = () => {
                     {/* User Profile at Bottom of Sider */}
                     <div style={{ position: 'absolute', bottom: 24, left: 0, right: 0, padding: '0 24px' }}>
                         {!collapsed ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: 'rgba(255,255,255,0.65)' }}>
-                                <Avatar icon={<UserOutlined />} style={{ backgroundColor: token.colorPrimary }} />
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    <Text style={{ color: 'white', fontWeight: 500 }}>{appSettings.chef_name}</Text>
-                                    <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>{t('role.head_manager')}</Text>
+                            <Dropdown
+                                trigger={['click']}
+                                placement="topLeft"
+                                menu={{
+                                    items: [
+                                        {
+                                            key: 'role',
+                                            label: (
+                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                                    <Text style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{currentUser?.full_name}</Text>
+                                                    <Text style={{ fontSize: 12, color: '#6B7280' }}>{currentUser?.email}</Text>
+                                                </div>
+                                            ),
+                                            disabled: true,
+                                        },
+                                        { type: 'divider' },
+                                        {
+                                            key: 'logout',
+                                            icon: <LogoutOutlined />,
+                                            label: t('auth.signOut'),
+                                            onClick: async () => {
+                                                await signOut();
+                                                navigate('/login');
+                                            },
+                                        },
+                                    ],
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: 'rgba(255,255,255,0.65)', cursor: 'pointer', padding: 8, borderRadius: 10 }} onClick={undefined}>
+                                    <Avatar style={{ backgroundColor: token.colorPrimary }}>
+                                        {currentUser?.full_name?.charAt(0)?.toUpperCase() || <UserOutlined />}
+                                    </Avatar>
+                                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+                                        <Text style={{ color: 'white', fontWeight: 500, fontSize: 13 }} ellipsis>
+                                            {currentUser?.full_name || '—'}
+                                        </Text>
+                                        <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>
+                                            {currentUser?.role === 'restaurant_admin' ? t('auth.role.restaurant_admin') : t('auth.role.consultant')}
+                                        </Text>
+                                    </div>
+                                    <LogoutOutlined style={{ color: 'rgba(255,255,255,0.45)' }} />
                                 </div>
-                            </div>
+                            </Dropdown>
                         ) : (
-                            <div style={{ textAlign: 'center' }}>
-                                <Avatar icon={<UserOutlined />} style={{ backgroundColor: token.colorPrimary }} />
-                            </div>
+                            <Dropdown
+                                trigger={['click']}
+                                placement="topLeft"
+                                menu={{
+                                    items: [
+                                        {
+                                            key: 'role',
+                                            label: (
+                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                                    <Text style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{currentUser?.full_name}</Text>
+                                                    <Text style={{ fontSize: 12, color: '#6B7280' }}>{currentUser?.email}</Text>
+                                                </div>
+                                            ),
+                                            disabled: true,
+                                        },
+                                        { type: 'divider' },
+                                        {
+                                            key: 'logout',
+                                            icon: <LogoutOutlined />,
+                                            label: t('auth.signOut'),
+                                            onClick: async () => {
+                                                await signOut();
+                                                navigate('/login');
+                                            },
+                                        },
+                                    ],
+                                }}
+                            >
+                                <div style={{ textAlign: 'center', cursor: 'pointer' }}>
+                                    <Avatar style={{ backgroundColor: token.colorPrimary }}>
+                                        {currentUser?.full_name?.charAt(0)?.toUpperCase() || <UserOutlined />}
+                                    </Avatar>
+                                </div>
+                            </Dropdown>
                         )}
                     </div>
                 </Sider>
@@ -253,7 +331,7 @@ const MainLayout: React.FC = () => {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                        {!isMobile && (
+                        {!isMobile && currentUser?.role !== 'restaurant_admin' && (
                             <Dropdown
                                 trigger={['click']}
                                 placement="bottomRight"
