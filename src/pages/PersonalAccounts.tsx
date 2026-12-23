@@ -34,7 +34,11 @@ import type {
     PersonalAccount,
     PersonalAccountStatus,
 } from '../types';
-import { getEmployees } from '../services/personal';
+import {
+    getEmployees,
+    isInvuCustomerDuplicateError,
+    updateEmployee,
+} from '../services/personal';
 import {
     createAdvance,
     createPersonalAccount,
@@ -47,7 +51,11 @@ import {
     type AdvanceInput,
     type PersonalAccountInput,
 } from '../services/payroll';
-import { syncInvuService } from '../services/service';
+import {
+    syncInvuService,
+    type InvuCreditNoteReview,
+    type InvuUnmatchedCustomer,
+} from '../services/service';
 import { employeeDisplayName, formatDateLabel, formatMoney } from '../utils/personal';
 import {
     accountStatusColor,
@@ -298,11 +306,12 @@ const advanceLocked = (advance: Advance): boolean =>
 const PersonalAccounts: React.FC = () => {
     const { activeClient } = useClient();
     const { t, language } = useLanguage();
-    const { can } = useCan();
+    const { can, role } = useCan();
 
     const clientId = activeClient?.id ?? '';
     const currency = activeClient?.currency ?? 'crc';
     const canManage = can('personalAccounts.manage');
+    const canAssignInvu = role === 'consultant' || role === 'owner' || role === 'manager';
 
     const [accounts, setAccounts] = useState<PersonalAccount[]>([]);
     const [advances, setAdvances] = useState<Advance[]>([]);
@@ -313,6 +322,11 @@ const PersonalAccounts: React.FC = () => {
     const [employeeFilter, setEmployeeFilter] = useState<string>('all');
     const [syncing, setSyncing] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [syncDays, setSyncDays] = useState<10 | 31>(10);
+    const [lastSyncDays, setLastSyncDays] = useState<number>(10);
+    const [unmatched, setUnmatched] = useState<InvuUnmatchedCustomer[]>([]);
+    const [needsReview, setNeedsReview] = useState<InvuCreditNoteReview[]>([]);
+    const [assigningCustomer, setAssigningCustomer] = useState<string | null>(null);
 
     const [accountModalOpen, setAccountModalOpen] = useState(false);
     const [editingAccount, setEditingAccount] = useState<PersonalAccount | null>(null);
@@ -345,6 +359,11 @@ const PersonalAccounts: React.FC = () => {
     useEffect(() => {
         void load();
     }, [load]);
+
+    useEffect(() => {
+        setUnmatched([]);
+        setNeedsReview([]);
+    }, [clientId]);
 
     const employeesById = useMemo(() => {
         const map: Record<string, Employee> = {};
@@ -444,16 +463,27 @@ const PersonalAccounts: React.FC = () => {
         }
     };
 
-    const handleSync = async (): Promise<void> => {
-        if (!clientId || syncing || !canManage) return;
+    const runSync = async (daysToUse: number, options?: { quietSuccess?: boolean }): Promise<void> => {
+        if (!clientId) return;
         setSyncing(true);
         try {
-            const result = await syncInvuService(clientId, 30);
-            const imported = (result.results ?? []).reduce(
-                (sum, row) => sum + (row.personal_accounts?.imported ?? 0),
-                0
-            );
-            message.success(formatTranslation(t('accounts.syncSuccess'), { count: imported }));
+            const result = await syncInvuService(clientId, daysToUse);
+            let imported = 0;
+            const nextUnmatched: InvuUnmatchedCustomer[] = [];
+            const nextNeedsReview: InvuCreditNoteReview[] = [];
+            for (const row of result.results ?? []) {
+                const accounts = row.personal_accounts;
+                if (!accounts) continue;
+                imported += accounts.imported ?? 0;
+                nextUnmatched.push(...(accounts.unmatched ?? []));
+                nextNeedsReview.push(...(accounts.needs_review ?? []));
+            }
+            setUnmatched(nextUnmatched);
+            setNeedsReview(nextNeedsReview);
+            setLastSyncDays(daysToUse);
+            if (!options?.quietSuccess) {
+                message.success(formatTranslation(t('accounts.syncSuccess'), { count: imported }));
+            }
             await load({ silent: true });
         } catch (error) {
             console.error(error);
@@ -463,6 +493,33 @@ const PersonalAccounts: React.FC = () => {
             message.error(formatTranslation(t('accounts.syncFailDetail'), { message: detail }));
         } finally {
             setSyncing(false);
+        }
+    };
+
+    const handleSync = async (): Promise<void> => {
+        if (!clientId || syncing || !canManage) return;
+        await runSync(syncDays);
+    };
+
+    const handleAssignCustomer = async (customerId: string, employeeId: string): Promise<void> => {
+        if (!clientId || !canAssignInvu || assigningCustomer) return;
+        setAssigningCustomer(customerId);
+        try {
+            await updateEmployee(employeeId, { invu_customer_id: customerId });
+            message.success(t('accounts.unmatched.assigned'));
+            await load({ silent: true });
+            // Misma cantidad de días con la que se mostraron los pendientes.
+            await runSync(lastSyncDays, { quietSuccess: true });
+        } catch (error) {
+            console.error(error);
+            if (isInvuCustomerDuplicateError(error)) {
+                message.error(t('personal.invuCustomerDuplicate'));
+            } else {
+                const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
+                message.error(`${t('accounts.unmatched.assignFail')}${detail}`);
+            }
+        } finally {
+            setAssigningCustomer(null);
         }
     };
 
@@ -655,6 +712,149 @@ const PersonalAccounts: React.FC = () => {
         });
     }
 
+    const unmatchedColumns: ColumnsType<InvuUnmatchedCustomer> = [
+        {
+            title: t('accounts.unmatched.customer'),
+            key: 'customer',
+            render: (_, row) => {
+                if (!row.customer_id) {
+                    return (
+                        <div>
+                            <Tag color="orange">{t('accounts.unmatched.noCustomer')}</Tag>
+                            {row.num_cita && (
+                                <div>
+                                    <Text>{t('accounts.unmatched.order')}: {row.num_cita}</Text>
+                                </div>
+                            )}
+                            <Text type="secondary">{t('accounts.unmatched.noCustomerHint')}</Text>
+                        </div>
+                    );
+                }
+                return (
+                    <div>
+                        <Text strong>{row.customer_name || row.customer_id}</Text>
+                        <div>
+                            <Text type="secondary">
+                                {t('accounts.unmatched.customerId')}: {row.customer_id}
+                            </Text>
+                        </div>
+                    </div>
+                );
+            },
+        },
+        {
+            title: t('accounts.unmatched.count'),
+            dataIndex: 'count',
+            key: 'count',
+            width: 90,
+            align: 'right',
+        },
+        {
+            title: t('accounts.unmatched.amount'),
+            dataIndex: 'amount',
+            key: 'amount',
+            width: 130,
+            align: 'right',
+            render: (value: number) => (
+                <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatMoney(value, currency, language)}
+                </Text>
+            ),
+        },
+        {
+            title: t('accounts.unmatched.assign'),
+            key: 'assign',
+            width: 240,
+            render: (_, row) => {
+                const customerId = row.customer_id;
+                if (!customerId) return '—';
+                if (!canAssignInvu) {
+                    return <Text type="secondary">{t('accounts.unmatched.assignRestricted')}</Text>;
+                }
+                const options = employees
+                    .filter(employee =>
+                        !employee.invu_customer_id || employee.invu_customer_id === customerId
+                    )
+                    .map(employee => ({
+                        value: employee.id,
+                        label: employeeDisplayName(employee),
+                    }));
+                return (
+                    <Select<string>
+                        value={undefined}
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder={t('accounts.unmatched.assign')}
+                        style={{ width: '100%' }}
+                        loading={assigningCustomer === customerId}
+                        disabled={Boolean(assigningCustomer) || syncing}
+                        onChange={employeeId => void handleAssignCustomer(customerId, employeeId)}
+                        options={options}
+                        aria-label={`${t('accounts.unmatched.assign')} ${row.customer_name || customerId}`}
+                    />
+                );
+            },
+        },
+    ];
+
+    const needsReviewColumns: ColumnsType<InvuCreditNoteReview> = [
+        {
+            title: t('accounts.needsReview.order'),
+            key: 'order',
+            render: (_, row) => {
+                const original = row.original_num_cita || row.num_cita || row.raw_num_cita || '—';
+                return (
+                    <div>
+                        <Text strong>{original}</Text>
+                        {row.raw_num_cita && row.raw_num_cita !== original && (
+                            <div>
+                                <Text type="secondary">{row.raw_num_cita}</Text>
+                            </div>
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            title: t('accounts.needsReview.customer'),
+            key: 'customer',
+            render: (_, row) => {
+                if (!row.customer_id) {
+                    return <Tag color="orange">{t('accounts.unmatched.noCustomer')}</Tag>;
+                }
+                return (
+                    <div>
+                        <Text>{row.customer_name || row.customer_id}</Text>
+                        <div>
+                            <Text type="secondary">
+                                {t('accounts.unmatched.customerId')}: {row.customer_id}
+                            </Text>
+                        </div>
+                    </div>
+                );
+            },
+        },
+        {
+            title: t('accounts.needsReview.date'),
+            dataIndex: 'fecha',
+            key: 'fecha',
+            width: 130,
+            render: (value: string) => formatDateLabel(value, language),
+        },
+        {
+            title: t('accounts.needsReview.amount'),
+            dataIndex: 'amount',
+            key: 'amount',
+            width: 130,
+            align: 'right',
+            render: (value: number) => (
+                <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatMoney(value, currency, language)}
+                </Text>
+            ),
+        },
+    ];
+
     const employeeFilterOptions = [
         { value: 'all', label: t('accounts.filter.allEmployees') },
         ...employees.map(employee => ({
@@ -691,6 +891,19 @@ const PersonalAccounts: React.FC = () => {
                         {t('payslips.refresh')}
                     </Button>
                     {canManage && (
+                        <Select<10 | 31>
+                            value={syncDays}
+                            onChange={value => setSyncDays(value)}
+                            style={{ width: 150 }}
+                            options={[
+                                { value: 10, label: t('accounts.days10') },
+                                { value: 31, label: t('accounts.days31') },
+                            ]}
+                            disabled={syncing || Boolean(assigningCustomer)}
+                            aria-label={t('accounts.syncDays')}
+                        />
+                    )}
+                    {canManage && (
                         <Button
                             icon={<SyncOutlined />}
                             loading={syncing}
@@ -719,6 +932,61 @@ const PersonalAccounts: React.FC = () => {
                 message={t('accounts.hint')}
                 style={{ marginBottom: 16 }}
             />
+
+            {(unmatched.length > 0 || needsReview.length > 0) && (
+                <Space direction="vertical" size={12} style={{ width: '100%', marginBottom: 16 }}>
+                    {unmatched.length > 0 && (
+                        <Card
+                            size="small"
+                            title={t('accounts.unmatched.title')}
+                            style={{ borderRadius: 16 }}
+                            data-testid="accounts-unmatched"
+                        >
+                            <Alert
+                                type="warning"
+                                showIcon
+                                message={t('accounts.unmatched.hint')}
+                                style={{ marginBottom: 12 }}
+                            />
+                            <Table<InvuUnmatchedCustomer>
+                                rowKey={(row, index) =>
+                                    row.customer_id ? `customer:${row.customer_id}` : `order:${row.num_cita ?? index}`
+                                }
+                                size="small"
+                                columns={unmatchedColumns}
+                                dataSource={unmatched}
+                                pagination={false}
+                                scroll={{ x: 760 }}
+                            />
+                        </Card>
+                    )}
+                    {needsReview.length > 0 && (
+                        <Card
+                            size="small"
+                            title={t('accounts.needsReview.title')}
+                            style={{ borderRadius: 16 }}
+                            data-testid="accounts-needs-review"
+                        >
+                            <Alert
+                                type="warning"
+                                showIcon
+                                message={t('accounts.needsReview.hint')}
+                                style={{ marginBottom: 12 }}
+                            />
+                            <Table<InvuCreditNoteReview>
+                                rowKey={(row, index) =>
+                                    row.external_id ?? `${row.num_cita}-${row.fecha}-${index}`
+                                }
+                                size="small"
+                                columns={needsReviewColumns}
+                                dataSource={needsReview}
+                                pagination={false}
+                                scroll={{ x: 640 }}
+                            />
+                        </Card>
+                    )}
+                </Space>
+            )}
 
             <Card
                 variant="borderless"

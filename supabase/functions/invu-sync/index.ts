@@ -1,4 +1,22 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import {
+  accumulateOrders,
+  addDays,
+  costaRicaDayEndEpoch,
+  costaRicaDayStartEpoch,
+  extractCreditNoteReview,
+  extractPersonalAccountCharges,
+  isRecord,
+  normalizeDays,
+  resolvePersonalAccounts,
+  round2,
+  summarizeUnmatched,
+  todayInCostaRica,
+  type CreditNoteReview,
+  type DailyBucket,
+  type JsonRecord,
+  type PersonalAccountCandidate,
+} from './parse.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -17,22 +35,12 @@ const JSON_HEADERS: Record<string, string> = {
 };
 
 const INVU_BASE_URL = 'https://api6.invupos.com/invuApiPos/index.php';
-const SERVICE_TIMEZONE = 'America/Costa_Rica';
-const DEFAULT_DAYS = 10;
-const MAX_DAYS = 31;
 const BLOCK_DAYS = 4;
 const ALLOWED_ROLES = new Set(['consultant', 'owner', 'manager', 'floor_lead']);
-
-type JsonRecord = Record<string, unknown>;
 
 interface ProfileRow {
   role: string;
   client_id: string | null;
-}
-
-interface DailyBucket {
-  amount: number;
-  raw_count: number;
 }
 
 class HttpError extends Error {
@@ -47,247 +55,17 @@ class HttpError extends Error {
   }
 }
 
-const isRecord = (value: unknown): value is JsonRecord =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 
-/** Redondeo monetario a 2 decimales (colones). */
-const round2 = (value: number): number => {
-  if (!Number.isFinite(value)) return 0;
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-};
-
 const sleep = (ms: number): Promise<void> =>
   new Promise(resolve => setTimeout(resolve, ms));
-
-// Costa Rica es UTC-6 todo el año (sin horario de verano).
-const parseIsoDay = (isoDay: string): Date => {
-  const [year, month, day] = isoDay.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day));
-};
-
-const toIsoDay = (date: Date): string => date.toISOString().slice(0, 10);
-
-export const addDays = (isoDay: string, days: number): string => {
-  const date = parseIsoDay(isoDay);
-  date.setUTCDate(date.getUTCDate() + days);
-  return toIsoDay(date);
-};
-
-/** Fecha de hoy (YYYY-MM-DD) en America/Costa_Rica. */
-export const todayInCostaRica = (now: Date = new Date()): string => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: SERVICE_TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const year = parts.find(part => part.type === 'year')?.value ?? '1970';
-  const month = parts.find(part => part.type === 'month')?.value ?? '01';
-  const day = parts.find(part => part.type === 'day')?.value ?? '01';
-  return `${year}-${month}-${day}`;
-};
-
-/** 00:00:00 en Costa Rica = 06:00:00 UTC. */
-const costaRicaDayStartEpoch = (isoDay: string): number => {
-  const [year, month, day] = isoDay.split('-').map(Number);
-  return Math.floor(Date.UTC(year, month - 1, day, 6, 0, 0) / 1000);
-};
-
-const costaRicaDayEndEpoch = (isoDay: string): number =>
-  costaRicaDayStartEpoch(addDays(isoDay, 1)) - 1;
-
-/**
- * Extrae el monto de servicio (10%) de las propinas de una orden Invu.
- * En la API legacy `is_service` puede venir en false aunque `descTipo`
- * diga "7% Servicio" / "20% Servicio"; por eso también miramos el texto.
- * Las donaciones nunca cuentan como servicio.
- */
-export const extractServiceAmount = (order: JsonRecord): number => {
-  const propinas = order.propinas;
-  if (!Array.isArray(propinas)) return 0;
-
-  let total = 0;
-  for (const raw of propinas) {
-    if (!isRecord(raw)) continue;
-    if (raw.is_donation === true) continue;
-
-    const amount = Number(raw.monto);
-    if (!Number.isFinite(amount)) continue;
-
-    const descripcion = typeof raw.descTipo === 'string' ? raw.descTipo : '';
-    const normalized = descripcion
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-    const isService = raw.is_service === true || normalized.includes('servicio');
-    if (!isService) continue;
-
-    total += amount;
-  }
-  return total;
-};
-
-/** Fecha de cierre (YYYY-MM-DD) tal como la reporta Invu. */
-export const orderCloseDay = (order: JsonRecord): string | null => {
-  const raw = order.fecha_cierre_date;
-  if (typeof raw !== 'string') return null;
-  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
-  return match ? match[1] : null;
-};
-
-export const accumulateOrders = (
-  dayMap: Map<string, DailyBucket>,
-  orders: JsonRecord[],
-  kind: 'closed' | 'credit',
-  startDay: string,
-  endDay: string
-): void => {
-  for (const order of orders) {
-    const day = orderCloseDay(order);
-    if (!day || day < startDay || day > endDay) continue;
-    const bucket = dayMap.get(day);
-    if (!bucket) continue;
-
-    bucket.raw_count += 1;
-    const service = extractServiceAmount(order);
-    if (kind === 'credit') {
-      bucket.amount -= Math.abs(service);
-    } else {
-      bucket.amount += service;
-    }
-  }
-};
-
-/** Normaliza texto para comparar nombres y formas de pago (sin tildes, minúsculas). */
-export const normalizeInvuText = (value: string): string =>
-  value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-
-const asText = (value: unknown): string =>
-  typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
-
-const isCuentaPersonalLabel = (value: unknown): boolean =>
-  typeof value === 'string' && normalizeInvuText(value).includes('cuenta personal');
-
-/** Nombre del cliente (colaborador) asociado a una orden de Invu. */
-export const orderCustomerName = (order: JsonRecord): string => {
-  const keys = [
-    'cliente',
-    'nombre_cliente',
-    'cliente_nombre',
-    'nombreCliente',
-    'customer_name',
-    'cliente_nombre_completo',
-    'nombre',
-  ];
-  for (const key of keys) {
-    const raw = order[key];
-    if (typeof raw === 'string' && raw.trim()) return raw.trim();
-    if (isRecord(raw)) {
-      for (const nested of ['nombre', 'name', 'display', 'display_name', 'razon_social', 'nombre_completo']) {
-        const inner = raw[nested];
-        if (typeof inner === 'string' && inner.trim()) return inner.trim();
-      }
-    }
-  }
-  return '';
-};
-
-const paymentAmount = (payment: JsonRecord): number => {
-  for (const key of ['monto', 'amount', 'total', 'importe', 'valor']) {
-    const amount = Number(payment[key]);
-    if (Number.isFinite(amount) && amount !== 0) return Math.abs(amount);
-  }
-  return 0;
-};
-
-export interface PersonalAccountCandidate {
-  external_id: string;
-  customer_name: string;
-  fecha: string;
-  monto: number;
-  descripcion: string;
-}
-
-/**
- * Extrae consumos pagados con la forma de pago "Cuenta Personal" de una orden
- * Cerrada de Invu. El colaborador es el cliente de la orden. Se generan ids
- * externos estables (orden + posición del pago) para importar de forma
- * idempotente y no rebajar dos veces.
- */
-export const extractPersonalAccountCharges = (order: JsonRecord): PersonalAccountCandidate[] => {
-  const day = orderCloseDay(order);
-  if (!day) return [];
-  const customer = orderCustomerName(order);
-  if (!customer) return [];
-
-  const orderId = asText(order.id ?? order.id_orden ?? order.order_id ?? order.numero ?? order.folio)
-    || `${day}-${asText(order.total ?? order.monto ?? '0')}`;
-  const orderLabel = asText(order.numero ?? order.folio ?? order.id ?? '').trim();
-  const baseDescription = orderLabel ? `Invu · Orden ${orderLabel}` : 'Invu · Cuenta personal';
-  const out: PersonalAccountCandidate[] = [];
-
-  const push = (amount: number, index: number, extra?: string) => {
-    const monto = round2(Math.abs(amount));
-    if (monto <= 0) return;
-    out.push({
-      external_id: `${orderId}:${index}`,
-      customer_name: customer,
-      fecha: day,
-      monto,
-      descripcion: extra ? `${baseDescription} · ${extra}` : baseDescription,
-    });
-  };
-
-  let foundList = false;
-  for (const listKey of ['pagos', 'payments', 'formas_pago', 'forma_pago_detalle']) {
-    const list = order[listKey];
-    if (!Array.isArray(list)) continue;
-    foundList = true;
-    list.forEach((raw, index) => {
-      if (!isRecord(raw)) return;
-      const labels = [
-        'descTipo',
-        'descripcion',
-        'desc',
-        'tipo',
-        'nombre',
-        'forma_pago',
-        'metodo',
-        'metodo_pago',
-        'payment_method',
-        'name',
-      ].map(key => raw[key]);
-      if (labels.some(isCuentaPersonalLabel)) {
-        push(paymentAmount(raw), index);
-      }
-    });
-  }
-
-  if (!foundList) {
-    for (const key of ['forma_pago', 'metodo_pago', 'tipo_pago', 'payment_method']) {
-      if (!isCuentaPersonalLabel(order[key])) continue;
-      const amount = Number(order.total ?? order.monto ?? order.total_orden ?? 0);
-      if (Number.isFinite(amount)) push(amount, 0);
-      break;
-    }
-  }
-
-  return out;
-};
 
 const fetchInvuOrders = async (
   apiKey: string,
   fromDay: string,
   toDay: string,
-  tipo: '1' | '2',
+  tipo: '1' | '2-4',
   branchId?: string
 ): Promise<JsonRecord[]> => {
   const url = `${INVU_BASE_URL}?r=citas/ordenesAllAdv/fini/${costaRicaDayStartEpoch(fromDay)}/ffin/${costaRicaDayEndEpoch(toDay)}/tipo/${tipo}/grouping/false`;
@@ -379,16 +157,6 @@ const bearerToken = (req: Request): string | null => {
   if (!header) return null;
   const match = header.match(/^Bearer\s+(.+)$/i);
   return match ? match[1].trim() : null;
-};
-
-const normalizeDays = (value: unknown): number => {
-  const parsed = typeof value === 'number'
-    ? value
-    : typeof value === 'string'
-      ? Number(value)
-      : Number.NaN;
-  if (!Number.isFinite(parsed)) return DEFAULT_DAYS;
-  return Math.min(MAX_DAYS, Math.max(1, Math.trunc(parsed)));
 };
 
 const resolveDefaultClients = async (admin: SupabaseClient): Promise<string[]> => {
@@ -536,6 +304,7 @@ const syncInvuClient = async (
 ) => {
   const dayMap = new Map<string, DailyBucket>();
   const personalAccountCandidates: PersonalAccountCandidate[] = [];
+  const creditNotesToReview: CreditNoteReview[] = [];
   for (let day = startDay; day <= endDay; day = addDays(day, 1)) {
     dayMap.set(day, { amount: 0, raw_count: 0 });
   }
@@ -544,7 +313,7 @@ const syncInvuClient = async (
     const blockEndCandidate = addDays(blockStart, BLOCK_DAYS - 1);
     const blockEnd = blockEndCandidate < endDay ? blockEndCandidate : endDay;
 
-    for (const [tipo, kind] of [['1', 'closed'], ['2', 'credit']] as const) {
+    for (const [tipo, kind] of [['1', 'closed'], ['2-4', 'credit']] as const) {
       let orders: JsonRecord[];
       try {
         orders = await fetchInvuOrders(apiKey, blockStart, blockEnd, tipo, branchId);
@@ -555,7 +324,18 @@ const syncInvuClient = async (
       accumulateOrders(dayMap, orders, kind, startDay, endDay);
       if (kind === 'closed') {
         for (const order of orders) {
-          personalAccountCandidates.push(...extractPersonalAccountCharges(order));
+          for (const candidate of extractPersonalAccountCharges(order)) {
+            if (candidate.fecha >= startDay && candidate.fecha <= endDay) {
+              personalAccountCandidates.push(candidate);
+            }
+          }
+        }
+      } else {
+        for (const order of orders) {
+          const review = extractCreditNoteReview(order);
+          if (review && review.fecha >= startDay && review.fecha <= endDay) {
+            creditNotesToReview.push(review);
+          }
         }
       }
     }
@@ -597,7 +377,8 @@ const syncInvuClient = async (
   const personalAccounts = await importPersonalAccounts(
     admin,
     clientId,
-    personalAccountCandidates
+    personalAccountCandidates,
+    creditNotesToReview
   );
 
   return {
@@ -616,63 +397,60 @@ const syncInvuClient = async (
 const importPersonalAccounts = async (
   admin: SupabaseClient,
   clientId: string,
-  candidates: PersonalAccountCandidate[]
-): Promise<{ imported: number; skipped_unmatched: number; skipped_duplicate: number }> => {
+  candidates: PersonalAccountCandidate[],
+  creditNotesToReview: CreditNoteReview[]
+): Promise<{
+  imported: number;
+  skipped_duplicate: number;
+  unmatched: ReturnType<typeof summarizeUnmatched>;
+  needs_review: CreditNoteReview[];
+}> => {
   if (candidates.length === 0) {
-    return { imported: 0, skipped_unmatched: 0, skipped_duplicate: 0 };
+    return {
+      imported: 0,
+      skipped_duplicate: 0,
+      unmatched: [],
+      needs_review: creditNotesToReview,
+    };
   }
 
   const { data: employeeData, error: employeeError } = await admin
     .from('employees')
-    .select('id, full_name, display_name')
+    .select('id, invu_customer_id')
     .eq('client_id', clientId);
   if (employeeError) {
     throw new HttpError('No se pudieron leer los colaboradores', 500, 'DB_ERROR');
   }
 
-  const byName = new Map<string, string>();
+  const employees = [];
   for (const row of employeeData ?? []) {
     if (!isRecord(row) || typeof row.id !== 'string') continue;
-    const names = [row.full_name, row.display_name]
-      .map(value => (typeof value === 'string' ? normalizeInvuText(value) : ''))
-      .filter(Boolean);
-    names.forEach(name => {
-      if (!byName.has(name)) byName.set(name, row.id as string);
+    employees.push({
+      id: row.id,
+      invu_customer_id: typeof row.invu_customer_id === 'string'
+        ? row.invu_customer_id
+        : null,
     });
   }
 
-  const seen = new Set<string>();
-  const payload: Array<Record<string, unknown>> = [];
-  let skippedUnmatched = 0;
-  let skippedDuplicate = 0;
-
-  for (const candidate of candidates) {
-    if (seen.has(candidate.external_id)) {
-      skippedDuplicate += 1;
-      continue;
-    }
-    seen.add(candidate.external_id);
-    const employeeId = byName.get(normalizeInvuText(candidate.customer_name));
-    if (!employeeId) {
-      skippedUnmatched += 1;
-      continue;
-    }
-    payload.push({
-      client_id: clientId,
-      employee_id: employeeId,
-      fecha: candidate.fecha,
-      descripcion: candidate.descripcion,
-      monto: candidate.monto,
-      estado: 'pendiente',
-      source: 'invu',
-      external_id: candidate.external_id,
-    });
-  }
+  const resolved = resolvePersonalAccounts(candidates, employees);
+  const payload: Array<Record<string, unknown>> = resolved.rows.map(row => ({
+    client_id: clientId,
+    employee_id: row.employee_id,
+    fecha: row.fecha,
+    descripcion: row.descripcion,
+    monto: row.monto,
+    estado: 'pendiente',
+    source: 'invu',
+    external_id: row.external_id,
+  }));
 
   let imported = 0;
   if (payload.length > 0) {
     const { data: inserted, error } = await admin
       .from('personal_accounts')
+      // Una cuenta ya existente (mismo client_id + external_id) no se toca:
+      // ON CONFLICT DO NOTHING conserva estado, monto y vínculo con la planilla.
       .upsert(payload, { onConflict: 'client_id,external_id', ignoreDuplicates: true })
       .select('id');
     if (error) {
@@ -681,7 +459,13 @@ const importPersonalAccounts = async (
     imported = (inserted ?? []).length;
   }
 
-  return { imported, skipped_unmatched: skippedUnmatched, skipped_duplicate: skippedDuplicate };
+  const skippedExisting = payload.length - imported;
+  return {
+    imported,
+    skipped_duplicate: resolved.skipped_duplicate + skippedExisting,
+    unmatched: summarizeUnmatched(resolved.unmatched),
+    needs_review: creditNotesToReview,
+  };
 };
 
 Deno.serve(async (req: Request): Promise<Response> => {

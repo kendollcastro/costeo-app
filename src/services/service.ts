@@ -353,6 +353,33 @@ export interface InvuSyncDayResult {
     locked: boolean;
 }
 
+export interface InvuUnmatchedCustomer {
+    customer_id: string | null;
+    customer_name: string;
+    count: number;
+    amount: number;
+    num_cita?: string | null;
+}
+
+export interface InvuCreditNoteReview {
+    order_id?: string;
+    external_id?: string;
+    num_cita: string;
+    original_num_cita?: string;
+    raw_num_cita?: string;
+    fecha: string;
+    customer_id: string | null;
+    customer_name: string;
+    amount: number;
+}
+
+export interface InvuPersonalAccountsResult {
+    imported: number;
+    skipped_duplicate: number;
+    unmatched?: InvuUnmatchedCustomer[];
+    needs_review?: InvuCreditNoteReview[];
+}
+
 export interface InvuSyncClientResult {
     client_id: string;
     from_day: string;
@@ -360,11 +387,7 @@ export interface InvuSyncClientResult {
     synced_days: number;
     skipped_locked_days: string[];
     days: InvuSyncDayResult[];
-    personal_accounts?: {
-        imported: number;
-        skipped_unmatched: number;
-        skipped_duplicate: number;
-    };
+    personal_accounts?: InvuPersonalAccountsResult;
 }
 
 export interface InvuSyncResult {

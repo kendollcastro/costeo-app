@@ -198,6 +198,7 @@ export interface Employee {
     receives_service_charge: boolean;
     meal_deduction: boolean;
     clock_user_id?: string | null;
+    invu_customer_id?: string | null;
     active: boolean;
     notes?: string | null;
     created_at?: string;

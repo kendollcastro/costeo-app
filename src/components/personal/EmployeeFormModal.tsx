@@ -39,6 +39,7 @@ const EmployeeFormModal: React.FC<Props> = ({
                 receives_service_charge: employee.receives_service_charge,
                 meal_deduction: employee.meal_deduction,
                 clock_user_id: employee.clock_user_id ?? undefined,
+                invu_customer_id: employee.invu_customer_id ?? undefined,
                 active: employee.active,
                 notes: employee.notes ?? undefined,
             });
@@ -125,6 +126,14 @@ const EmployeeFormModal: React.FC<Props> = ({
                     <Col xs={24} md={12}>
                         <Form.Item name="clock_user_id" label={t('personal.clockUserId')}>
                             <Input placeholder="901" />
+                        </Form.Item>
+                    </Col>
+                </Row>
+
+                <Row gutter={12}>
+                    <Col xs={24} md={12}>
+                        <Form.Item name="invu_customer_id" label={t('personal.invuCustomerId')}>
+                            <Input placeholder="9" />
                         </Form.Item>
                     </Col>
                 </Row>

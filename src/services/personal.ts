@@ -50,6 +50,7 @@ export const mapEmployeeRow = (row: Row): Employee => ({
     receives_service_charge: asBoolean(row.receives_service_charge),
     meal_deduction: asBoolean(row.meal_deduction),
     clock_user_id: asNullableString(row.clock_user_id),
+    invu_customer_id: asNullableString(row.invu_customer_id),
     active: row.active !== false,
     notes: asNullableString(row.notes),
     created_at: asNullableString(row.created_at) ?? undefined,
@@ -159,14 +160,34 @@ export const createEmployee = async (
             receives_service_charge: input.receives_service_charge ?? false,
             meal_deduction: input.meal_deduction ?? false,
             clock_user_id: input.clock_user_id || null,
+            invu_customer_id: input.invu_customer_id?.trim() || null,
             active: input.active ?? true,
             notes: input.notes || null,
         })
         .select('*')
         .single();
-    if (error) throw new Error(error.message);
+    if (error) throw employeeWriteError(error);
     return mapEmployeeRow(data as Row);
 };
+
+export const INVU_CUSTOMER_DUPLICATE_MESSAGE =
+    'Ese cliente de Invu ya está asignado a otra persona';
+
+const employeeWriteError = (error: { code?: string; message?: string }): Error => {
+    const code = error.code ?? '';
+    const message = error.message ?? '';
+    if (
+        code === '23505'
+        && (message.includes('employees_client_invu_customer_uidx')
+            || message.includes('invu_customer_id'))
+    ) {
+        return new Error(INVU_CUSTOMER_DUPLICATE_MESSAGE);
+    }
+    return new Error(message || 'No se pudo guardar el colaborador');
+};
+
+export const isInvuCustomerDuplicateError = (error: unknown): boolean =>
+    error instanceof Error && error.message === INVU_CUSTOMER_DUPLICATE_MESSAGE;
 
 export const updateEmployee = async (
     id: string,
@@ -194,6 +215,9 @@ export const updateEmployee = async (
     for (const key of nullableText) {
         if (patch[key] !== undefined) payload[key] = patch[key] || null;
     }
+    if (patch.invu_customer_id !== undefined) {
+        payload.invu_customer_id = patch.invu_customer_id?.trim() || null;
+    }
     for (const key of nullableDates) {
         if (patch[key] !== undefined) payload[key] = patch[key] || null;
     }
@@ -204,7 +228,7 @@ export const updateEmployee = async (
         .eq('id', id)
         .select('*')
         .single();
-    if (error) throw new Error(error.message);
+    if (error) throw employeeWriteError(error);
     return mapEmployeeRow(data as Row);
 };
 

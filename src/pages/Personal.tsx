@@ -36,6 +36,7 @@ import {
     deleteSalary,
     getEmployees,
     getSalaries,
+    isInvuCustomerDuplicateError,
     updateEmployee,
     updateSalary,
     type EmployeeInput,
@@ -164,7 +165,11 @@ const Personal: React.FC = () => {
             await loadEmployees();
         } catch (error) {
             console.error(error);
-            message.error(t('personal.saveFail'));
+            message.error(
+                isInvuCustomerDuplicateError(error)
+                    ? t('personal.invuCustomerDuplicate')
+                    : t('personal.saveFail')
+            );
         } finally {
             setSaving(false);
         }
@@ -215,6 +220,7 @@ const Personal: React.FC = () => {
                 employee.position,
                 employee.area,
                 employee.clock_user_id,
+                employee.invu_customer_id,
             ]
                 .filter(Boolean)
                 .some(value => String(value).toLowerCase().includes(term));
@@ -350,6 +356,11 @@ const Personal: React.FC = () => {
                 key: 'clock',
                 label: t('personal.clockUserId'),
                 children: detailEmployee.clock_user_id || '—',
+            },
+            {
+                key: 'invu_customer',
+                label: t('personal.invuCustomerId'),
+                children: detailEmployee.invu_customer_id || '—',
             },
             {
                 key: 'user',
