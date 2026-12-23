@@ -159,3 +159,92 @@ export const monthBounds = (year: number, month: number): { start: string; end: 
         end: `${year}-${pad(month)}-${pad(lastDay)}`,
     };
 };
+
+export type ApprovalErrorCode = 'net_mismatch' | 'accounts_changed' | 'advances_changed';
+
+export interface ApprovalErrorDescription {
+    code: ApprovalErrorCode;
+    employeeName: string;
+}
+
+const APPROVAL_ERROR_PATTERNS: Array<{
+    code: ApprovalErrorCode;
+    pattern: RegExp;
+}> = [
+    {
+        code: 'net_mismatch',
+        pattern: /El neto de (.+?) no coincide con bruto menos rebajos\. Recalculá la planilla\./,
+    },
+    {
+        code: 'accounts_changed',
+        pattern: /Las cuentas personales de (.+?) cambiaron o ya se rebajaron\. Recalculá la planilla\./,
+    },
+    {
+        code: 'advances_changed',
+        pattern: /Los vales de (.+?) cambiaron o ya se rebajaron\. Recalculá la planilla\./,
+    },
+];
+
+const APPROVAL_ERROR_KEYS: Record<ApprovalErrorCode, TranslationKey> = {
+    net_mismatch: 'approvalError.netMismatch',
+    accounts_changed: 'approvalError.accountsChanged',
+    advances_changed: 'approvalError.advancesChanged',
+};
+
+const errorMessageFrom = (error: unknown): string => {
+    if (typeof error === 'string') return error;
+    if (error && typeof error === 'object' && 'message' in error) {
+        const message = (error as { message?: unknown }).message;
+        return typeof message === 'string' ? message : '';
+    }
+    return '';
+};
+
+/** Reconoce los errores de validación de la migración 009 al aprobar planilla. */
+export const describeApprovalError = (error: unknown): ApprovalErrorDescription | null => {
+    const message = errorMessageFrom(error);
+    if (!message) return null;
+    for (const { code, pattern } of APPROVAL_ERROR_PATTERNS) {
+        const match = message.match(pattern);
+        if (match?.[1]) return { code, employeeName: match[1].trim() };
+    }
+    return null;
+};
+
+/** Devuelve un mensaje limpio y traducido, sin texto técnico de Supabase. */
+export const approvalErrorMessage = (
+    error: unknown,
+    t: Translate,
+    fallbackKey: TranslationKey = 'payroll.approveFail'
+): string => {
+    const described = describeApprovalError(error);
+    if (!described) return t(fallbackKey);
+    return formatTranslation(t(APPROVAL_ERROR_KEYS[described.code]), {
+        name: described.employeeName,
+    });
+};
+
+const breakdownOf = (
+    settlement: { breakdown?: unknown } | null | undefined
+): Record<string, unknown> => {
+    const breakdown = settlement?.breakdown;
+    return breakdown && typeof breakdown === 'object'
+        ? breakdown as Record<string, unknown>
+        : {};
+};
+
+export const settlementRequiresManualSeverance = (
+    settlement: { breakdown?: unknown } | null | undefined
+): boolean => breakdownOf(settlement).requiere_cesantia_manual === true;
+
+export const settlementManualSeveranceMissing = (
+    settlement: { breakdown?: unknown } | null | undefined
+): boolean => {
+    if (!settlementRequiresManualSeverance(settlement)) return false;
+    return breakdownOf(settlement).cesantia_manual_ingresada !== true;
+};
+
+/** Las cuentas importadas de Invu no se borran desde la app: se corrige el estado. */
+export const personalAccountCanBeDeleted = (
+    account: { source?: string | null } | null | undefined
+): boolean => account?.source !== 'invu';

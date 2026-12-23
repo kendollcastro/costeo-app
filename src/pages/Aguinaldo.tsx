@@ -62,6 +62,7 @@ import {
 import { paymentMethodLabel } from '../utils/service';
 import {
     aguinaldoStatusLabel,
+    approvalErrorMessage,
     formatTranslation,
 } from '../utils/planilla';
 import { round2 } from '../utils/currency';
@@ -253,8 +254,7 @@ const Aguinaldo: React.FC = () => {
             await load({ silent: true });
         } catch (error) {
             console.error(error);
-            const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
-            message.error(`${t('aguinaldo.approveFail')}${detail}`);
+            message.error(approvalErrorMessage(error, t, 'aguinaldo.approveFail'));
         } finally {
             setApproving(false);
         }

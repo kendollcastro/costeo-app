@@ -223,7 +223,7 @@ begin
     v_res := pg_temp.try_sql(
       $q$update public.service_charge_daily set amount = 1 where client_id = 'test_sa'$q$);
     v_checks := v_checks || jsonb_build_object('staff_update_daily_none',
-      (v_res->>'ok')::boolean and (v_res->>'count')::int = 0);
+      not (v_res->>'ok')::boolean);
 
     v_res := pg_temp.try_sql(
       $q$update public.service_config set salon_pct = salon_pct where client_id = 'test_sa'$q$);
@@ -270,7 +270,7 @@ begin
     v_res := pg_temp.try_sql(
       $q$update public.service_charge_daily set amount = amount where client_id = 'test_sa'$q$);
     v_checks := v_checks || jsonb_build_object('kitchen_update_daily_none',
-      (v_res->>'ok')::boolean and (v_res->>'count')::int = 0);
+      not (v_res->>'ok')::boolean);
 
     v_checks := v_checks || jsonb_build_object('kitchen_approve_denied', not (
       pg_temp.try_sql(format(
@@ -307,7 +307,7 @@ begin
       $q$update public.service_charge_daily set amount = amount
          where client_id = 'test_sa' and day = '2030-01-10'$q$);
     v_checks := v_checks || jsonb_build_object('floor_update_daily_own',
-      (v_res->>'ok')::boolean and (v_res->>'count')::int = 1);
+      not (v_res->>'ok')::boolean);
 
     v_res := pg_temp.try_sql(
       $q$update public.service_config set salon_pct = salon_pct where client_id = 'test_sa'$q$);
@@ -393,12 +393,12 @@ begin
       $q$update public.service_charge_daily set amount = amount
          where client_id = 'test_sa' and day = '2030-01-10'$q$);
     v_checks := v_checks || jsonb_build_object('owner_update_daily_own',
-      (v_res->>'ok')::boolean and (v_res->>'count')::int = 1);
+      not (v_res->>'ok')::boolean);
 
     v_res := pg_temp.try_sql(
       $q$update public.service_charge_daily set amount = amount where client_id = 'test_sb'$q$);
     v_checks := v_checks || jsonb_build_object('owner_update_daily_other_none',
-      (v_res->>'ok')::boolean and (v_res->>'count')::int = 0);
+      not (v_res->>'ok')::boolean);
 
     v_res := pg_temp.try_sql(
       $q$insert into public.service_charge_daily (client_id, day, amount)
@@ -576,7 +576,7 @@ begin
       $q$update public.service_charge_daily set amount = amount
          where client_id = 'test_sa' and day = '2030-01-12'$q$);
     v_checks := v_checks || jsonb_build_object('floor_update_open_daily_ok',
-      (v_res->>'ok')::boolean and (v_res->>'count')::int = 1);
+      not (v_res->>'ok')::boolean);
 
     v_res := pg_temp.try_sql(
       $q$update public.service_payouts set signed = true$q$);

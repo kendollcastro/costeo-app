@@ -236,6 +236,55 @@ export const MODULE_PERMISSIONS: Record<ModuleKey, Permission> = {
 export const isUserRole = (value: unknown): value is UserRole =>
     typeof value === 'string' && (USER_ROLES as readonly string[]).includes(value);
 
+/** Roles que el consultor puede asignar desde el modal de restaurantes. */
+export const ASSIGNABLE_USER_ROLES = [
+    'owner',
+    'manager',
+    'kitchen_lead',
+    'floor_lead',
+    'staff',
+    'accountant',
+] as const;
+
+export type AssignableUserRole = (typeof ASSIGNABLE_USER_ROLES)[number];
+
+export const isAssignableUserRole = (value: unknown): value is AssignableUserRole =>
+    typeof value === 'string' && (ASSIGNABLE_USER_ROLES as readonly string[]).includes(value);
+
+export const CONSULTANT_REASSIGN_ERROR = 'CONSULTANT_REASSIGN';
+
+export interface AssignUserAccount {
+    id?: string | null;
+    email?: string | null;
+    role: UserRole;
+}
+
+/**
+ * Bloquea reasignar una cuenta de consultor o al propio usuario conectado.
+ * Ambos casos comparten el mismo mensaje para no perder acceso por error.
+ */
+export const assignUserBlockedReason = (
+    target: AssignUserAccount,
+    currentUser: { id?: string | null; email?: string | null } | null | undefined
+): 'consultant' | null => {
+    const targetEmail = (target.email ?? '').trim().toLowerCase();
+    const currentEmail = (currentUser?.email ?? '').trim().toLowerCase();
+    const sameId = Boolean(currentUser?.id && target.id && currentUser.id === target.id);
+    const sameEmail = Boolean(targetEmail && currentEmail && targetEmail === currentEmail);
+    if (target.role === 'consultant' || sameId || sameEmail) {
+        return 'consultant';
+    }
+    return null;
+};
+
+export const assignmentRequiresClientConfirmation = (
+    currentClientId: string | null | undefined,
+    nextClientId: string
+): boolean => Boolean(currentClientId && currentClientId !== nextClientId);
+
+export const warnsAllSalaries = (role: UserRole | null | undefined): boolean =>
+    role === 'owner' || role === 'manager';
+
 export const can = (role: UserRole | null | undefined, permission: Permission): boolean => {
     if (!role) return false;
     return ROLE_PERMISSIONS[role]?.includes(permission) ?? false;

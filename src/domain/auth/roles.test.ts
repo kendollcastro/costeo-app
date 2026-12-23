@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { USER_ROLES, can, isUserRole, roleCanAccessModule } from './roles';
+import { translations } from '../../i18n/translations';
+import {
+    ASSIGNABLE_USER_ROLES,
+    USER_ROLES,
+    assignUserBlockedReason,
+    assignmentRequiresClientConfirmation,
+    can,
+    isAssignableUserRole,
+    isUserRole,
+    roleCanAccessModule,
+    warnsAllSalaries,
+} from './roles';
 
 describe('roles', () => {
     it('recognises only the supported roles', () => {
@@ -161,5 +172,64 @@ describe('roles', () => {
     it('returns false when there is no role', () => {
         expect(can(null, 'dashboard.view')).toBe(false);
         expect(roleCanAccessModule(undefined, 'dashboard')).toBe(false);
+    });
+
+    it('only allows assigning restaurant roles (never consultant)', () => {
+        expect(ASSIGNABLE_USER_ROLES).toEqual([
+            'owner',
+            'manager',
+            'kitchen_lead',
+            'floor_lead',
+            'staff',
+            'accountant',
+        ]);
+        expect(isAssignableUserRole('owner')).toBe(true);
+        expect(isAssignableUserRole('staff')).toBe(true);
+        expect(isAssignableUserRole('consultant')).toBe(false);
+        expect(isAssignableUserRole('unknown')).toBe(false);
+    });
+
+    it('blocks reassigning a consultant account or the connected user', () => {
+        const fictitiousUser = { id: 'ficticio-1', email: 'persona@example.test' };
+
+        expect(assignUserBlockedReason(
+            { id: 'ficticio-2', email: 'otra@example.test', role: 'consultant' },
+            fictitiousUser
+        )).toBe('consultant');
+
+        expect(assignUserBlockedReason(
+            { id: 'ficticio-1', email: 'persona@example.test', role: 'owner' },
+            fictitiousUser
+        )).toBe('consultant');
+
+        expect(assignUserBlockedReason(
+            { id: 'ficticio-3', email: 'tercera@example.test', role: 'owner' },
+            fictitiousUser
+        )).toBeNull();
+    });
+
+    it('asks confirmation only when the account changes restaurant', () => {
+        expect(assignmentRequiresClientConfirmation('restaurante-a', 'restaurante-b')).toBe(true);
+        expect(assignmentRequiresClientConfirmation('restaurante-a', 'restaurante-a')).toBe(false);
+        expect(assignmentRequiresClientConfirmation(null, 'restaurante-b')).toBe(false);
+        expect(assignmentRequiresClientConfirmation(undefined, 'restaurante-b')).toBe(false);
+    });
+
+    it('warns about salary visibility only for owner and manager', () => {
+        expect(warnsAllSalaries('owner')).toBe(true);
+        expect(warnsAllSalaries('manager')).toBe(true);
+        expect(warnsAllSalaries('accountant')).toBe(false);
+        expect(warnsAllSalaries('staff')).toBe(false);
+    });
+
+    it('shows the exact assignment messages in Spanish', () => {
+        expect(translations.es['auth.assign.consultantBlocked']).toBe(
+            'Esa cuenta es de un consultor y no se puede reasignar'
+        );
+        expect(translations.es['auth.assign.salaryWarning']).toBe(
+            'Este rol ve todos los salarios'
+        );
+        expect(translations.en['auth.assign.consultantBlocked'].length).toBeGreaterThan(0);
+        expect(translations.en['auth.assign.salaryWarning'].length).toBeGreaterThan(0);
     });
 });

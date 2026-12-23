@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+    Alert,
     Button,
     Card,
     Checkbox,
@@ -54,8 +55,11 @@ import {
 } from '../utils/personal';
 import { paymentMethodLabel } from '../utils/service';
 import {
+    approvalErrorMessage,
     formatTranslation,
+    settlementManualSeveranceMissing,
     settlementReasonLabel,
+    settlementRequiresManualSeverance,
     settlementStatusColor,
     settlementStatusLabel,
 } from '../utils/planilla';
@@ -114,6 +118,8 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
     const regularHoursPay = num('pago_horas_regulares', 0);
     const overtimePay = num('pago_horas_extra', 0);
     const holidayPay = num('pago_feriados', 0);
+    const requiresManualSeverance = settlementRequiresManualSeverance(settlement);
+    const manualSeverancePending = settlementManualSeveranceMissing(settlement);
 
     const daysLabel = (value: number): string =>
         `${value} ${language === 'en' ? 'days' : 'días'}`;
@@ -156,7 +162,12 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
             value: settlement.notice_amount,
         });
     }
-    if (settlement.severance_amount > 0) {
+    if (requiresManualSeverance) {
+        rows.push({
+            label: t('settlements.breakdown.manualSeverance'),
+            value: settlement.severance_amount,
+        });
+    } else if (settlement.severance_amount > 0) {
         rows.push({
             label: `${t('settlements.breakdown.severance')} (${daysLabel(settlement.severance_days)})`,
             value: settlement.severance_amount,
@@ -293,12 +304,13 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
                             okText={t('settlements.approve')}
                             cancelText={t('payroll.cancel')}
                             onConfirm={() => onApprove(settlement)}
-                            disabled={approving}
+                            disabled={approving || manualSeverancePending}
                         >
                             <Button
                                 type="primary"
                                 icon={<CheckCircleOutlined />}
                                 loading={approving}
+                                disabled={manualSeverancePending}
                             >
                                 {t('settlements.approve')}
                             </Button>
@@ -346,6 +358,14 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
                         {t('settlements.approveOnlyOwner')}
                     </Text>
                 </div>
+            )}
+            {settlement.status === 'draft' && manualSeverancePending && (
+                <Alert
+                    type="warning"
+                    showIcon
+                    message={t('settlements.manualSeverancePending')}
+                    style={{ marginBottom: 12 }}
+                />
             )}
 
             <div
@@ -606,6 +626,10 @@ const Settlements: React.FC = () => {
 
     const handleApprove = async (settlement: Settlement): Promise<void> => {
         if (!canApprove || approving) return;
+        if (settlementManualSeveranceMissing(settlement)) {
+            message.error(t('settlements.manualSeverancePending'));
+            return;
+        }
         setApproving(true);
         try {
             await approveSettlement(settlement.id);
@@ -613,8 +637,7 @@ const Settlements: React.FC = () => {
             await load({ silent: true });
         } catch (error) {
             console.error(error);
-            const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
-            message.error(`${t('settlements.approveFail')}${detail}`);
+            message.error(approvalErrorMessage(error, t, 'settlements.approveFail'));
         } finally {
             setApproving(false);
         }

@@ -617,7 +617,7 @@ begin
     v_res := pg_temp.try_sql(
       $q$update public.aguinaldo_runs set year = year where client_id = 'test_pa'$q$);
     v_checks := v_checks || jsonb_build_object('accountant_update_aguinaldo_none',
-      (v_res->>'ok')::boolean and (v_res->>'count')::int = 0);
+      not (v_res->>'ok')::boolean);
 
     v_res := pg_temp.try_sql(format(
       $q$insert into public.settlements (client_id, employee_id, termination_date)
@@ -983,6 +983,54 @@ begin
       pg_temp.try_sql(format(
         $q$select public.approve_payroll_period(%L)$q$, v_draft_b))->>'ok'
     )::boolean);
+
+    -- 009: owner no puede aprobar con UPDATE directo.
+    reset role;
+    perform set_config('request.jwt.claim.sub', '', true);
+    perform set_config('request.jwt.claim.sub', v_profile::text, true);
+    execute 'set local role authenticated';
+
+    v_res := pg_temp.try_sql(format(
+      $q$update public.payroll_periods
+         set status = 'approved', approved_by = auth.uid(), approved_at = now()
+         where id = %L$q$, v_review_a));
+    v_checks := v_checks || jsonb_build_object('owner_direct_approve_period_denied',
+      not (v_res->>'ok')::boolean);
+
+    -- 009: la misma cuenta personal no se rebaja/aprueba en dos planillas.
+    v_res := pg_temp.try_sql(
+      $q$insert into public.payroll_periods (client_id, start_date, end_date, pay_date)
+         values ('test_pa', '2030-09-01', '2030-09-15', '2030-09-15')$q$);
+    v_checks := v_checks || jsonb_build_object('owner_insert_duplicate_account_period_ok',
+      (v_res->>'ok')::boolean);
+
+    reset role;
+    perform set_config('request.jwt.claim.sub', '', true);
+    select id into v_tmp_period from public.payroll_periods
+    where client_id = 'test_pa' and start_date = '2030-09-01' and end_date = '2030-09-15';
+    perform set_config('request.jwt.claim.sub', v_profile::text, true);
+    execute 'set local role authenticated';
+
+    v_res := pg_temp.try_sql(format(
+      $q$insert into public.payroll_lines
+           (client_id, period_id, employee_id, regular_pay, gross, ccss, meal,
+            personal_accounts, advances, net, personal_account_ids, advance_ids, employee_name)
+         values ('test_pa', %L, %L, 30000, 30000, 0, 0,
+                 30000, 0, 0, array[%L]::uuid[], '{}'::uuid[], 'Ficticio A1')$q$,
+      v_tmp_period, v_e_a1, v_acc_a1));
+    v_checks := v_checks || jsonb_build_object('owner_insert_duplicate_account_line_ok',
+      (v_res->>'ok')::boolean);
+
+    v_checks := v_checks || jsonb_build_object('owner_approve_duplicate_account_period_denied',
+      v_tmp_period is not null and not (
+        pg_temp.try_sql(format(
+          $q$select public.approve_payroll_period(%L)$q$, v_tmp_period))->>'ok'
+      )::boolean);
+
+    v_res := pg_temp.try_sql(format(
+      $q$delete from public.payroll_periods where id = %L$q$, v_tmp_period));
+    v_checks := v_checks || jsonb_build_object('owner_delete_duplicate_account_period_ok',
+      (v_res->>'ok')::boolean and (v_res->>'count')::int = 1);
 
     -- ---------- 4. Visibilidad de staff tras aprobar ----------
     reset role;

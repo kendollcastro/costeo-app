@@ -41,7 +41,8 @@ export const lineInAguinaldoWindow = (line: LineaAguinaldoInput, year: number): 
 /**
  * Aguinaldo = suma de todo lo ganado (bruto: salario, feriados, extras) del
  * 1/12 del año anterior al 30/11, ÷ 12. Sin rebajos. Servicios profesionales
- * no reciben aguinaldo. El 10% de servicio no entra en la base (Ley 9116).
+ * no reciben aguinaldo. El 10% de servicio no entra en la base (pendiente de
+ * confirmar con la contadora).
  */
 export const calcularAguinaldoDetalle = (
     empleado: EmpleadoAguinaldo,

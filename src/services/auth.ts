@@ -1,5 +1,12 @@
 import { supabase, isSupabaseConfigured } from './supabase';
-import { isUserRole, type UserRole } from '../domain/auth/roles';
+import {
+    CONSULTANT_REASSIGN_ERROR,
+    assignUserBlockedReason,
+    isAssignableUserRole,
+    isUserRole,
+    type AssignableUserRole,
+    type UserRole,
+} from '../domain/auth/roles';
 
 export type { UserRole };
 
@@ -122,56 +129,100 @@ export const onAuthStateChange = (callback: (session: AuthSession | null) => voi
     };
 };
 
-export interface InviteResult {
+export interface AssignUserProfile {
     id: string;
     email: string;
     full_name: string;
-    client_id: string;
+    role: UserRole;
+    client_id: string | null;
 }
 
-export const inviteRestaurantAdmin = async (
-    email: string,
-    fullName: string,
-    clientId: string
-): Promise<InviteResult> => {
+export interface AssignUserResult extends AssignUserProfile {
+    role: AssignableUserRole;
+}
+
+/** Busca una cuenta por correo para mostrarla antes de asignarla. */
+export const findProfileByEmail = async (email: string): Promise<AssignUserProfile | null> => {
     if (!isSupabaseConfigured || !supabase) {
         throw new Error('Supabase is not configured');
     }
 
     const normalizedEmail = email.toLowerCase().trim();
-
-    const { data: existing, error: existingError } = await supabase
+    const { data, error } = await supabase
         .from('profiles')
-        .select('id, email, role, client_id')
+        .select('id, email, full_name, role, client_id')
         .eq('email', normalizedEmail)
         .maybeSingle();
 
-    if (existingError) throw new Error(existingError.message);
+    if (error) throw new Error(error.message);
+    if (!data) return null;
 
-    if (existing) {
-        const { data: updated, error: updateError } = await supabase
-            .from('profiles')
-            .update({ role: 'owner', client_id: clientId, full_name: fullName.trim() })
-            .eq('id', existing.id)
-            .select('id, email, full_name, client_id')
-            .single();
-
-        if (updateError) throw new Error(updateError.message);
-        return updated as InviteResult;
-    }
-
-    throw new Error('NO_ACCOUNT');
+    return {
+        id: data.id,
+        email: data.email || normalizedEmail,
+        full_name: data.full_name || '',
+        role: isUserRole(data.role) ? data.role : 'staff',
+        client_id: data.client_id || null,
+    };
 };
 
-export const listRestaurantAdmins = async (): Promise<InviteResult[]> => {
+export const assignUser = async (
+    email: string,
+    fullName: string,
+    clientId: string,
+    role: AssignableUserRole
+): Promise<AssignUserResult> => {
+    if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase is not configured');
+    }
+    if (!isAssignableUserRole(role)) {
+        throw new Error('INVALID_ROLE');
+    }
+
+    const target = await findProfileByEmail(email);
+    if (!target) throw new Error('NO_ACCOUNT');
+
+    const { data: authData } = await supabase.auth.getUser();
+    const currentUser = authData.user
+        ? { id: authData.user.id, email: authData.user.email }
+        : null;
+    if (assignUserBlockedReason(target, currentUser)) {
+        throw new Error(CONSULTANT_REASSIGN_ERROR);
+    }
+
+    const { data: updated, error: updateError } = await supabase
+        .from('profiles')
+        .update({ role, client_id: clientId, full_name: fullName.trim() })
+        .eq('id', target.id)
+        .select('id, email, full_name, role, client_id')
+        .single();
+
+    if (updateError) throw new Error(updateError.message);
+
+    return {
+        id: updated.id,
+        email: updated.email || target.email,
+        full_name: updated.full_name || fullName.trim(),
+        role: isAssignableUserRole(updated.role) ? updated.role : role,
+        client_id: updated.client_id || null,
+    };
+};
+
+export const listRestaurantAdmins = async (): Promise<AssignUserProfile[]> => {
     if (!isSupabaseConfigured || !supabase) return [];
 
     const { data, error } = await supabase
         .from('profiles')
-        .select('id, email, full_name, client_id')
+        .select('id, email, full_name, client_id, role')
         .in('role', ['owner', 'manager'])
         .order('full_name', { ascending: true });
 
     if (error) return [];
-    return (data as InviteResult[]) || [];
+    return ((data ?? []) as Array<Record<string, unknown>>).map(row => ({
+        id: String(row.id ?? ''),
+        email: String(row.email ?? ''),
+        full_name: String(row.full_name ?? ''),
+        role: isUserRole(row.role) ? row.role : 'staff',
+        client_id: row.client_id ? String(row.client_id) : null,
+    }));
 };

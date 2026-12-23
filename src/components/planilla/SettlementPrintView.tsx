@@ -36,6 +36,7 @@ const SettlementPrintView: React.FC<Props> = ({
     const regularHoursPay = num('pago_horas_regulares', 0);
     const overtimePay = num('pago_horas_extra', 0);
     const holidayPay = num('pago_feriados', 0);
+    const requiresManualSeverance = breakdown.requiere_cesantia_manual === true;
 
     if (mode === 'letter') {
         const isMutual = settlement.reason === 'mutuo_acuerdo';
@@ -118,7 +119,12 @@ const SettlementPrintView: React.FC<Props> = ({
             value: settlement.notice_amount,
         });
     }
-    if (settlement.severance_amount > 0) {
+    if (requiresManualSeverance) {
+        rows.push({
+            label: t('settlements.breakdown.manualSeverance'),
+            value: settlement.severance_amount,
+        });
+    } else if (settlement.severance_amount > 0) {
         rows.push({
             label: `${t('settlements.breakdown.severance')} (${settlement.severance_days} ${language === 'en' ? 'days' : 'días'})`,
             value: settlement.severance_amount,

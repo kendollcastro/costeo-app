@@ -29,13 +29,15 @@ export interface LiquidacionInput {
     feriados_trabajados?: number;
     /** Bruto acumulado en la ventana del aguinaldo; se divide entre 12. */
     ingresos_aguinaldo: number;
-    /** Días de antigüedad para vacaciones y preaviso/cesantía. Si no se da, se calcula con hire_date. */
+    /** Días de antigüedad para vacaciones y, si no hay fechas, preaviso/cesantía. */
     antiguedad_dias?: number;
     vacaciones_dias?: number;
     /** Si no se indica, se usa el rebajo de comida de la ficha con el monto de config. */
     comida?: number;
     otras_deducciones?: number;
     otros_ingresos?: number;
+    /** Monto manual de cesantía cuando la antigüedad es de 1 año o más. */
+    cesantia_manual?: number;
 }
 
 export interface LiquidacionResultado {
@@ -67,10 +69,18 @@ const nonNegative = (value: number | undefined): number => {
     return Number.isFinite(number) && number > 0 ? number : 0;
 };
 
-const parseDay = (value: string): number => {
+const parseParts = (value: string): { year: number; month: number; day: number } => {
     const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-    return Date.UTC(year, (month || 1) - 1, day || 1);
+    return { year: year || 0, month: month || 1, day: day || 1 };
 };
+
+const parseDay = (value: string): number => {
+    const { year, month, day } = parseParts(value);
+    return Date.UTC(year, month - 1, day);
+};
+
+const daysInMonth = (year: number, month: number): number =>
+    new Date(Date.UTC(year, month, 0)).getUTCDate();
 
 export const daysBetweenInclusive = (from: string, to: string): number => {
     const diff = parseDay(to) - parseDay(from);
@@ -79,14 +89,32 @@ export const daysBetweenInclusive = (from: string, to: string): number => {
 };
 
 /**
- * Tabla de preaviso (art. 28 Código de Trabajo):
+ * Meses calendario completos entre dos fechas (YYYY-MM-DD).
+ * Si el día de aniversario no existe en el mes de salida, se usa el último
+ * día de ese mes (por ejemplo, ingreso 31/01 y salida 28/02 = 1 mes).
+ */
+export const mesesCalendarioEntre = (from: string, to: string): number => {
+    if (!from || !to) return 0;
+    const start = parseParts(from);
+    const end = parseParts(to);
+    if (!start.year || !end.year) return 0;
+
+    const rawMonths = (end.year - start.year) * 12 + (end.month - start.month);
+    if (rawMonths <= 0) return 0;
+
+    const anniversaryDay = Math.min(start.day, daysInMonth(end.year, end.month));
+    return end.day >= anniversaryDay ? rawMonths : rawMonths - 1;
+};
+
+/**
+ * Tabla de preaviso (art. 28 Código de Trabajo), en meses calendario:
  *  - 3 a 6 meses: 1 semana (7 días)
  *  - más de 6 meses hasta 1 año: 2 semanas (14 días)
  *  - más de 1 año: 1 mes (30 días)
  * Menos de 3 meses o renuncia: no aplica.
  */
-export const preavisoDias = (antiguedadDias: number): number => {
-    const months = antiguedadDias / 30;
+export const preavisoDiasPorMeses = (antiguedadMeses: number): number => {
+    const months = nonNegative(antiguedadMeses);
     if (months < 3) return 0;
     if (months < 6) return 7;
     if (months < 12) return 14;
@@ -94,20 +122,49 @@ export const preavisoDias = (antiguedadDias: number): number => {
 };
 
 /**
- * Tabla de cesantía (art. 29 Código de Trabajo):
+ * Tabla de cesantía (art. 29 Código de Trabajo), en meses calendario:
  *  - 3 a 6 meses: 7 días
  *  - más de 6 meses hasta 1 año: 14 días
- *  - más de 1 año: 30 días por año y fracción proporcional mayor a 3 meses.
+ *  - 1 año o más: no se calcula; el monto lo define la contadora.
  */
-export const cesantiaDias = (antiguedadDias: number): number => {
-    const months = antiguedadDias / 30;
+export const cesantiaDiasPorMeses = (antiguedadMeses: number): number => {
+    const months = nonNegative(antiguedadMeses);
     if (months < 3) return 0;
     if (months < 6) return 7;
     if (months < 12) return 14;
-    const years = Math.floor(months / 12);
-    const remainingMonths = months - years * 12;
-    const proportional = remainingMonths >= 3 ? (remainingMonths / 12) * 30 : 0;
-    return years * 30 + proportional;
+    return 0;
+};
+
+/** Compatibilidad con cálculos antiguos en días ÷ 30. */
+export const preavisoDias = (antiguedadDias: number): number =>
+    preavisoDiasPorMeses(nonNegative(antiguedadDias) / 30);
+
+/** Compatibilidad con cálculos antiguos en días ÷ 30; ≥ 1 año devuelve 0. */
+export const cesantiaDias = (antiguedadDias: number): number =>
+    cesantiaDiasPorMeses(nonNegative(antiguedadDias) / 30);
+
+/**
+ * Meses de antigüedad para los límites de preaviso y cesantía.
+ * Con fecha de ingreso y fecha de salida se usan meses calendario; si falta
+ * alguna, se mantiene el comportamiento anterior de días ÷ 30.
+ */
+export const mesesAntiguedad = (
+    empleado: Pick<EmpleadoLiquidacion, 'hire_date'>,
+    datos: Pick<LiquidacionInput, 'fecha_salida' | 'antiguedad_dias'>
+): number => {
+    if (empleado.hire_date && datos.fecha_salida) {
+        return mesesCalendarioEntre(empleado.hire_date, datos.fecha_salida);
+    }
+    return nonNegative(datos.antiguedad_dias) / 30;
+};
+
+/** Con 1 año o más, responsabilidad patronal y motivo distinto de renuncia. */
+export const requiereCesantiaManual = (
+    empleado: Pick<EmpleadoLiquidacion, 'hire_date'>,
+    datos: Pick<LiquidacionInput, 'fecha_salida' | 'motivo' | 'con_responsabilidad' | 'antiguedad_dias'>
+): boolean => {
+    if (!datos.con_responsabilidad || datos.motivo === 'renuncia') return false;
+    return mesesAntiguedad(empleado, datos) >= 12;
 };
 
 /**
@@ -116,7 +173,9 @@ export const cesantiaDias = (antiguedadDias: number): number => {
  *    trabajado = antigüedad/30 días) + aguinaldo proporcional (ingresos
  *    acumulados ÷ 12).
  *  - Solo con responsabilidad patronal, motivo distinto de renuncia y
- *    antigüedad ≥ 3 meses: preaviso y cesantía.
+ *    antigüedad ≥ 3 meses calendario: preaviso y cesantía.
+ *  - Con 1 año o más la cesantía no se calcula automáticamente: se usa el
+ *    monto manual indicado en `cesantia_manual`.
  *  - Se resta comida y otras deducciones.
  */
 export const calcularLiquidacion = (
@@ -135,6 +194,10 @@ export const calcularLiquidacion = (
             ? daysBetweenInclusive(empleado.hire_date, datos.fecha_salida)
             : 0;
     const antiguedadMeses = antiguedadDias / 30;
+    const mesesParaLimites = mesesAntiguedad(empleado, {
+        fecha_salida: datos.fecha_salida,
+        antiguedad_dias: datos.antiguedad_dias,
+    });
 
     const diasPendientes = nonNegative(datos.dias_pendientes);
     const horasRegulares = nonNegative(datos.horas_regulares);
@@ -155,11 +218,19 @@ export const calcularLiquidacion = (
 
     const aplica = datos.con_responsabilidad
         && datos.motivo !== 'renuncia'
-        && antiguedadDias >= 90;
-    const preaviso = aplica ? preavisoDias(antiguedadDias) : 0;
-    const cesantia = aplica ? cesantiaDias(antiguedadDias) : 0;
+        && mesesParaLimites >= 3;
+    const requiereManual = datos.con_responsabilidad
+        && datos.motivo !== 'renuncia'
+        && mesesParaLimites >= 12;
+    const preaviso = aplica ? preavisoDiasPorMeses(mesesParaLimites) : 0;
+    const cesantiaDiasAuto = aplica && !requiereManual
+        ? cesantiaDiasPorMeses(mesesParaLimites)
+        : 0;
+    const cesantiaManual = requiereManual && datos.cesantia_manual !== undefined
+        ? nonNegative(datos.cesantia_manual)
+        : 0;
     const pagoPreaviso = preaviso * daily;
-    const pagoCesantia = cesantia * daily;
+    const pagoCesantia = requiereManual ? cesantiaManual : cesantiaDiasAuto * daily;
 
     const otrosIngresos = nonNegative(datos.otros_ingresos);
 
@@ -198,7 +269,7 @@ export const calcularLiquidacion = (
         aguinaldo: round2(aguinaldo),
         preaviso_dias: preaviso,
         preaviso: round2(pagoPreaviso),
-        cesantia_dias: round2(cesantia),
+        cesantia_dias: round2(cesantiaDiasAuto),
         cesantia: round2(pagoCesantia),
         otros_ingresos: round2(otrosIngresos),
         bruto,

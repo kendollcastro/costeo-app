@@ -13,6 +13,7 @@ import {
     Table,
     Tabs,
     Tag,
+    Tooltip,
     Typography,
     message,
 } from 'antd';
@@ -63,6 +64,7 @@ import {
     advanceStatusColor,
     advanceStatusLabel,
     formatTranslation,
+    personalAccountCanBeDeleted,
 } from '../utils/planilla';
 
 const { Title, Text } = Typography;
@@ -303,6 +305,13 @@ const accountLocked = (account: PersonalAccount): boolean =>
 const advanceLocked = (advance: Advance): boolean =>
     Boolean(advance.payroll_line_id) || advance.estado === 'rebajado';
 
+interface PendingInvuAssignment {
+    customerId: string;
+    customerName: string;
+    employeeId: string;
+    employeeName: string;
+}
+
 const PersonalAccounts: React.FC = () => {
     const { activeClient } = useClient();
     const { t, language } = useLanguage();
@@ -327,6 +336,7 @@ const PersonalAccounts: React.FC = () => {
     const [unmatched, setUnmatched] = useState<InvuUnmatchedCustomer[]>([]);
     const [needsReview, setNeedsReview] = useState<InvuCreditNoteReview[]>([]);
     const [assigningCustomer, setAssigningCustomer] = useState<string | null>(null);
+    const [pendingAssignment, setPendingAssignment] = useState<PendingInvuAssignment | null>(null);
 
     const [accountModalOpen, setAccountModalOpen] = useState(false);
     const [editingAccount, setEditingAccount] = useState<PersonalAccount | null>(null);
@@ -417,6 +427,12 @@ const PersonalAccounts: React.FC = () => {
 
     const handleDeleteAccount = async (id: string): Promise<void> => {
         if (!canManage) return;
+        const account = accounts.find(item => item.id === id);
+        if (!account) return;
+        if (!personalAccountCanBeDeleted(account)) {
+            message.error(t('accounts.invuDeleteBlocked'));
+            return;
+        }
         try {
             await deletePersonalAccount(id);
             message.success(t('accounts.deleted'));
@@ -603,6 +619,24 @@ const PersonalAccounts: React.FC = () => {
             width: 130,
             render: (_, row) => {
                 const locked = accountLocked(row);
+                const canDelete = personalAccountCanBeDeleted(row);
+                const deleteControl = (
+                    <Popconfirm
+                        title={t('accounts.deleteConfirm')}
+                        onConfirm={() => void handleDeleteAccount(row.id)}
+                        okText={t('payroll.config.delete')}
+                        cancelText={t('payroll.cancel')}
+                        disabled={locked || !canDelete}
+                    >
+                        <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            disabled={locked || !canDelete}
+                            aria-label={`${t('accounts.deleteConfirm')} ${employeeName(row.employee_id)}`}
+                        />
+                    </Popconfirm>
+                );
                 return (
                     <Space size={4}>
                         <Button
@@ -612,21 +646,13 @@ const PersonalAccounts: React.FC = () => {
                             onClick={() => openEditAccount(row)}
                             aria-label={`${t('accounts.edit')} ${employeeName(row.employee_id)}`}
                         />
-                        <Popconfirm
-                            title={t('accounts.deleteConfirm')}
-                            onConfirm={() => void handleDeleteAccount(row.id)}
-                            okText={t('payroll.config.delete')}
-                            cancelText={t('payroll.cancel')}
-                            disabled={locked}
-                        >
-                            <Button
-                                size="small"
-                                danger
-                                icon={<DeleteOutlined />}
-                                disabled={locked}
-                                aria-label={`${t('accounts.deleteConfirm')} ${employeeName(row.employee_id)}`}
-                            />
-                        </Popconfirm>
+                        {canDelete ? (
+                            deleteControl
+                        ) : (
+                            <Tooltip title={t('accounts.invuDeleteBlocked')}>
+                                <span>{deleteControl}</span>
+                            </Tooltip>
+                        )}
                     </Space>
                 );
             },
@@ -787,8 +813,16 @@ const PersonalAccounts: React.FC = () => {
                         placeholder={t('accounts.unmatched.assign')}
                         style={{ width: '100%' }}
                         loading={assigningCustomer === customerId}
-                        disabled={Boolean(assigningCustomer) || syncing}
-                        onChange={employeeId => void handleAssignCustomer(customerId, employeeId)}
+                        disabled={Boolean(assigningCustomer) || syncing || Boolean(pendingAssignment)}
+                        onChange={employeeId => {
+                            const employee = employeesById[employeeId];
+                            setPendingAssignment({
+                                customerId,
+                                customerName: row.customer_name || customerId,
+                                employeeId,
+                                employeeName: employee ? employeeDisplayName(employee) : employeeId,
+                            });
+                        }}
                         options={options}
                         aria-label={`${t('accounts.unmatched.assign')} ${row.customer_name || customerId}`}
                     />
@@ -932,6 +966,15 @@ const PersonalAccounts: React.FC = () => {
                 message={t('accounts.hint')}
                 style={{ marginBottom: 16 }}
             />
+
+            {canManage && accounts.some(account => !personalAccountCanBeDeleted(account)) && (
+                <Alert
+                    type="info"
+                    showIcon
+                    message={t('accounts.invuDeleteHint')}
+                    style={{ marginBottom: 16 }}
+                />
+            )}
 
             {(unmatched.length > 0 || needsReview.length > 0) && (
                 <Space direction="vertical" size={12} style={{ width: '100%', marginBottom: 16 }}>
@@ -1110,6 +1153,33 @@ const PersonalAccounts: React.FC = () => {
                     onSubmit={input => void handleSaveAdvance(input)}
                 />
             )}
+
+            <Modal
+                open={Boolean(pendingAssignment)}
+                title={t('accounts.unmatched.confirmTitle')}
+                onCancel={() => {
+                    if (!assigningCustomer) setPendingAssignment(null);
+                }}
+                onOk={() => {
+                    if (!pendingAssignment || assigningCustomer) return;
+                    const current = pendingAssignment;
+                    setPendingAssignment(null);
+                    void handleAssignCustomer(current.customerId, current.employeeId);
+                }}
+                okText={t('accounts.unmatched.assign')}
+                cancelText={t('payroll.cancel')}
+                confirmLoading={Boolean(assigningCustomer)}
+                destroyOnHidden
+            >
+                {pendingAssignment && (
+                    <Text>
+                        {formatTranslation(t('accounts.unmatched.confirmBody'), {
+                            customer: pendingAssignment.customerName,
+                            employee: pendingAssignment.employeeName,
+                        })}
+                    </Text>
+                )}
+            </Modal>
         </div>
     );
 };

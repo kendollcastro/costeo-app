@@ -103,6 +103,7 @@ import {
 } from '../utils/personal';
 import { paymentMethodLabel } from '../utils/service';
 import {
+    approvalErrorMessage,
     formatTranslation,
     payrollStatusColor,
     payrollStatusLabel,
@@ -689,8 +690,7 @@ const Payroll: React.FC = () => {
             await load({ silent: true });
         } catch (error) {
             console.error(error);
-            const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
-            message.error(`${t('payroll.approveFail')}${detail}`);
+            message.error(approvalErrorMessage(error, t, 'payroll.approveFail'));
         } finally {
             setApproving(false);
         }

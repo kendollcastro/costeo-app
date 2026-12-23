@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Typography, Button, Card, Row, Col, Grid, Modal, Form, Input, Select, Space, Tag, message, Empty, Skeleton } from 'antd';
+import { Alert, Typography, Button, Card, Row, Col, Grid, Modal, Form, Input, Select, Space, Tag, message, Empty, Skeleton } from 'antd';
 import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined, FileSearchOutlined, PrinterOutlined, UserAddOutlined, MailOutlined, ShopOutlined } from '@ant-design/icons';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -10,7 +10,18 @@ import { getClientSummary } from '../services/clientAnalytics';
 import { buildDiagnosticReport } from '../services/diagnostics';
 import DiagnosticPrintView from '../components/diagnostics/DiagnosticPrintView';
 import { formatCurrency } from '../utils/currency';
-import { inviteRestaurantAdmin } from '../services/auth';
+import { formatTranslation } from '../utils/planilla';
+import { assignUser, findProfileByEmail } from '../services/auth';
+import {
+    ASSIGNABLE_USER_ROLES,
+    CONSULTANT_REASSIGN_ERROR,
+    assignUserBlockedReason,
+    assignmentRequiresClientConfirmation,
+    warnsAllSalaries,
+    type AssignableUserRole,
+    type UserRole,
+} from '../domain/auth/roles';
+import type { TranslationKey } from '../i18n/translations';
 import type { Client } from '../types';
 
 const { Title, Text } = Typography;
@@ -168,71 +179,183 @@ const ClientCard: React.FC<{ client: Client; onClick: () => void; onDiagnose: ()
     );
 };
 
-const InviteAdminModal: React.FC<{
+interface AssignmentPayload {
+    email: string;
+    name: string;
+    clientId: string;
+    role: AssignableUserRole;
+}
+
+interface PendingAssignment extends AssignmentPayload {
+    currentClientName: string;
+    nextClientName: string;
+}
+
+const AssignUserModal: React.FC<{
     clients: Client[];
     onClose: () => void;
-    onInvited: () => void;
-}> = ({ clients, onClose, onInvited }) => {
+    onAssigned: () => void;
+}> = ({ clients, onClose, onAssigned }) => {
     const { t } = useLanguage();
     const { session } = useAuth();
     const [form] = Form.useForm();
     const [loading, setLoading] = useState(false);
+    const [selectedRole, setSelectedRole] = useState<UserRole | undefined>(undefined);
+    const [pending, setPending] = useState<PendingAssignment | null>(null);
 
-    const handleInvite = async () => {
+    const clientLabel = (clientId: string | null): string => {
+        if (!clientId) return '—';
+        return clients.find(client => client.id === clientId)?.name ?? clientId;
+    };
+
+    const handleAssignError = (error: unknown): void => {
+        const detail = error instanceof Error ? error.message : '';
+        if (detail === 'NO_ACCOUNT') {
+            message.error(t('auth.assign.noAccount'));
+        } else if (detail === CONSULTANT_REASSIGN_ERROR) {
+            message.error(t('auth.assign.consultantBlocked'));
+        } else {
+            message.error(t('auth.assign.fail'));
+        }
+    };
+
+    const assignNow = async (payload: AssignmentPayload): Promise<void> => {
+        await assignUser(payload.email, payload.name, payload.clientId, payload.role);
+        message.success(t('auth.assign.success'));
+        form.resetFields();
+        setSelectedRole(undefined);
+        setPending(null);
+        onAssigned();
+        onClose();
+    };
+
+    const handleAssign = async () => {
+        let values: { name: string; email: string; client_id: string; role: AssignableUserRole };
         try {
-            const values = await form.validateFields();
-            if (session && values.email.toLowerCase().trim() === session.user.email.toLowerCase().trim()) {
-                message.warning(t('auth.invite.self'));
-                return;
-            }
-            setLoading(true);
-            try {
-                await inviteRestaurantAdmin(values.email, values.name, values.client_id);
-                message.success(t('auth.invite.success'));
-                form.resetFields();
-                onInvited();
-                onClose();
-            } catch (e) {
-                if (e instanceof Error && e.message === 'NO_ACCOUNT') {
-                    message.error(t('auth.invite.noAccount'));
-                } else {
-                    message.error(t('auth.invite.fail'));
-                }
-            } finally {
-                setLoading(false);
-            }
+            values = await form.validateFields();
         } catch (error) {
             if (error && typeof error === 'object' && 'errorFields' in error) return;
+            return;
+        }
+        setLoading(true);
+        try {
+            const profile = await findProfileByEmail(values.email);
+            if (!profile) {
+                message.error(t('auth.assign.noAccount'));
+                return;
+            }
+            const currentUser = session?.user
+                ? { id: session.user.id, email: session.user.email }
+                : null;
+            if (assignUserBlockedReason(profile, currentUser)) {
+                message.error(t('auth.assign.consultantBlocked'));
+                return;
+            }
+            const payload: AssignmentPayload = {
+                email: values.email.toLowerCase().trim(),
+                name: values.name.trim(),
+                clientId: values.client_id,
+                role: values.role,
+            };
+            if (assignmentRequiresClientConfirmation(profile.client_id, payload.clientId)) {
+                setPending({
+                    ...payload,
+                    currentClientName: clientLabel(profile.client_id),
+                    nextClientName: clientLabel(payload.clientId),
+                });
+                return;
+            }
+            await assignNow(payload);
+        } catch (error) {
+            handleAssignError(error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleConfirmChange = async (): Promise<void> => {
+        if (!pending || loading) return;
+        setLoading(true);
+        try {
+            await assignNow(pending);
+        } catch (error) {
+            handleAssignError(error);
+        } finally {
+            setLoading(false);
         }
     };
 
     return (
-        <Modal
-            title={<span><UserAddOutlined style={{ marginRight: 8 }} />{t('auth.invite.title')}</span>}
-            open
-            onCancel={onClose}
-            onOk={handleInvite}
-            okText={t('auth.invite.send')}
-            okButtonProps={{ loading }}
-            cancelText={t('ing.modal.cancel')}
-            destroyOnClose
-        >
-            <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-                <Form.Item name="name" label={t('auth.invite.name')} rules={[{ required: true, message: t('msg.required') }]}>
-                    <Input placeholder={t('auth.invite.name')} style={{ height: 40, borderRadius: 10 }} />
-                </Form.Item>
-                <Form.Item name="email" label={t('auth.invite.email')} rules={[{ required: true, type: 'email', message: t('msg.required') }]}>
-                    <Input placeholder="name@restaurant.com" prefix={<MailOutlined style={{ color: '#9CA3AF' }} />} style={{ height: 40, borderRadius: 10 }} />
-                </Form.Item>
-                <Form.Item name="client_id" label={t('auth.invite.client')} rules={[{ required: true, message: t('msg.required') }]}>
-                    <Select
-                        placeholder={t('auth.invite.selectClient')}
-                        style={{ height: 40 }}
-                        options={clients.map(c => ({ value: c.id, label: c.name, icon: <ShopOutlined /> }))}
-                    />
-                </Form.Item>
-            </Form>
-        </Modal>
+        <>
+            <Modal
+                title={<span><UserAddOutlined style={{ marginRight: 8 }} />{t('auth.assign.title')}</span>}
+                open
+                onCancel={() => {
+                    if (!loading) onClose();
+                }}
+                onOk={() => void handleAssign()}
+                okText={t('auth.assign.send')}
+                okButtonProps={{ loading }}
+                cancelText={t('ing.modal.cancel')}
+                destroyOnClose
+            >
+                <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+                    <Form.Item name="name" label={t('auth.assign.name')} rules={[{ required: true, message: t('msg.required') }]}>
+                        <Input placeholder={t('auth.assign.name')} style={{ height: 40, borderRadius: 10 }} />
+                    </Form.Item>
+                    <Form.Item name="email" label={t('auth.assign.email')} rules={[{ required: true, type: 'email', message: t('msg.required') }]}>
+                        <Input placeholder="name@restaurant.com" prefix={<MailOutlined style={{ color: '#9CA3AF' }} />} style={{ height: 40, borderRadius: 10 }} />
+                    </Form.Item>
+                    <Form.Item name="client_id" label={t('auth.assign.client')} rules={[{ required: true, message: t('msg.required') }]}>
+                        <Select
+                            placeholder={t('auth.assign.selectClient')}
+                            style={{ height: 40 }}
+                            options={clients.map(c => ({ value: c.id, label: c.name, icon: <ShopOutlined /> }))}
+                        />
+                    </Form.Item>
+                    <Form.Item name="role" label={t('auth.assign.role')} rules={[{ required: true, message: t('msg.required') }]}>
+                        <Select
+                            placeholder={t('auth.assign.selectRole')}
+                            style={{ height: 40 }}
+                            onChange={(value: AssignableUserRole) => setSelectedRole(value)}
+                            options={ASSIGNABLE_USER_ROLES.map(role => ({
+                                value: role,
+                                label: t(`auth.role.${role}` as TranslationKey),
+                            }))}
+                        />
+                    </Form.Item>
+                    {warnsAllSalaries(selectedRole) && (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            message={t('auth.assign.salaryWarning')}
+                            style={{ marginTop: -8 }}
+                        />
+                    )}
+                </Form>
+            </Modal>
+            <Modal
+                open={Boolean(pending)}
+                title={t('auth.assign.confirmTitle')}
+                onCancel={() => {
+                    if (!loading) setPending(null);
+                }}
+                onOk={() => void handleConfirmChange()}
+                okText={t('auth.assign.send')}
+                cancelText={t('ing.modal.cancel')}
+                okButtonProps={{ loading }}
+                destroyOnClose
+            >
+                {pending && (
+                    <Text>
+                        {formatTranslation(t('auth.assign.confirmBody'), {
+                            current: pending.currentClientName,
+                            next: pending.nextClientName,
+                        })}
+                    </Text>
+                )}
+            </Modal>
+        </>
     );
 };
 
@@ -245,7 +368,7 @@ const Clients: React.FC = () => {
     const isMobile = !screens.md;
 
     const [modalVisible, setModalVisible] = useState(false);
-    const [inviteVisible, setInviteVisible] = useState(false);
+    const [assignVisible, setAssignVisible] = useState(false);
     const [diagnoseClient, setDiagnoseClient] = useState<Client | null>(null);
     const [form] = Form.useForm();
 
@@ -299,11 +422,11 @@ const Clients: React.FC = () => {
                         <Button
                             type="default"
                             icon={<UserAddOutlined />}
-                            onClick={() => setInviteVisible(true)}
+                            onClick={() => setAssignVisible(true)}
                             size="large"
                             style={{ borderRadius: 12, height: 44, fontWeight: 600 }}
                         >
-                            {t('auth.invite')}
+                            {t('auth.assign')}
                         </Button>
                     )}
                     {isConsultant && (
@@ -385,11 +508,11 @@ const Clients: React.FC = () => {
                 </Form>
             </Modal>
 
-            {inviteVisible && (
-                <InviteAdminModal
+            {assignVisible && (
+                <AssignUserModal
                     clients={clients}
-                    onClose={() => setInviteVisible(false)}
-                    onInvited={() => undefined}
+                    onClose={() => setAssignVisible(false)}
+                    onAssigned={() => undefined}
                 />
             )}
 

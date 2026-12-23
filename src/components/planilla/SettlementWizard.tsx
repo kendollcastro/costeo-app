@@ -35,6 +35,8 @@ import {
 import {
     calcularLiquidacion,
     daysBetweenInclusive,
+    mesesAntiguedad,
+    requiereCesantiaManual,
     type LiquidacionResultado,
 } from '../../domain/planilla/liquidacion';
 import { aguinaldoWindow } from '../../domain/planilla/aguinaldo';
@@ -103,6 +105,10 @@ const SettlementWizard: React.FC<Props> = ({
     const [saved, setSaved] = useState<Settlement | null>(null);
     const [saving, setSaving] = useState(false);
 
+    const editingBreakdown = (editing?.breakdown ?? {}) as Record<string, unknown>;
+    const editingManualEntered = editingBreakdown.requiere_cesantia_manual === true
+        && editingBreakdown.cesantia_manual_ingresada === true;
+
     const [employeeId, setEmployeeId] = useState(editing?.employee_id ?? '');
     const [reason, setReason] = useState<SettlementReason>(editing?.reason ?? 'renuncia');
     const [terminationDate, setTerminationDate] = useState(
@@ -123,6 +129,14 @@ const SettlementWizard: React.FC<Props> = ({
     const [vacationDays, setVacationDays] = useState(
         editing ? String(editing.vacation_days) : ''
     );
+    const [manualSeverance, setManualSeverance] = useState<string>(() => {
+        if (!editing || !editingManualEntered) return '';
+        const raw = editingBreakdown.cesantia_manual;
+        const value = raw !== undefined && raw !== null && Number.isFinite(Number(raw))
+            ? Number(raw)
+            : Number(editing.severance_amount ?? 0);
+        return String(value);
+    });
     const [otherIncome, setOtherIncome] = useState(editing?.other_income ?? 0);
     const [meal, setMeal] = useState(editing?.meal ?? 0);
     const [otherDeductions, setOtherDeductions] = useState(editing?.other_deductions ?? 0);
@@ -138,9 +152,42 @@ const SettlementWizard: React.FC<Props> = ({
         [hireDate, terminationDate]
     );
 
+    const seniorityMonths = useMemo(
+        () => mesesAntiguedad(
+            { hire_date: hireDate || null },
+            {
+                fecha_salida: terminationDate || todayISO(),
+                antiguedad_dias: seniorityDays,
+            }
+        ),
+        [hireDate, terminationDate, seniorityDays]
+    );
+
     const noticeApplies = withResponsibility
         && reason !== 'renuncia'
-        && seniorityDays >= 90;
+        && seniorityMonths >= 3;
+
+    const requiresManualSeverance = useMemo(
+        () => requiereCesantiaManual(
+            { hire_date: hireDate || null },
+            {
+                fecha_salida: terminationDate || todayISO(),
+                motivo: reason,
+                con_responsabilidad: withResponsibility,
+                antiguedad_dias: seniorityDays,
+            }
+        ),
+        [hireDate, terminationDate, reason, withResponsibility, seniorityDays]
+    );
+
+    const manualSeveranceTrimmed = manualSeverance.trim();
+    const manualSeveranceNumber = manualSeveranceTrimmed === ''
+        ? null
+        : Number(manualSeveranceTrimmed);
+    const manualSeveranceValid = manualSeveranceNumber !== null
+        && Number.isFinite(manualSeveranceNumber)
+        && manualSeveranceNumber >= 0;
+    const manualSeveranceMissing = requiresManualSeverance && !manualSeveranceValid;
 
     const config = useMemo(
         () => resolvePayrollConfigAt(configs, terminationDate || todayISO()),
@@ -210,6 +257,9 @@ const SettlementWizard: React.FC<Props> = ({
                 comida: meal,
                 otras_deducciones: otherDeductions,
                 otros_ingresos: otherIncome,
+                cesantia_manual: requiresManualSeverance && manualSeveranceValid
+                    ? manualSeveranceNumber ?? undefined
+                    : undefined,
             },
             { meal_amount: config.meal_amount }
         ),
@@ -230,6 +280,9 @@ const SettlementWizard: React.FC<Props> = ({
             meal,
             otherDeductions,
             otherIncome,
+            requiresManualSeverance,
+            manualSeveranceValid,
+            manualSeveranceNumber,
             config.meal_amount,
         ]
     );
@@ -239,10 +292,21 @@ const SettlementWizard: React.FC<Props> = ({
         `${value} ${language === 'en' ? 'days' : 'días'}`;
 
     const handleSave = async (): Promise<void> => {
-        if (!clientId || !employeeId || saving) return;
+        if (!clientId || !employeeId || !terminationDate || saving) return;
+        if (requiresManualSeverance && !manualSeveranceValid) {
+            message.error(t('settlements.manualSeveranceRequired'));
+            return;
+        }
         setSaving(true);
         try {
-            const breakdown: Record<string, unknown> = { ...result };
+            const breakdown: Record<string, unknown> = {
+                ...result,
+                requiere_cesantia_manual: requiresManualSeverance,
+                cesantia_manual_ingresada: requiresManualSeverance ? manualSeveranceValid : false,
+                ...(requiresManualSeverance && manualSeveranceNumber !== null
+                    ? { cesantia_manual: round2(manualSeveranceNumber) }
+                    : {}),
+            };
             const payload: SettlementInput = {
                 employee_id: employeeId,
                 termination_date: terminationDate,
@@ -333,9 +397,11 @@ const SettlementWizard: React.FC<Props> = ({
             value: result.preaviso,
         });
     }
-    if (result.cesantia > 0) {
+    if (requiresManualSeverance || result.cesantia > 0) {
         previewRows.push({
-            label: `${t('settlements.breakdown.severance')} (${daysLabel(result.cesantia_dias)})`,
+            label: requiresManualSeverance
+                ? t('settlements.breakdown.manualSeverance')
+                : `${t('settlements.breakdown.severance')} (${daysLabel(result.cesantia_dias)})`,
             value: result.cesantia,
         });
     }
@@ -365,7 +431,7 @@ const SettlementWizard: React.FC<Props> = ({
                 type="primary"
                 icon={<SaveOutlined />}
                 loading={saving}
-                disabled={!employeeId || !terminationDate}
+                disabled={!employeeId || !terminationDate || manualSeveranceMissing}
                 onClick={() => void handleSave()}
                 data-testid="settlement-save"
             >
@@ -485,7 +551,7 @@ const SettlementWizard: React.FC<Props> = ({
                         </Text>
                         <Text strong>
                             {hireDate && terminationDate
-                                ? `${daysLabel(seniorityDays)} (${(seniorityDays / 30).toFixed(1)} ${language === 'en' ? 'months' : 'meses'})`
+                                ? `${daysLabel(seniorityDays)} (${seniorityMonths} ${language === 'en' ? 'months' : 'meses'})`
                                 : '—'}
                         </Text>
                     </div>
@@ -499,6 +565,13 @@ const SettlementWizard: React.FC<Props> = ({
                     <Text type="secondary" style={{ fontSize: 12 }}>
                         {t('settlements.withResponsibilityHint')}
                     </Text>
+                    {requiresManualSeverance && (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            message={t('settlements.manualSeveranceNote')}
+                        />
+                    )}
                     {!noticeApplies && (
                         <Alert
                             type="info"
@@ -681,6 +754,39 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                     </div>
+
+                    {requiresManualSeverance && (
+                        <div style={{ marginTop: 14 }}>
+                            <Alert
+                                type="warning"
+                                showIcon
+                                message={t('settlements.manualSeveranceNote')}
+                                style={{ marginBottom: 10 }}
+                            />
+                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                {t('settlements.manualSeverance')}
+                            </Text>
+                            <InputNumber
+                                min={0}
+                                step={1000}
+                                value={manualSeveranceTrimmed === '' ? null : Number(manualSeveranceTrimmed)}
+                                onChange={value => setManualSeverance(
+                                    value === null || value === undefined ? '' : String(value)
+                                )}
+                                style={{ width: '100%' }}
+                                status={manualSeveranceMissing ? 'error' : undefined}
+                                aria-label={t('settlements.manualSeverance')}
+                            />
+                            <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+                                {t('settlements.manualSeveranceHint')}
+                            </Text>
+                            {manualSeveranceMissing && (
+                                <Text type="danger" style={{ fontSize: 12 }}>
+                                    {t('settlements.manualSeveranceRequired')}
+                                </Text>
+                            )}
+                        </div>
+                    )}
 
                     <div style={{ marginTop: 12 }}>
                         <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
