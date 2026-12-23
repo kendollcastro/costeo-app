@@ -9,7 +9,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { getClientSummary } from '../services/clientAnalytics';
 import { buildDiagnosticReport } from '../services/diagnostics';
 import DiagnosticPrintView from '../components/diagnostics/DiagnosticPrintView';
-import { formatCurrency } from '../utils/currency';
+import {
+    formatClientMoney,
+    isInvuClient,
+    showsCostDiagnostics,
+} from '../domain/clients/display';
 import { formatTranslation } from '../utils/planilla';
 import { assignUser, findProfileByEmail } from '../services/auth';
 import {
@@ -29,8 +33,9 @@ const { useBreakpoint } = Grid;
 const { Option } = Select;
 
 const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ client, onClose }) => {
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const report = buildDiagnosticReport(client.id, client.name);
+    const showCostStats = showsCostDiagnostics(client);
 
     const renderPrint = () => createPortal(
         <div id="print-area">
@@ -53,30 +58,36 @@ const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ cl
                 ]}
             >
                 <Row gutter={[12, 12]}>
-                    <Col span={12}>
-                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
-                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.foodCost')}</Text>
-                            <Text strong style={{ fontSize: 20, color: report.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>{report.avgFoodCost}%</Text>
-                        </div>
-                    </Col>
+                    {showCostStats && (
+                        <Col span={12}>
+                            <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
+                                <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.foodCost')}</Text>
+                                <Text strong style={{ fontSize: 20, color: report.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>{report.avgFoodCost}%</Text>
+                            </div>
+                        </Col>
+                    )}
                     <Col span={12}>
                         <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
                             <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.avgMargin')}</Text>
                             <Text strong style={{ fontSize: 20, color: '#10B981' }}>{report.avgMargin}%</Text>
                         </div>
                     </Col>
-                    <Col span={12}>
-                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
-                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.lowStock')}</Text>
-                            <Text strong style={{ fontSize: 20, color: report.lowStockCount > 0 ? '#EF4444' : '#111827' }}>{report.lowStockCount}</Text>
-                        </div>
-                    </Col>
-                    <Col span={12}>
-                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
-                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.inventoryValue')}</Text>
-                            <Text strong style={{ fontSize: 20 }}>{formatCurrency(report.inventoryValue)}</Text>
-                        </div>
-                    </Col>
+                    {showCostStats && (
+                        <>
+                            <Col span={12}>
+                                <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
+                                    <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.lowStock')}</Text>
+                                    <Text strong style={{ fontSize: 20, color: report.lowStockCount > 0 ? '#EF4444' : '#111827' }}>{report.lowStockCount}</Text>
+                                </div>
+                            </Col>
+                            <Col span={12}>
+                                <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
+                                    <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.inventoryValue')}</Text>
+                                    <Text strong style={{ fontSize: 20 }}>{formatClientMoney(client, report.inventoryValue, language)}</Text>
+                                </div>
+                            </Col>
+                        </>
+                    )}
                 </Row>
                 <Text type="secondary" style={{ display: 'block', marginTop: 16, fontSize: 13 }}>
                     {t('clients.diagnoseHint')}
@@ -88,8 +99,10 @@ const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ cl
 };
 
 const ClientCard: React.FC<{ client: Client; onClick: () => void; onDiagnose: () => void }> = ({ client, onClick, onDiagnose }) => {
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const summary = getClientSummary(client.id);
+    const showCostStats = showsCostDiagnostics(client);
+    const invu = isInvuClient(client);
 
     return (
         <Card
@@ -130,51 +143,57 @@ const ClientCard: React.FC<{ client: Client; onClick: () => void; onDiagnose: ()
                 <RightOutlined style={{ color: '#9CA3AF' }} />
             </div>
 
-            <Row gutter={[8, 8]} style={{ marginBottom: 16 }}>
-                <Col span={12}>
-                    <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
-                        <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
-                            {t('clients.foodCost')}
-                        </Text>
-                        <Text strong style={{ fontSize: 18, color: summary.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>
-                            {summary.avgFoodCost || '—'}%
-                        </Text>
-                    </div>
-                </Col>
-                <Col span={12}>
-                    <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
-                        <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
-                            {t('clients.inventoryValue')}
-                        </Text>
-                        <Text strong style={{ fontSize: 18 }}>{formatCurrency(summary.inventoryValue)}</Text>
-                    </div>
-                </Col>
-            </Row>
+            {showCostStats && (
+                <Row gutter={[8, 8]} style={{ marginBottom: 16 }}>
+                    <Col span={12}>
+                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
+                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
+                                {t('clients.foodCost')}
+                            </Text>
+                            <Text strong style={{ fontSize: 18, color: summary.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>
+                                {summary.avgFoodCost || '—'}%
+                            </Text>
+                        </div>
+                    </Col>
+                    <Col span={12}>
+                        <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
+                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
+                                {t('clients.inventoryValue')}
+                            </Text>
+                            <Text strong style={{ fontSize: 18 }}>{formatClientMoney(client, summary.inventoryValue, language)}</Text>
+                        </div>
+                    </Col>
+                </Row>
+            )}
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-                <Tag icon={<ExperimentOutlined />} style={{ borderRadius: 8, background: '#EFF6FF', border: 'none', color: '#2563EB' }}>
-                    {summary.recipeCount} {t('nav.recipes')}
-                </Tag>
-                <Tag icon={<StockOutlined />} style={{ borderRadius: 8, background: '#F9FAFB', border: 'none', color: '#6B7280' }}>
-                    {summary.ingredientCount} {t('nav.inventory')}
-                </Tag>
-                {summary.lowStockCount > 0 && (
-                    <Tag icon={<WarningOutlined />} style={{ borderRadius: 8, background: '#FEF2F2', border: 'none', color: '#EF4444' }}>
-                        {summary.lowStockCount} {t('clients.lowStock')}
-                    </Tag>
-                )}
-            </div>
+            {!invu && (
+                <>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+                        <Tag icon={<ExperimentOutlined />} style={{ borderRadius: 8, background: '#EFF6FF', border: 'none', color: '#2563EB' }}>
+                            {summary.recipeCount} {t('nav.recipes')}
+                        </Tag>
+                        <Tag icon={<StockOutlined />} style={{ borderRadius: 8, background: '#F9FAFB', border: 'none', color: '#6B7280' }}>
+                            {summary.ingredientCount} {t('nav.inventory')}
+                        </Tag>
+                        {summary.lowStockCount > 0 && (
+                            <Tag icon={<WarningOutlined />} style={{ borderRadius: 8, background: '#FEF2F2', border: 'none', color: '#EF4444' }}>
+                                {summary.lowStockCount} {t('clients.lowStock')}
+                            </Tag>
+                        )}
+                    </div>
 
-            <Button
-                type="primary"
-                block
-                ghost
-                icon={<FileSearchOutlined />}
-                onClick={e => { e.stopPropagation(); onDiagnose(); }}
-                style={{ borderRadius: 10, fontWeight: 600, height: 38, borderColor: '#BFDBFE' }}
-            >
-                {t('clients.diagnose')}
-            </Button>
+                    <Button
+                        type="primary"
+                        block
+                        ghost
+                        icon={<FileSearchOutlined />}
+                        onClick={e => { e.stopPropagation(); onDiagnose(); }}
+                        style={{ borderRadius: 10, fontWeight: 600, height: 38, borderColor: '#BFDBFE' }}
+                    >
+                        {t('clients.diagnose')}
+                    </Button>
+                </>
+            )}
         </Card>
     );
 };

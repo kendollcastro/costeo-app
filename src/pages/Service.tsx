@@ -19,7 +19,6 @@ import type { ColumnsType } from 'antd/es/table';
 import {
     CheckCircleOutlined,
     LeftOutlined,
-    PercentageOutlined,
     PrinterOutlined,
     ReloadOutlined,
     RightOutlined,
@@ -181,14 +180,20 @@ const ServiceBoard: React.FC = () => {
     const [paymentOpen, setPaymentOpen] = useState(false);
 
     const requestRef = useRef(0);
+    const loadedOnceRef = useRef(false);
+    const dirtyRef = useRef(false);
 
-    const loadBoard = useCallback(async (options?: { silent?: boolean }) => {
+    useEffect(() => {
+        dirtyRef.current = dirty;
+    }, [dirty]);
+
+    const loadBoard = useCallback(async (options?: { silent?: boolean; preserveDirty?: boolean }) => {
         const requestId = ++requestRef.current;
         if (!clientId) {
             setLoading(false);
             return;
         }
-        if (!options?.silent) setLoading(true);
+        if (!loadedOnceRef.current && !options?.silent) setLoading(true);
         try {
             const start = startDay;
             const end = servicePeriodEnd(start);
@@ -221,8 +226,11 @@ const ServiceBoard: React.FC = () => {
                         && empleadoElegibleServicio(employee, start, end)
                     )
             );
-            setAttendance(buildAttendanceState(eligible, dayList, attendanceRows));
-            setDirty(false);
+            if (!(options?.preserveDirty && dirtyRef.current)) {
+                setAttendance(buildAttendanceState(eligible, dayList, attendanceRows));
+                setDirty(false);
+            }
+            loadedOnceRef.current = true;
         } catch (error) {
             if (requestId !== requestRef.current) return;
             console.error(error);
@@ -478,7 +486,7 @@ const ServiceBoard: React.FC = () => {
                 ? result.results.reduce((sum, item) => sum + item.synced_days, 0)
                 : result.days_requested ?? 10;
             message.success(t('service.syncSuccess').replace('{count}', String(count)));
-            await loadBoard({ silent: true });
+            await loadBoard({ silent: true, preserveDirty: true });
         } catch (error) {
             console.error(error);
             const detail = error instanceof Error && error.message ? error.message : '';
@@ -497,7 +505,7 @@ const ServiceBoard: React.FC = () => {
         {
             title: t('service.attendance.employee'),
             key: 'employee',
-            width: 190,
+            width: 180,
             fixed: 'left',
             render: (_, employee) => (
                 <div>
@@ -517,7 +525,7 @@ const ServiceBoard: React.FC = () => {
                 </div>
             ),
             key: day,
-            width: 190,
+            width: 132,
             align: 'center' as const,
             render: (_, employee) => {
                 const cell = attendance[attendanceKey(employee.id, day)] ?? DEFAULT_ATTENDANCE_CELL;
@@ -536,7 +544,7 @@ const ServiceBoard: React.FC = () => {
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            gap: 6,
+                            gap: 4,
                             flexWrap: 'wrap',
                         }}
                     >
@@ -559,12 +567,12 @@ const ServiceBoard: React.FC = () => {
                             onChange={value => updateAttendance(employee.id, day, {
                                 support_pct: value == null ? null : Number(value),
                             })}
-                            style={{ width: 86 }}
+                            style={{ width: 64 }}
                             placeholder="—"
                             aria-label={`${t('service.attendance.support')} ${name} ${dayLabel}`}
                         />
                         {!cell.counts && (
-                            <Tag color="red" style={{ marginInlineEnd: 0 }}>
+                            <Tag color="red" style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', paddingInline: 4 }}>
                                 {t('service.attendance.noPay')}
                             </Tag>
                         )}
@@ -716,7 +724,6 @@ const ServiceBoard: React.FC = () => {
             >
                 <div>
                     <Title level={2} style={{ margin: 0 }}>
-                        <PercentageOutlined style={{ marginRight: 8 }} />
                         {t('service.title')}
                     </Title>
                     <Text type="secondary">{t('service.subtitle')}</Text>
@@ -725,7 +732,7 @@ const ServiceBoard: React.FC = () => {
                     <span data-testid="service-refresh">
                         <Button
                             icon={<ReloadOutlined />}
-                            onClick={() => void loadBoard()}
+                            onClick={() => void loadBoard({ preserveDirty: true })}
                             loading={loading}
                         >
                             {t('service.refresh')}
@@ -829,12 +836,18 @@ const ServiceBoard: React.FC = () => {
                 )}
             </Card>
 
+            {loading ? (
+                <Card
+                    variant="borderless"
+                    style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
+                    loading
+                />
+            ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <Card
                     variant="borderless"
                     style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
                     styles={{ body: { padding: isMobile ? 12 : 16 } }}
-                    loading={loading}
                 >
                     <div
                         style={{
@@ -984,7 +997,7 @@ const ServiceBoard: React.FC = () => {
                                 columns={attendanceColumns}
                                 dataSource={roster}
                                 pagination={false}
-                                scroll={{ x: 190 + 7 * 190 }}
+                                scroll={{ x: 180 + 7 * 132 }}
                                 locale={{ emptyText: t('service.attendance.empty') }}
                             />
                         </div>
@@ -1252,6 +1265,7 @@ const ServiceBoard: React.FC = () => {
                     </Card>
                 </div>
             </div>
+            )}
 
             {configOpen && (
                 <ServiceConfigModal

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
     Button,
@@ -114,8 +114,11 @@ const MyPayslips: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<PayslipTab>('payroll');
     const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
+    const requestRef = useRef(0);
+    const loadedOnceRef = useRef(false);
 
-    const load = useCallback(async () => {
+    const load = useCallback(async (options?: { silent?: boolean }) => {
+        const requestId = ++requestRef.current;
         if (!clientId || !userId) {
             setEmployee(null);
             setPayrollRows([]);
@@ -124,15 +127,17 @@ const MyPayslips: React.FC = () => {
             setLoading(false);
             return;
         }
-        setLoading(true);
+        if (!loadedOnceRef.current && !options?.silent) setLoading(true);
         try {
             const emp = await getMyEmployee(clientId, userId);
+            if (requestId !== requestRef.current) return;
             if (!emp) {
                 setEmployee(null);
                 setConfigs([]);
                 setPayrollRows([]);
                 setAguinaldoRows([]);
                 setSettlementRows([]);
+                loadedOnceRef.current = true;
                 return;
             }
             const [
@@ -182,16 +187,19 @@ const MyPayslips: React.FC = () => {
                 )
                 .sort((a, b) => b.termination_date.localeCompare(a.termination_date));
 
+            if (requestId !== requestRef.current) return;
             setEmployee(emp);
             setConfigs(configRows);
             setPayrollRows(nextPayrollRows);
             setAguinaldoRows(nextAguinaldoRows);
             setSettlementRows(nextSettlementRows);
+            loadedOnceRef.current = true;
         } catch (error) {
+            if (requestId !== requestRef.current) return;
             console.error(error);
             message.error(t('payslips.loadFail'));
         } finally {
-            setLoading(false);
+            if (requestId === requestRef.current) setLoading(false);
         }
     }, [clientId, userId, t, canViewConfigs]);
 
@@ -561,7 +569,7 @@ const MyPayslips: React.FC = () => {
                 <Space wrap>
                     <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => void load()}
+                        onClick={() => void load({ silent: true })}
                         loading={loading}
                     >
                         {t('payslips.refresh')}
@@ -592,16 +600,7 @@ const MyPayslips: React.FC = () => {
                     >
                         <Empty
                             image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={
-                                <div>
-                                    <Text strong style={{ display: 'block' }}>
-                                        {t('payslips.noEmployee')}
-                                    </Text>
-                                    <Text type="secondary">
-                                        {t('payslips.noEmployeeHint')}
-                                    </Text>
-                                </div>
-                            }
+                            description={t('payslips.noEmployee')}
                         />
                     </Card>
                 ) : (

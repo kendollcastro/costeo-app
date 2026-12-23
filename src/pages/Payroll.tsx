@@ -418,6 +418,8 @@ const Payroll: React.FC = () => {
     const [payLine, setPayLine] = useState<PayrollLine | null>(null);
 
     const requestRef = useRef(0);
+    const loadedOnceRef = useRef(false);
+    const dirtyRef = useRef(false);
 
     const periodLabel = useMemo(() => formatQuincenaRange(range, locale), [range, locale]);
 
@@ -425,13 +427,17 @@ const Payroll: React.FC = () => {
         setPayDate(range.end);
     }, [range.start, range.end]);
 
-    const load = useCallback(async (options?: { silent?: boolean }) => {
+    useEffect(() => {
+        dirtyRef.current = dirty;
+    }, [dirty]);
+
+    const load = useCallback(async (options?: { silent?: boolean; preserveDirty?: boolean }) => {
         const requestId = ++requestRef.current;
         if (!clientId) {
             setLoading(false);
             return;
         }
-        if (!options?.silent) setLoading(true);
+        if (!loadedOnceRef.current && !options?.silent) setLoading(true);
         try {
             const [configRows, allEmployees, periodRow, accountRows, advanceRows] = await Promise.all([
                 getPayrollConfigs(clientId),
@@ -463,8 +469,11 @@ const Payroll: React.FC = () => {
             setAccounts(accountRows);
             setAdvances(advanceRows);
             setPeriod(periodRow);
-            setLines(lineRows);
-            setDirty(false);
+            if (!(options?.preserveDirty && dirtyRef.current)) {
+                setLines(lineRows);
+                setDirty(false);
+            }
+            loadedOnceRef.current = true;
         } catch (error) {
             if (requestId !== requestRef.current) return;
             console.error(error);
@@ -615,7 +624,7 @@ const Payroll: React.FC = () => {
                 await savePayrollLines(clientId, created.id, prefilled.map(toLineInput));
             }
             message.success(t('payroll.created'));
-            await load();
+            await load({ silent: true });
         } catch (error) {
             console.error(error);
             const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
@@ -1062,7 +1071,7 @@ const Payroll: React.FC = () => {
                 <Space wrap>
                     <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => void load()}
+                        onClick={() => void load({ preserveDirty: true })}
                         loading={loading}
                     >
                         {t('payroll.thisPeriod')}
@@ -1194,7 +1203,13 @@ const Payroll: React.FC = () => {
                 )}
             </Card>
 
-            {!loading && !period ? (
+            {loading ? (
+                <Card
+                    variant="borderless"
+                    style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
+                    loading
+                />
+            ) : !period ? (
                 <Card
                     variant="borderless"
                     style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}

@@ -37,14 +37,28 @@ import {
     getEmployees,
     getSalaries,
     isInvuCustomerDuplicateError,
+    setEmployeeUser,
     updateEmployee,
     updateSalary,
     type EmployeeInput,
     type SalaryInput,
 } from '../services/personal';
+import {
+    listClientProfiles,
+    type AssignUserProfile,
+} from '../services/auth';
 import { EMPLOYEE_AREAS } from '../domain/personal/constants';
 import { resolveSalaryAt, sortSalariesByValidFrom } from '../domain/personal/salary';
 import { toISODate } from '../domain/personal/week';
+import {
+    USER_ALREADY_LINKED_MESSAGE,
+    canManageProfileLinks,
+    getLinkableProfiles,
+    isUserAlreadyLinkedError,
+    profileOptionLabel,
+    profileDisplayName,
+} from '../domain/personal/profileLink';
+import { formatTranslation } from '../utils/planilla';
 import {
     areaLabel,
     employeeDisplayName,
@@ -62,7 +76,7 @@ const Personal: React.FC = () => {
     const { activeClient } = useClient();
     const { session } = useAuth();
     const { t, language } = useLanguage();
-    const { can } = useCan();
+    const { role, can } = useCan();
     const screens = Grid.useBreakpoint();
     const isMobile = !screens.sm;
 
@@ -71,6 +85,7 @@ const Personal: React.FC = () => {
     const canEditPersonal = can('personal.edit');
     const canViewCompensation = can('compensation.view');
     const canEditCompensation = can('compensation.edit');
+    const canManageLinks = canManageProfileLinks(role);
 
     const [employees, setEmployees] = useState<Employee[]>([]);
     const [loading, setLoading] = useState(false);
@@ -90,6 +105,14 @@ const Personal: React.FC = () => {
     const [salaryModalOpen, setSalaryModalOpen] = useState(false);
     const [editingSalary, setEditingSalary] = useState<EmployeeSalary | null>(null);
     const [savingSalary, setSavingSalary] = useState(false);
+
+    const [profiles, setProfiles] = useState<AssignUserProfile[]>([]);
+    const [profilesLoading, setProfilesLoading] = useState(false);
+    const [profilesError, setProfilesError] = useState(false);
+    const [selectedProfileId, setSelectedProfileId] = useState<string | undefined>();
+    const [linkConfirmProfile, setLinkConfirmProfile] = useState<AssignUserProfile | null>(null);
+    const [unlinkConfirmOpen, setUnlinkConfirmOpen] = useState(false);
+    const [linkSaving, setLinkSaving] = useState(false);
 
     const loadEmployees = useCallback(async () => {
         if (!clientId) return;
@@ -131,11 +154,81 @@ const Personal: React.FC = () => {
         }
     }, [t]);
 
+    const loadProfiles = useCallback(async (employee: Employee) => {
+        setProfiles([]);
+        setProfilesError(false);
+        setSelectedProfileId(employee.user_id ?? undefined);
+        if (!canManageLinks) return;
+        setProfilesLoading(true);
+        try {
+            const data = await listClientProfiles(employee.client_id);
+            setProfiles(data);
+        } catch (error) {
+            console.error(error);
+            setProfilesError(true);
+        } finally {
+            setProfilesLoading(false);
+        }
+    }, [canManageLinks]);
+
     const openDetail = (employee: Employee) => {
         setDetailEmployee(employee);
         setSalaries([]);
         if (canSeeEmployeeSalaries(employee)) {
             loadSalaries(employee.id);
+        }
+        void loadProfiles(employee);
+    };
+
+    const closeDetail = () => {
+        setDetailEmployee(null);
+        setProfiles([]);
+        setProfilesError(false);
+        setSelectedProfileId(undefined);
+        setLinkConfirmProfile(null);
+        setUnlinkConfirmOpen(false);
+    };
+
+    const replaceEmployee = (updated: Employee) => {
+        setEmployees(prev => prev.map(employee => (employee.id === updated.id ? updated : employee)));
+        setDetailEmployee(prev => (prev && prev.id === updated.id ? updated : prev));
+    };
+
+    const handleLinkUser = async () => {
+        if (!detailEmployee || !linkConfirmProfile) return;
+        setLinkSaving(true);
+        try {
+            const updated = await setEmployeeUser(detailEmployee.id, linkConfirmProfile.id);
+            replaceEmployee(updated);
+            setSelectedProfileId(updated.user_id ?? undefined);
+            setLinkConfirmProfile(null);
+            message.success(t('profileLink.linkSuccess'));
+        } catch (error) {
+            console.error(error);
+            message.error(
+                isUserAlreadyLinkedError(error)
+                    ? USER_ALREADY_LINKED_MESSAGE
+                    : t('profileLink.linkFail')
+            );
+        } finally {
+            setLinkSaving(false);
+        }
+    };
+
+    const handleUnlinkUser = async () => {
+        if (!detailEmployee) return;
+        setLinkSaving(true);
+        try {
+            const updated = await setEmployeeUser(detailEmployee.id, null);
+            replaceEmployee(updated);
+            setSelectedProfileId(undefined);
+            setUnlinkConfirmOpen(false);
+            message.success(t('profileLink.unlinkSuccess'));
+        } catch (error) {
+            console.error(error);
+            message.error(t('profileLink.unlinkFail'));
+        } finally {
+            setLinkSaving(false);
         }
     };
 
@@ -363,13 +456,6 @@ const Personal: React.FC = () => {
                 children: detailEmployee.invu_customer_id || '—',
             },
             {
-                key: 'user',
-                label: t('personal.userLinked'),
-                children: detailEmployee.user_id
-                    ? t('personal.userLinked')
-                    : t('personal.userNotLinked'),
-            },
-            {
                 key: 'notes',
                 label: t('personal.notes'),
                 children: detailEmployee.notes || '—',
@@ -444,6 +530,14 @@ const Personal: React.FC = () => {
     }
 
     const canSeeDetailSalaries = canSeeEmployeeSalaries(detailEmployee);
+    const linkedProfile = detailEmployee?.user_id
+        ? profiles.find(profile => profile.id === detailEmployee.user_id) ?? null
+        : null;
+    const linkableProfiles = detailEmployee
+        ? getLinkableProfiles(profiles, employees, detailEmployee.id)
+        : [];
+    const selectedProfile = linkableProfiles.find(profile => profile.id === selectedProfileId) ?? null;
+    const hasLinkedUser = Boolean(detailEmployee?.user_id);
 
     return (
         <div>
@@ -573,10 +667,10 @@ const Personal: React.FC = () => {
             <Modal
                 open={Boolean(detailEmployee)}
                 title={detailEmployee ? employeeDisplayName(detailEmployee) : t('personal.detail.title')}
-                onCancel={() => setDetailEmployee(null)}
+                onCancel={closeDetail}
                 width={860}
                 footer={[
-                    <Button key="close" onClick={() => setDetailEmployee(null)}>
+                    <Button key="close" onClick={closeDetail}>
                         {t('personal.cancel')}
                     </Button>,
                     canEditPersonal && detailEmployee ? (
@@ -610,6 +704,73 @@ const Personal: React.FC = () => {
                             column={isMobile ? 1 : 2}
                             items={detailItems}
                         />
+
+                        <div style={{ marginTop: 20 }} data-testid="profile-link-section">
+                            <Title level={5} style={{ margin: '0 0 8px' }}>
+                                {t('personal.userSection')}
+                            </Title>
+                            {canManageLinks ? (
+                                <>
+                                    {profilesError && (
+                                        <Alert
+                                            type="error"
+                                            showIcon
+                                            message={t('profileLink.loadProfilesFail')}
+                                            style={{ marginBottom: 12 }}
+                                        />
+                                    )}
+                                    <Space wrap align="center" size={8}>
+                                        <Text type="secondary">
+                                            {hasLinkedUser
+                                                ? (linkedProfile
+                                                    ? profileOptionLabel(linkedProfile)
+                                                    : t('personal.userLinked'))
+                                                : t('personal.userNotLinked')}
+                                        </Text>
+                                        <Select<string>
+                                            showSearch
+                                            allowClear
+                                            optionFilterProp="label"
+                                            loading={profilesLoading}
+                                            disabled={profilesLoading || linkSaving || profilesError}
+                                            placeholder={t('profileLink.selectPlaceholder')}
+                                            value={selectedProfileId}
+                                            onChange={value => setSelectedProfileId(value)}
+                                            style={{ minWidth: 280, maxWidth: '100%' }}
+                                            options={linkableProfiles.map(profile => ({
+                                                value: profile.id,
+                                                label: profileOptionLabel(profile),
+                                            }))}
+                                        />
+                                        <Button
+                                            type="primary"
+                                            disabled={!selectedProfile || linkSaving}
+                                            loading={linkSaving}
+                                            onClick={() => {
+                                                if (selectedProfile) setLinkConfirmProfile(selectedProfile);
+                                            }}
+                                        >
+                                            {hasLinkedUser ? t('profileLink.change') : t('profileLink.link')}
+                                        </Button>
+                                        {hasLinkedUser && (
+                                            <Button
+                                                danger
+                                                disabled={linkSaving}
+                                                onClick={() => setUnlinkConfirmOpen(true)}
+                                            >
+                                                {t('profileLink.unlink')}
+                                            </Button>
+                                        )}
+                                    </Space>
+                                </>
+                            ) : (
+                                <Text type="secondary">
+                                    {hasLinkedUser
+                                        ? t('personal.userLinked')
+                                        : t('personal.userNotLinked')}
+                                </Text>
+                            )}
+                        </div>
 
                         <div style={{ marginTop: 20 }}>
                             <div
@@ -656,6 +817,52 @@ const Personal: React.FC = () => {
                             )}
                         </div>
                     </>
+                )}
+            </Modal>
+
+            <Modal
+                open={Boolean(detailEmployee && linkConfirmProfile)}
+                title={t('profileLink.linkTitle')}
+                onCancel={() => setLinkConfirmProfile(null)}
+                okText={t('profileLink.link')}
+                cancelText={t('personal.cancel')}
+                confirmLoading={linkSaving}
+                onOk={() => void handleLinkUser()}
+                destroyOnHidden
+            >
+                {detailEmployee && linkConfirmProfile && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <Text>
+                            {formatTranslation(t('profileLink.linkConfirm'), {
+                                employee: employeeDisplayName(detailEmployee),
+                                profile: profileOptionLabel(linkConfirmProfile),
+                            })}
+                        </Text>
+                        <Text type="secondary">{profileDisplayName(linkConfirmProfile)}</Text>
+                    </div>
+                )}
+            </Modal>
+
+            <Modal
+                open={unlinkConfirmOpen}
+                title={t('profileLink.unlinkTitle')}
+                onCancel={() => setUnlinkConfirmOpen(false)}
+                okText={t('profileLink.unlink')}
+                okButtonProps={{ danger: true }}
+                cancelText={t('personal.cancel')}
+                confirmLoading={linkSaving}
+                onOk={() => void handleUnlinkUser()}
+                destroyOnHidden
+            >
+                {detailEmployee && (
+                    <Text>
+                        {formatTranslation(t('profileLink.unlinkConfirm'), {
+                            employee: employeeDisplayName(detailEmployee),
+                            profile: linkedProfile
+                                ? profileOptionLabel(linkedProfile)
+                                : t('personal.userLinked'),
+                        })}
+                    </Text>
                 )}
             </Modal>
 

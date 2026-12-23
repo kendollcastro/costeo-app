@@ -115,14 +115,7 @@ const MySchedule: React.FC = () => {
                 >
                     <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description={
-                            <div>
-                                <Text strong style={{ display: 'block' }}>
-                                    {t('mySchedule.noEmployee')}
-                                </Text>
-                                <Text type="secondary">{t('mySchedule.noEmployeeHint')}</Text>
-                            </div>
-                        }
+                        description={t('mySchedule.noEmployee')}
                     />
                 </Card>
             </div>

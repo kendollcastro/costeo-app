@@ -5,29 +5,11 @@ import type { MenuProps } from 'antd';
 import {
     MenuFoldOutlined,
     MenuUnfoldOutlined,
-    DashboardOutlined,
-    ContainerOutlined,
-    ExperimentOutlined,
-    LineChartOutlined,
-    SettingOutlined,
     UserOutlined,
     BellOutlined,
     SearchOutlined,
-    TeamOutlined,
     BankOutlined,
     LogoutOutlined,
-    ShopOutlined,
-    ThunderboltOutlined,
-    CalendarOutlined,
-    ClockCircleOutlined,
-    IdcardOutlined,
-    PercentageOutlined,
-    AccountBookOutlined,
-    GiftOutlined,
-    SolutionOutlined,
-    WalletOutlined,
-    FileDoneOutlined,
-    FileTextOutlined
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -36,6 +18,12 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCan } from '../hooks/useCan';
 import { useModules } from '../hooks/useModules';
 import type { TranslationKey } from '../i18n/translations';
+import {
+    findActiveNavOption,
+    getNavSectionLabelKey,
+    getVisibleNavOptions,
+    groupNavOptions,
+} from '../config/navigation';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -50,14 +38,20 @@ const MainLayout: React.FC = () => {
     const { activeClient, clients, selectClient } = useClient();
     const { session, signOut } = useAuth();
     const { can, isConsultant } = useCan();
-    const { isEnabled } = useModules();
+    const { isEnabled, isInvu } = useModules();
     const screens = useBreakpoint();
     const isMobile = !screens.lg;
 
     const currentUser = session?.user ?? null;
+    const userDisplayName = currentUser?.full_name?.trim() || currentUser?.email || '';
     const roleLabel = currentUser
         ? t(`auth.role.${currentUser.role}` as TranslationKey)
         : '';
+
+    const visibleOptions = getVisibleNavOptions({ can, isEnabled });
+    const activeOption = findActiveNavOption(location.pathname, visibleOptions);
+    const selectedKeys = activeOption ? [activeOption.path] : [location.pathname];
+    const sectionLabelKey = getNavSectionLabelKey(location.pathname, visibleOptions);
 
     // Settings State
     const [appSettings, setAppSettings] = useState({
@@ -67,6 +61,10 @@ const MainLayout: React.FC = () => {
     const [lowStockItems, setLowStockItems] = useState<{ name: string; stock: number; min_stock: number; unit: string }[]>([]);
     const lowStockCount = lowStockItems.length;
     React.useEffect(() => {
+        if (isInvu) {
+            setLowStockItems([]);
+            return;
+        }
         const loadLowStock = async () => {
             try {
                 const { getIngredients } = await import('../services/ingredients');
@@ -79,7 +77,7 @@ const MainLayout: React.FC = () => {
             }
         };
         loadLowStock();
-    }, [activeClient?.id]);
+    }, [activeClient?.id, isInvu]);
 
     React.useEffect(() => {
         const loadSettings = async () => {
@@ -106,89 +104,61 @@ const MainLayout: React.FC = () => {
     }, [activeClient?.language]);
 
     const menuItems: MenuProps['items'] = [];
-
-    if (can('clients.manage')) {
-        menuItems.push(
-            { key: '/clients', icon: <TeamOutlined />, label: t('nav.clients') },
-            { type: 'divider' }
-        );
-    }
-
-    if (can('dashboard.view')) {
-        menuItems.push({ key: '/dashboard', icon: <DashboardOutlined />, label: t('nav.dashboard') });
-    }
-
-    if (isEnabled('pos') && can('pos.use')) {
-        menuItems.push({ key: '/pos', icon: <ShopOutlined />, label: t('nav.pos') });
-    }
-
-    if (isEnabled('inventory') && can('inventory.view')) {
-        menuItems.push({ key: '/inventory', icon: <ContainerOutlined />, label: t('nav.inventory') });
-    }
-
-    if (isEnabled('recipes') && can('recipes.view')) {
-        menuItems.push({ key: '/recipes', icon: <ExperimentOutlined />, label: t('nav.recipes') });
-    }
-
-    if (isEnabled('profitability') && can('profitability.view')) {
-        menuItems.push({ key: '/profitability', icon: <LineChartOutlined />, label: t('nav.profitability') });
-    }
-
-    if (isEnabled('operation') && can('operation.view')) {
-        menuItems.push({ key: '/operation', icon: <ThunderboltOutlined />, label: t('nav.operation') });
-
-        if (can('personal.view')) {
-            menuItems.push({ key: '/personal', icon: <IdcardOutlined />, label: t('nav.personal') });
-        }
-        if (can('schedules.edit')) {
-            menuItems.push({ key: '/horarios', icon: <CalendarOutlined />, label: t('nav.schedules') });
-        }
-        if (can('schedules.view') && !can('schedules.edit')) {
-            menuItems.push({ key: '/mi-horario', icon: <CalendarOutlined />, label: t('nav.mySchedule') });
-        }
-        if (can('clock.view')) {
-            menuItems.push({ key: '/reloj', icon: <ClockCircleOutlined />, label: t('nav.clock') });
-        }
-        if (can('service.view')) {
-            menuItems.push({ key: '/servicio', icon: <PercentageOutlined />, label: t('nav.service') });
-        }
-        if (can('payroll.view')) {
-            menuItems.push({ key: '/planilla', icon: <AccountBookOutlined />, label: t('nav.payroll') });
-        }
-        if (can('aguinaldo.view')) {
-            menuItems.push({ key: '/aguinaldo', icon: <GiftOutlined />, label: t('nav.aguinaldo') });
-        }
-        if (can('settlements.view')) {
-            menuItems.push({ key: '/liquidaciones', icon: <SolutionOutlined />, label: t('nav.settlements') });
-        }
-        if (can('personalAccounts.view')) {
-            menuItems.push({ key: '/cuentas-personales', icon: <WalletOutlined />, label: t('nav.personalAccounts') });
-        }
-        if (can('ccss.view')) {
-            menuItems.push({ key: '/ccss', icon: <FileDoneOutlined />, label: t('nav.ccss') });
-        }
-        if (can('payslips.view') && !can('payroll.view')) {
-            menuItems.push({ key: '/mis-boletas', icon: <FileTextOutlined />, label: t('nav.myPayslips') });
-        }
-    }
-
-    if (can('settings.manage')) {
-        menuItems.push(
-            { type: 'divider' },
-            {
-                key: 'admin-group',
-                label: t('nav.admin'),
-                type: 'group',
-                children: [
-                    {
-                        key: '/settings',
-                        icon: <SettingOutlined />,
-                        label: t('nav.settings'),
-                    },
-                ]
+    const sections = groupNavOptions(visibleOptions);
+    for (const section of sections) {
+        if (section.group === 'main') {
+            for (const option of section.options) {
+                menuItems.push({
+                    key: option.path,
+                    icon: option.icon,
+                    label: t(option.labelKey),
+                });
+                if (option.path === '/clients') {
+                    menuItems.push({ type: 'divider' });
+                }
             }
-        );
+            continue;
+        }
+
+        const optionItems: MenuProps['items'] = section.options.map(option => ({
+            key: option.path,
+            icon: option.icon,
+            label: t(option.labelKey),
+        }));
+        if (section.labelKey) {
+            menuItems.push({
+                key: `group-${section.group}`,
+                type: 'group',
+                label: t(section.labelKey),
+                children: optionItems,
+            });
+        } else {
+            menuItems.push(...optionItems);
+        }
     }
+
+    const userMenuItems: MenuProps['items'] = [
+        {
+            key: 'role',
+            label: (
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    <Text style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{userDisplayName}</Text>
+                    <Text style={{ fontSize: 12, color: '#6B7280' }}>{currentUser?.email}</Text>
+                </div>
+            ),
+            disabled: true,
+        },
+        { type: 'divider' },
+        {
+            key: 'logout',
+            icon: <LogoutOutlined />,
+            label: t('auth.signOut'),
+            onClick: async () => {
+                await signOut();
+                navigate('/login');
+            },
+        },
+    ];
 
     return (
         <Layout style={{ minHeight: '100vh', paddingBottom: isMobile ? 64 : 0 }}>
@@ -207,125 +177,84 @@ const MainLayout: React.FC = () => {
                         height: '100vh',
                         left: 0,
                         top: 0,
+                        overflow: 'hidden',
                     }}
                     className="shadow-lg"
                 >
-                    <div style={{ padding: '24px 24px', display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{
-                            width: 32,
-                            height: 32,
-                            background: token.colorPrimary,
-                            borderRadius: 8,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'white',
-                            fontWeight: 'bold'
-                        }}>
-                            S
-                        </div>
-                        {!collapsed && (
-                            <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                <Text style={{ color: 'white', fontSize: 18, fontWeight: 700, fontFamily: 'Inter', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
-                                    SiwaFood
-                                </Text>
-                                <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, lineHeight: 1.2 }}>
-                                    {t('brand.tagline')}
-                                </Text>
+                    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                        <div style={{ padding: '24px 24px', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+                            <div style={{
+                                width: 32,
+                                height: 32,
+                                background: token.colorPrimary,
+                                borderRadius: 8,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'white',
+                                fontWeight: 'bold'
+                            }}>
+                                S
                             </div>
-                        )}
-                    </div>
-                    <Menu
-                        theme="dark"
-                        mode="inline"
-                        selectedKeys={[location.pathname]}
-                        items={menuItems}
-                        onClick={({ key }) => navigate(key)}
-                        style={{ background: 'transparent', borderRight: 0, padding: '0 12px' }}
-                    />
+                            {!collapsed && (
+                                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <Text style={{ color: 'white', fontSize: 18, fontWeight: 700, fontFamily: 'Inter', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+                                        SiwaFood
+                                    </Text>
+                                    <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, lineHeight: 1.2 }}>
+                                        {t('brand.tagline')}
+                                    </Text>
+                                </div>
+                            )}
+                        </div>
+                        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
+                            <Menu
+                                theme="dark"
+                                mode="inline"
+                                selectedKeys={selectedKeys}
+                                items={menuItems}
+                                onClick={({ key }) => navigate(key)}
+                                style={{ background: 'transparent', borderRight: 0, padding: '0 12px' }}
+                            />
+                        </div>
 
-                    {/* User Profile at Bottom of Sider */}
-                    <div style={{ position: 'absolute', bottom: 24, left: 0, right: 0, padding: '0 24px' }}>
-                        {!collapsed ? (
-                            <Dropdown
-                                trigger={['click']}
-                                placement="topLeft"
-                                menu={{
-                                    items: [
-                                        {
-                                            key: 'role',
-                                            label: (
-                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                    <Text style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{currentUser?.full_name}</Text>
-                                                    <Text style={{ fontSize: 12, color: '#6B7280' }}>{currentUser?.email}</Text>
-                                                </div>
-                                            ),
-                                            disabled: true,
-                                        },
-                                        { type: 'divider' },
-                                        {
-                                            key: 'logout',
-                                            icon: <LogoutOutlined />,
-                                            label: t('auth.signOut'),
-                                            onClick: async () => {
-                                                await signOut();
-                                                navigate('/login');
-                                            },
-                                        },
-                                    ],
-                                }}
-                            >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: 'rgba(255,255,255,0.65)', cursor: 'pointer', padding: 8, borderRadius: 10 }} onClick={undefined}>
-                                    <Avatar style={{ backgroundColor: token.colorPrimary }}>
-                                        {currentUser?.full_name?.charAt(0)?.toUpperCase() || <UserOutlined />}
-                                    </Avatar>
-                                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-                                        <Text style={{ color: 'white', fontWeight: 500, fontSize: 13 }} ellipsis>
-                                            {currentUser?.full_name || '—'}
-                                        </Text>
-                                        <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>
-                                            {roleLabel}
-                                        </Text>
+                        {/* User Profile at Bottom of Sider */}
+                        <div style={{ flexShrink: 0, padding: '12px 24px 24px' }}>
+                            {!collapsed ? (
+                                <Dropdown
+                                    trigger={['click']}
+                                    placement="topLeft"
+                                    menu={{ items: userMenuItems }}
+                                >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: 'rgba(255,255,255,0.65)', cursor: 'pointer', padding: 8, borderRadius: 10 }}>
+                                        <Avatar style={{ backgroundColor: token.colorPrimary }}>
+                                            {userDisplayName.charAt(0).toUpperCase() || <UserOutlined />}
+                                        </Avatar>
+                                        <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+                                            <Text style={{ color: 'white', fontWeight: 500, fontSize: 13 }} ellipsis>
+                                                {userDisplayName || '—'}
+                                            </Text>
+                                            <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>
+                                                {roleLabel}
+                                            </Text>
+                                        </div>
+                                        <LogoutOutlined style={{ color: 'rgba(255,255,255,0.45)' }} />
                                     </div>
-                                    <LogoutOutlined style={{ color: 'rgba(255,255,255,0.45)' }} />
-                                </div>
-                            </Dropdown>
-                        ) : (
-                            <Dropdown
-                                trigger={['click']}
-                                placement="topLeft"
-                                menu={{
-                                    items: [
-                                        {
-                                            key: 'role',
-                                            label: (
-                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                    <Text style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{currentUser?.full_name}</Text>
-                                                    <Text style={{ fontSize: 12, color: '#6B7280' }}>{currentUser?.email}</Text>
-                                                </div>
-                                            ),
-                                            disabled: true,
-                                        },
-                                        { type: 'divider' },
-                                        {
-                                            key: 'logout',
-                                            icon: <LogoutOutlined />,
-                                            label: t('auth.signOut'),
-                                            onClick: async () => {
-                                                await signOut();
-                                                navigate('/login');
-                                            },
-                                        },
-                                    ],
-                                }}
-                            >
-                                <div style={{ textAlign: 'center', cursor: 'pointer' }}>
-                                    <Avatar style={{ backgroundColor: token.colorPrimary }}>
-                                        {currentUser?.full_name?.charAt(0)?.toUpperCase() || <UserOutlined />}
-                                    </Avatar>
-                                </div>
-                            </Dropdown>
-                        )}
+                                </Dropdown>
+                            ) : (
+                                <Dropdown
+                                    trigger={['click']}
+                                    placement="topLeft"
+                                    menu={{ items: userMenuItems }}
+                                >
+                                    <div style={{ textAlign: 'center', cursor: 'pointer' }}>
+                                        <Avatar style={{ backgroundColor: token.colorPrimary }}>
+                                            {userDisplayName.charAt(0).toUpperCase() || <UserOutlined />}
+                                        </Avatar>
+                                    </div>
+                                </Dropdown>
+                            )}
+                        </div>
                     </div>
                 </Sider>
             )}
@@ -378,7 +307,7 @@ const MainLayout: React.FC = () => {
 
                         {!isMobile && (
                             <Text style={{ marginLeft: 16, color: token.colorTextSecondary }}>
-                                {t('nav.dashboard')}  /  <Text strong style={{ color: token.colorText }}>{t('nav.overview')}</Text>
+                                {t('nav.dashboard')}  /  <Text strong style={{ color: token.colorText }}>{t(sectionLabelKey)}</Text>
                             </Text>
                         )}
                     </div>
@@ -421,52 +350,56 @@ const MainLayout: React.FC = () => {
                             </Dropdown>
                         )}
                         {!isMobile && <Button type="text" aria-label={t('a11y.search')} icon={<SearchOutlined />} />}
-                        <Dropdown
-                            trigger={['click']}
-                            placement="bottomRight"
-                            dropdownRender={() => (
-                                <div style={{ background: 'white', borderRadius: 8, boxShadow: '0 4px 12px rgba(0,0,0,0.15)', width: 320, padding: 0, overflow: 'hidden' }}>
-                                    <div style={{ padding: '12px 16px', borderBottom: '1px solid #f0f0f0', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <span>{t('notif.title')}</span>
-                                        <Badge count={lowStockCount} style={{ backgroundColor: '#EF4444' }} />
+                        {!isInvu && (
+                            <Dropdown
+                                trigger={['click']}
+                                placement="bottomRight"
+                                dropdownRender={() => (
+                                    <div style={{ background: 'white', borderRadius: 8, boxShadow: '0 4px 12px rgba(0,0,0,0.15)', width: 320, padding: 0, overflow: 'hidden' }}>
+                                        <div style={{ padding: '12px 16px', borderBottom: '1px solid #f0f0f0', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <span>{t('notif.title')}</span>
+                                            <Badge count={lowStockCount} style={{ backgroundColor: '#EF4444' }} />
+                                        </div>
+                                        <List
+                                            itemLayout="horizontal"
+                                            dataSource={[
+                                                ...lowStockItems.slice(0, 5).map(ing => ({
+                                                    title: ing.name,
+                                                    desc: `${t('dash.stock_alert')} ${ing.stock} ${ing.unit}`,
+                                                    time: ing.min_stock > 0 ? `${t('dash.min')} ${ing.min_stock}` : '',
+                                                    color: '#EF4444'
+                                                })),
+                                                { title: t('notif.feature.title'), desc: t('notif.feature.desc'), time: '1 hr', color: '#10B981' }
+                                            ]}
+                                            renderItem={(item, index) => (
+                                                <List.Item style={{ padding: '12px 16px', cursor: 'pointer', borderBottom: index === 0 ? '1px solid #f9fafb' : 'none' }}>
+                                                    <List.Item.Meta
+                                                        avatar={<div style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: item.color, marginTop: 6 }} />}
+                                                        title={<span style={{ fontSize: 13, fontWeight: 600 }}>{item.title}</span>}
+                                                        description={
+                                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                                                <span style={{ fontSize: 12, lineHeight: 1.3 }}>{item.desc}</span>
+                                                                <span style={{ fontSize: 11, color: '#9CA3AF' }}>{item.time} {t('notif.ago')}</span>
+                                                            </div>
+                                                        }
+                                                    />
+                                                </List.Item>
+                                            )}
+                                        />
+                                        <div style={{ padding: '12px 16px', borderTop: '1px solid #f0f0f0', textAlign: 'center', color: token.colorPrimary, cursor: 'pointer', fontSize: 13, fontWeight: 500 }}>
+                                            {t('notif.viewAll')}
+                                        </div>
                                     </div>
-                                    <List
-                                        itemLayout="horizontal"
-                                        dataSource={[
-                                            ...lowStockItems.slice(0, 5).map(ing => ({
-                                                title: ing.name,
-                                                desc: `${t('dash.stock_alert')} ${ing.stock} ${ing.unit}`,
-                                                time: ing.min_stock > 0 ? `${t('dash.min')} ${ing.min_stock}` : '',
-                                                color: '#EF4444'
-                                            })),
-                                            { title: t('notif.feature.title'), desc: t('notif.feature.desc'), time: '1 hr', color: '#10B981' }
-                                        ]}
-                                        renderItem={(item, index) => (
-                                            <List.Item style={{ padding: '12px 16px', cursor: 'pointer', borderBottom: index === 0 ? '1px solid #f9fafb' : 'none' }}>
-                                                <List.Item.Meta
-                                                    avatar={<div style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: item.color, marginTop: 6 }} />}
-                                                    title={<span style={{ fontSize: 13, fontWeight: 600 }}>{item.title}</span>}
-                                                    description={
-                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                                            <span style={{ fontSize: 12, lineHeight: 1.3 }}>{item.desc}</span>
-                                                            <span style={{ fontSize: 11, color: '#9CA3AF' }}>{item.time} {t('notif.ago')}</span>
-                                                        </div>
-                                                    }
-                                                />
-                                            </List.Item>
-                                        )}
-                                    />
-                                    <div style={{ padding: '12px 16px', borderTop: '1px solid #f0f0f0', textAlign: 'center', color: token.colorPrimary, cursor: 'pointer', fontSize: 13, fontWeight: 500 }}>
-                                        {t('notif.viewAll')}
-                                    </div>
-                                </div>
-                            )}
-                        >
-                            <Button type="text" aria-label={t('a11y.notifications')} style={{ position: 'relative', cursor: 'pointer', height: 48, width: 48 }}>
-                                <BellOutlined style={{ fontSize: 20, color: '#4B5563' }} />
-                                <div style={{ position: 'absolute', top: 8, right: 10, width: 8, height: 8, background: '#EF4444', borderRadius: '50%', border: '2px solid white' }}></div>
-                            </Button>
-                        </Dropdown>
+                                )}
+                            >
+                                <Button type="text" aria-label={t('a11y.notifications')} style={{ position: 'relative', cursor: 'pointer', height: 48, width: 48 }}>
+                                    <BellOutlined style={{ fontSize: 20, color: '#4B5563' }} />
+                                    {lowStockCount > 0 && (
+                                        <div data-testid="low-stock-dot" style={{ position: 'absolute', top: 8, right: 10, width: 8, height: 8, background: '#EF4444', borderRadius: '50%', border: '2px solid white' }}></div>
+                                    )}
+                                </Button>
+                            </Dropdown>
+                        )}
                     </div>
                 </Header>
                 <Content

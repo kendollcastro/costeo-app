@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
     Alert,
@@ -519,13 +519,16 @@ const Settlements: React.FC = () => {
     const [approving, setApproving] = useState(false);
     const [paying, setPaying] = useState(false);
     const [signing, setSigning] = useState(false);
+    const requestRef = useRef(0);
+    const loadedOnceRef = useRef(false);
 
     const load = useCallback(async (options?: { silent?: boolean }) => {
+        const requestId = ++requestRef.current;
         if (!clientId) {
             setLoading(false);
             return;
         }
-        if (!options?.silent) setLoading(true);
+        if (!loadedOnceRef.current && !options?.silent) setLoading(true);
         try {
             const [
                 settlementRows,
@@ -550,17 +553,20 @@ const Settlements: React.FC = () => {
             for (const [employeeId, rows] of salaryPairs) {
                 salaryMap[employeeId] = rows;
             }
+            if (requestId !== requestRef.current) return;
             setSettlements(settlementRows);
             setEmployees(employeeRows);
             setConfigs(configRows);
             setPayrollPeriods(periodRows);
             setPayrollLines(lineRows);
             setSalariesByEmployee(salaryMap);
+            loadedOnceRef.current = true;
         } catch (error) {
+            if (requestId !== requestRef.current) return;
             console.error(error);
             message.error(t('settlements.loadFail'));
         } finally {
-            setLoading(false);
+            if (requestId === requestRef.current) setLoading(false);
         }
     }, [clientId, t]);
 
@@ -790,7 +796,7 @@ const Settlements: React.FC = () => {
                 <Space wrap>
                     <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => void load()}
+                        onClick={() => void load({ silent: true })}
                         loading={loading}
                     >
                         {t('payslips.refresh')}
@@ -808,37 +814,44 @@ const Settlements: React.FC = () => {
                 </Space>
             </div>
 
-            <Card
-                variant="borderless"
-                style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
-            >
-                <Table<Settlement>
-                    rowKey="id"
-                    size="small"
-                    loading={loading}
-                    columns={columns}
-                    dataSource={settlements}
-                    pagination={{ pageSize: 20, hideOnSinglePage: true }}
-                    scroll={{ x: 1000 }}
-                    locale={{
-                        emptyText: (
-                            <Empty
-                                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                description={
-                                    <div>
-                                        <Text strong style={{ display: 'block' }}>
-                                            {t('settlements.noSettlements')}
-                                        </Text>
-                                        <Text type="secondary">
-                                            {t('settlements.noSettlementsHint')}
-                                        </Text>
-                                    </div>
-                                }
-                            />
-                        ),
-                    }}
+            {loading ? (
+                <Card
+                    variant="borderless"
+                    style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
+                    loading
                 />
-            </Card>
+            ) : (
+                <Card
+                    variant="borderless"
+                    style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
+                >
+                    <Table<Settlement>
+                        rowKey="id"
+                        size="small"
+                        columns={columns}
+                        dataSource={settlements}
+                        pagination={{ pageSize: 20, hideOnSinglePage: true }}
+                        scroll={{ x: 1000 }}
+                        locale={{
+                            emptyText: (
+                                <Empty
+                                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                    description={
+                                        <div>
+                                            <Text strong style={{ display: 'block' }}>
+                                                {t('settlements.noSettlements')}
+                                            </Text>
+                                            <Text type="secondary">
+                                                {t('settlements.noSettlementsHint')}
+                                            </Text>
+                                        </div>
+                                    }
+                                />
+                            ),
+                        }}
+                    />
+                </Card>
+            )}
 
             {wizardOpen && (
                 <SettlementWizard

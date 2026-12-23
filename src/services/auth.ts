@@ -208,6 +208,39 @@ export const assignUser = async (
     };
 };
 
+/**
+ * Cuentas del mismo restaurante que pueden vincularse a una ficha.
+ * Filtra por el client_id de la ficha (no por el restaurante activo) y
+ * lanza error si la consulta falla para no confundir un fallo con "sin cuentas".
+ */
+export const listClientProfiles = async (clientId: string): Promise<AssignUserProfile[]> => {
+    if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase is not configured');
+    }
+    if (!clientId) {
+        throw new Error('CLIENT_ID_REQUIRED');
+    }
+
+    const { data, error } = await supabase
+        .from('profiles')
+        .select('id, email, full_name, role, client_id')
+        .eq('client_id', clientId)
+        .neq('role', 'consultant')
+        .order('full_name', { ascending: true });
+
+    if (error) {
+        throw new Error(error.message || 'PROFILES_LOAD_FAILED');
+    }
+
+    return ((data ?? []) as Array<Record<string, unknown>>).map(row => ({
+        id: String(row.id ?? ''),
+        email: String(row.email ?? ''),
+        full_name: String(row.full_name ?? ''),
+        role: isUserRole(row.role) ? row.role : 'staff',
+        client_id: row.client_id ? String(row.client_id) : null,
+    }));
+};
+
 export const listRestaurantAdmins = async (): Promise<AssignUserProfile[]> => {
     if (!isSupabaseConfigured || !supabase) return [];
 

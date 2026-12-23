@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     Button,
@@ -342,27 +342,33 @@ const PersonalAccounts: React.FC = () => {
     const [editingAccount, setEditingAccount] = useState<PersonalAccount | null>(null);
     const [advanceModalOpen, setAdvanceModalOpen] = useState(false);
     const [editingAdvance, setEditingAdvance] = useState<Advance | null>(null);
+    const requestRef = useRef(0);
+    const loadedOnceRef = useRef(false);
 
     const load = useCallback(async (options?: { silent?: boolean }) => {
+        const requestId = ++requestRef.current;
         if (!clientId) {
             setLoading(false);
             return;
         }
-        if (!options?.silent) setLoading(true);
+        if (!loadedOnceRef.current && !options?.silent) setLoading(true);
         try {
             const [employeeRows, accountRows, advanceRows] = await Promise.all([
                 getEmployees(clientId),
                 getPersonalAccounts(clientId),
                 getAdvances(clientId),
             ]);
+            if (requestId !== requestRef.current) return;
             setEmployees(employeeRows);
             setAccounts(accountRows);
             setAdvances(advanceRows);
+            loadedOnceRef.current = true;
         } catch (error) {
+            if (requestId !== requestRef.current) return;
             console.error(error);
             message.error(t('accounts.loadFail'));
         } finally {
-            setLoading(false);
+            if (requestId === requestRef.current) setLoading(false);
         }
     }, [clientId, t]);
 
@@ -919,7 +925,7 @@ const PersonalAccounts: React.FC = () => {
                 <Space wrap>
                     <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => void load()}
+                        onClick={() => void load({ silent: true })}
                         loading={loading}
                     >
                         {t('payslips.refresh')}
@@ -1031,6 +1037,13 @@ const PersonalAccounts: React.FC = () => {
                 </Space>
             )}
 
+            {loading ? (
+                <Card
+                    variant="borderless"
+                    style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
+                    loading
+                />
+            ) : (
             <Card
                 variant="borderless"
                 style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
@@ -1123,6 +1136,7 @@ const PersonalAccounts: React.FC = () => {
                     ]}
                 />
             </Card>
+            )}
 
             {accountModalOpen && (
                 <AccountModal

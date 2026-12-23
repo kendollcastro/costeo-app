@@ -8,6 +8,7 @@ import type {
 } from '../types';
 import type { EmployeeCsvRow, EmployeeCsvError } from '../domain/personal/employeeCsv';
 import type { ParsedClockMark } from '../domain/personal/attlog';
+import { mapUserDuplicateError } from '../domain/personal/profileLink';
 import { toISODate } from '../domain/personal/week';
 
 type Row = Record<string, unknown>;
@@ -173,16 +174,20 @@ export const createEmployee = async (
 export const INVU_CUSTOMER_DUPLICATE_MESSAGE =
     'Ese cliente de Invu ya está asignado a otra persona';
 
-const employeeWriteError = (error: { code?: string; message?: string }): Error => {
+const employeeWriteError = (error: { code?: string; message?: string; details?: string }): Error => {
     const code = error.code ?? '';
     const message = error.message ?? '';
+    const details = error.details ?? '';
     if (
         code === '23505'
         && (message.includes('employees_client_invu_customer_uidx')
-            || message.includes('invu_customer_id'))
+            || message.includes('invu_customer_id')
+            || details.includes('invu_customer_id'))
     ) {
         return new Error(INVU_CUSTOMER_DUPLICATE_MESSAGE);
     }
+    const userDuplicate = mapUserDuplicateError({ code, message, details });
+    if (userDuplicate) return new Error(userDuplicate);
     return new Error(message || 'No se pudo guardar el colaborador');
 };
 
@@ -194,6 +199,8 @@ export const updateEmployee = async (
     patch: Partial<EmployeeInput>
 ): Promise<Employee> => {
     const payload: Row = {};
+    // `user_id` se gestiona aparte con setEmployeeUser y confirmación propia:
+    // editar la ficha nunca cambia ni borra el vínculo con la app.
     const nullableText = [
         'display_name',
         'position',
@@ -201,7 +208,6 @@ export const updateEmployee = async (
         'end_reason',
         'clock_user_id',
         'notes',
-        'user_id',
     ] as const;
     const nullableDates = ['hire_date', 'end_date'] as const;
 
@@ -225,6 +231,20 @@ export const updateEmployee = async (
     const { data, error } = await db()
         .from('employees')
         .update(payload)
+        .eq('id', id)
+        .select('*')
+        .single();
+    if (error) throw employeeWriteError(error);
+    return mapEmployeeRow(data as Row);
+};
+
+export const setEmployeeUser = async (
+    id: string,
+    userId: string | null
+): Promise<Employee> => {
+    const { data, error } = await db()
+        .from('employees')
+        .update({ user_id: userId || null })
         .eq('id', id)
         .select('*')
         .single();

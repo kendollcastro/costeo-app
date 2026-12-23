@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
     Button,
@@ -12,7 +12,6 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
-    PercentageOutlined,
     PrinterOutlined,
     ReloadOutlined,
 } from '@ant-design/icons';
@@ -61,8 +60,11 @@ const MyServiceView: React.FC = () => {
         payout: ServicePayout;
         period: ServicePeriod;
     } | null>(null);
+    const requestRef = useRef(0);
+    const loadedOnceRef = useRef(false);
 
-    const load = useCallback(async () => {
+    const load = useCallback(async (options?: { silent?: boolean }) => {
+        const requestId = ++requestRef.current;
         if (!clientId || !userId) {
             setEmployee(null);
             setPayouts([]);
@@ -70,7 +72,7 @@ const MyServiceView: React.FC = () => {
             setLoading(false);
             return;
         }
-        setLoading(true);
+        if (!loadedOnceRef.current && !options?.silent) setLoading(true);
         try {
             const [emp, allPayouts] = await Promise.all([
                 getMyEmployee(clientId, userId),
@@ -87,14 +89,17 @@ const MyServiceView: React.FC = () => {
             periodRows.forEach(period => {
                 periodMap[period.id] = period;
             });
+            if (requestId !== requestRef.current) return;
             setEmployee(emp);
             setPayouts(ownPayouts);
             setPeriods(periodMap);
+            loadedOnceRef.current = true;
         } catch (error) {
+            if (requestId !== requestRef.current) return;
             console.error(error);
             message.error(t('service.my.loadFail'));
         } finally {
-            setLoading(false);
+            if (requestId === requestRef.current) setLoading(false);
         }
     }, [clientId, userId, t]);
 
@@ -218,7 +223,6 @@ const MyServiceView: React.FC = () => {
             >
                 <div>
                     <Title level={2} style={{ margin: 0 }}>
-                        <PercentageOutlined style={{ marginRight: 8 }} />
                         {t('service.my.title')}
                     </Title>
                     <Text type="secondary">
@@ -228,7 +232,7 @@ const MyServiceView: React.FC = () => {
                 <span data-testid="my-service-refresh">
                     <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => void load()}
+                        onClick={() => void load({ silent: true })}
                         loading={loading}
                     >
                         {t('service.refresh')}
@@ -250,14 +254,7 @@ const MyServiceView: React.FC = () => {
                     >
                         <Empty
                             image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={
-                                <div>
-                                    <Text strong style={{ display: 'block' }}>
-                                        {t('mySchedule.noEmployee')}
-                                    </Text>
-                                    <Text type="secondary">{t('mySchedule.noEmployeeHint')}</Text>
-                                </div>
-                            }
+                            description={t('mySchedule.noEmployee')}
                         />
                     </Card>
                 ) : (

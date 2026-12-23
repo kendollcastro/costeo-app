@@ -103,6 +103,7 @@ const Aguinaldo: React.FC = () => {
     const [payLine, setPayLine] = useState<AguinaldoLine | null>(null);
 
     const requestRef = useRef(0);
+    const loadedOnceRef = useRef(false);
 
     const windowRange = useMemo(() => aguinaldoWindow(year), [year]);
 
@@ -112,7 +113,7 @@ const Aguinaldo: React.FC = () => {
             setLoading(false);
             return;
         }
-        if (!options?.silent) setLoading(true);
+        if (!loadedOnceRef.current && !options?.silent) setLoading(true);
         try {
             const [runs, employeeRows] = await Promise.all([
                 getAguinaldoRuns(clientId),
@@ -124,6 +125,7 @@ const Aguinaldo: React.FC = () => {
             setEmployees(employeeRows);
             setRun(match);
             setLines(lineRows);
+            loadedOnceRef.current = true;
         } catch (error) {
             if (requestId !== requestRef.current) return;
             console.error(error);
@@ -458,7 +460,7 @@ const Aguinaldo: React.FC = () => {
                     </div>
                     <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => void load()}
+                        onClick={() => void load({ silent: true })}
                         loading={loading}
                         style={{ marginTop: 18 }}
                     >
@@ -575,7 +577,13 @@ const Aguinaldo: React.FC = () => {
                 )}
             </Card>
 
-            {!loading && !run ? (
+            {loading ? (
+                <Card
+                    variant="borderless"
+                    style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
+                    loading
+                />
+            ) : !run ? (
                 <Card
                     variant="borderless"
                     style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
