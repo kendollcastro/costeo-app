@@ -12,7 +12,6 @@ const DEFAULT_SETTINGS: AppSettings = {
     location: 'Costa Rica',
     currency: 'usd',
     language: 'en',
-    gemini_api_key: '', // Add gemini_api_key with a default empty string
     updated_at: new Date().toISOString()
 };
 

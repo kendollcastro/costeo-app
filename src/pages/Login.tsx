@@ -16,8 +16,8 @@ const Login: React.FC = () => {
     const onFinish = async (values: { email: string; password: string }) => {
         setLoading(true);
         try {
-            await signIn(values.email, values.password);
-            navigate('/clients', { replace: true });
+            const session = await signIn(values.email, values.password);
+            navigate(session.user.role === 'consultant' ? '/clients' : '/dashboard', { replace: true });
         } catch (e) {
             console.error('[Login] error:', e);
             if (e instanceof Error && e.message === 'REQUEST_TIMEOUT') {

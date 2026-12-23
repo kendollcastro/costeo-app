@@ -9,14 +9,15 @@ import StocktakingView from '../components/ingredients/StocktakingView';
 import { getIngredients, deleteIngredient, updateIngredient } from '../services/ingredients';
 import type { Ingredient } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useAuth } from '../contexts/AuthContext';
+import { useCan } from '../hooks/useCan';
 
 const { Title } = Typography;
 const { useBreakpoint } = Grid;
 
 const Inventory: React.FC = () => {
     const { t } = useLanguage();
-    const { canEdit } = useAuth();
+    const { can } = useCan();
+    const canEdit = can('inventory.edit');
     const screens = useBreakpoint();
     const isMobile = !screens.md;
 

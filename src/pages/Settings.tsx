@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Typography, Row, Col, Card, Tabs, Form, Input, Select, Button, Avatar, Divider, message, theme } from 'antd';
 import { UserOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useAuth } from '../contexts/AuthContext';
+import { useCan } from '../hooks/useCan';
 import { getSettings, updateSettings } from '../services/settings';
 import type { AppSettings } from '../types';
 
@@ -11,7 +11,8 @@ const { Option } = Select;
 
 const Settings: React.FC = () => {
     const { language, setLanguage, t } = useLanguage();
-    const { canEdit } = useAuth();
+    const { can } = useCan();
+    const canEdit = can('settings.manage');
     const { token } = theme.useToken();
     const [form] = Form.useForm();
     const [loading, setLoading] = useState(false);

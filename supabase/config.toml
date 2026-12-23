@@ -1,0 +1,6 @@
+project_id = "clneodwvhkevqrtlfmkq"
+
+[functions.invu-sync]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/invu-sync/index.ts"

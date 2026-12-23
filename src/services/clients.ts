@@ -3,6 +3,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { simulateNetworkDelay } from '../utils/simulateNetworkDelay';
 import { invalidateCurrencyCache } from '../utils/currency';
 import { getActiveClientId, setActiveClientId } from './clientStorage';
+import { DEFAULT_MODULES } from '../domain/modules/modules';
+import { supabase, isSupabaseConfigured } from './supabase';
 
 const CLIENTS_KEY = 'horizon_hill_clients';
 
@@ -18,6 +20,9 @@ const DEFAULT_CLIENT: Omit<Client, 'id' | 'created_at'> = {
     location: 'Costa Rica',
     currency: 'usd',
     language: 'en',
+    pos_provider: 'none',
+    modules: [...DEFAULT_MODULES],
+    timezone: 'America/Costa_Rica',
 };
 
 export const setActiveClientIdWithCacheReset = (id: string): void => {
@@ -38,6 +43,64 @@ const getClientsRaw = (): Client[] => {
 
 const setClientsRaw = (clients: Client[]): void => {
     localStorage.setItem(CLIENTS_KEY, JSON.stringify(clients));
+};
+
+const initializeEmptyClientData = (client: Client): void => {
+    const keys = [
+        `horizon_hill_ingredients_${client.id}`,
+        `horizon_hill_recipes_${client.id}`,
+        `horizon_hill_recipe_items_${client.id}`,
+    ];
+    keys.forEach(key => {
+        if (localStorage.getItem(key) === null) {
+            localStorage.setItem(key, '[]');
+        }
+    });
+
+    const settingsKey = `horizon_hill_settings_${client.id}`;
+    if (localStorage.getItem(settingsKey) === null) {
+        localStorage.setItem(settingsKey, JSON.stringify({
+            id: 'local-settings',
+            chef_name: client.chef_name || 'Chef',
+            restaurant_name: client.name,
+            location: client.location || '',
+            currency: client.currency,
+            language: client.language,
+            updated_at: new Date().toISOString(),
+        }));
+    }
+};
+
+const loadSupabaseClients = async (): Promise<Client[]> => {
+    if (!isSupabaseConfigured || !supabase) return [];
+
+    try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData.session) return [];
+
+        const { data, error } = await supabase
+            .from('clients')
+            .select('id, name, location, currency, language, chef_name, pos_provider, modules, timezone, created_at')
+            .order('created_at', { ascending: true });
+
+        if (error || !data) return [];
+
+        return data.map(row => ({
+            id: row.id,
+            name: row.name,
+            location: row.location ?? undefined,
+            currency: row.currency === 'crc' ? 'crc' : 'usd',
+            language: row.language === 'en' ? 'en' : 'es',
+            chef_name: row.chef_name ?? undefined,
+            pos_provider: row.pos_provider === 'invu' ? 'invu' : 'none',
+            modules: Array.isArray(row.modules) ? (row.modules as Client['modules']) : undefined,
+            timezone: row.timezone ?? undefined,
+            created_at: row.created_at,
+        }));
+    } catch (e) {
+        console.error('Failed to load clients from Supabase', e);
+        return [];
+    }
 };
 
 export const getClients = async (): Promise<Client[]> => {
@@ -77,13 +140,45 @@ export const getClients = async (): Promise<Client[]> => {
         setActiveClientId(defaultClient.id);
     }
 
-    return clients;
+    // Merge clients stored in Supabase (RLS-filtered) so restaurants created
+    // from the backend, like Origen, show up in the app without losing local data.
+    const remoteClients = await loadSupabaseClients();
+    if (remoteClients.length > 0) {
+        let changed = false;
+        remoteClients.forEach(remoteClient => {
+            const index = clients.findIndex(c => c.id === remoteClient.id);
+            if (index === -1) {
+                clients.push(remoteClient);
+                initializeEmptyClientData(remoteClient);
+                changed = true;
+            } else {
+                const merged = { ...clients[index], ...remoteClient };
+                if (JSON.stringify(merged) !== JSON.stringify(clients[index])) {
+                    clients[index] = merged;
+                    changed = true;
+                }
+            }
+        });
+        if (changed) {
+            setClientsRaw(clients);
+        }
+    }
+
+    return clients.map(c => ({
+        ...c,
+        pos_provider: c.pos_provider ?? 'none',
+        modules: c.modules ?? [...DEFAULT_MODULES],
+        timezone: c.timezone ?? 'America/Costa_Rica',
+    }));
 };
 
 export const createClient = async (data: Omit<Client, 'id' | 'created_at'>): Promise<Client> => {
     await simulateNetworkDelay();
     const client: Client = {
         ...data,
+        pos_provider: data.pos_provider ?? 'none',
+        modules: data.modules ?? [...DEFAULT_MODULES],
+        timezone: data.timezone ?? 'America/Costa_Rica',
         id: uuidv4(),
         created_at: new Date().toISOString(),
     };
@@ -91,21 +186,8 @@ export const createClient = async (data: Omit<Client, 'id' | 'created_at'>): Pro
     clients.push(client);
     setClientsRaw(clients);
 
-    // New clients start empty (no demo seed). Pre-write empty keys so
-    // the seed logic in ingredients/recipes does not populate demo data.
-    localStorage.setItem(`horizon_hill_ingredients_${client.id}`, '[]');
-    localStorage.setItem(`horizon_hill_recipes_${client.id}`, '[]');
-    localStorage.setItem(`horizon_hill_recipe_items_${client.id}`, '[]');
-    localStorage.setItem(`horizon_hill_settings_${client.id}`, JSON.stringify({
-        id: 'local-settings',
-        chef_name: data.chef_name || 'Chef',
-        restaurant_name: data.name,
-        location: data.location || '',
-        currency: data.currency,
-        language: data.language,
-        gemini_api_key: '',
-        updated_at: new Date().toISOString(),
-    }));
+    // New clients start empty (no demo seed).
+    initializeEmptyClientData(client);
 
     return client;
 };

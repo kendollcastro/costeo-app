@@ -45,6 +45,16 @@ export interface RecipeItem {
     ingredient?: Ingredient; // Joined
 }
 
+export type ModuleKey =
+    | 'dashboard'
+    | 'pos'
+    | 'inventory'
+    | 'recipes'
+    | 'profitability'
+    | 'operation';
+
+export type PosProvider = 'none' | 'invu';
+
 export interface Client {
     id: string;
     name: string;
@@ -52,6 +62,9 @@ export interface Client {
     currency: 'usd' | 'crc';
     language: 'en' | 'es';
     chef_name?: string;
+    pos_provider?: PosProvider;
+    modules?: ModuleKey[];
+    timezone?: string;
     created_at: string;
 }
 
@@ -62,7 +75,6 @@ export interface AppSettings {
     location: string;
     currency: 'usd' | 'crc';
     language: 'en' | 'es';
-    gemini_api_key?: string;
     updated_at?: string;
 }
 
@@ -156,6 +168,334 @@ export interface Order {
     status: OrderStatus;
     notes?: string | null;
     items?: OrderItem[];
+    created_at?: string;
+    updated_at?: string;
+}
+
+// ---------- Personal y Horarios ----------
+
+export type EmployeeArea =
+    | 'Cocina'
+    | 'Salón'
+    | 'Limpieza'
+    | 'Apoyo'
+    | 'Servicios profesionales';
+
+export type EmployeePayType = 'monthly' | 'half_time' | 'hourly' | 'professional';
+
+export interface Employee {
+    id: string;
+    client_id: string;
+    user_id?: string | null;
+    full_name: string;
+    display_name?: string | null;
+    position?: string | null;
+    area?: EmployeeArea | string | null;
+    hire_date?: string | null;
+    end_date?: string | null;
+    end_reason?: string | null;
+    pay_type: EmployeePayType;
+    receives_service_charge: boolean;
+    meal_deduction: boolean;
+    clock_user_id?: string | null;
+    active: boolean;
+    notes?: string | null;
+    created_at?: string;
+}
+
+export interface EmployeeSalary {
+    id: string;
+    employee_id: string;
+    monthly_salary: number;
+    ccss_reported_monthly: number;
+    valid_from: string;
+    valid_to?: string | null;
+    created_at?: string;
+}
+
+export interface ShiftCatalogItem {
+    id: string;
+    client_id: string;
+    area: string;
+    label: string;
+    active: boolean;
+}
+
+export type ScheduleStatus = 'draft' | 'published';
+
+export interface Schedule {
+    id: string;
+    client_id: string;
+    area: string;
+    week_start: string;
+    status: ScheduleStatus;
+    published_by?: string | null;
+    published_at?: string | null;
+    created_at?: string;
+}
+
+export interface ScheduleEntry {
+    id?: string;
+    schedule_id: string;
+    employee_id: string;
+    day: string;
+    shift_label: string;
+}
+
+export interface ClockMark {
+    id: string;
+    client_id: string;
+    employee_id?: string | null;
+    clock_user_id: string;
+    marked_at: string;
+    raw_line?: string | null;
+    source_file?: string | null;
+    created_at?: string;
+}
+
+// ---------- 10% de servicio (Invu) ----------
+
+export interface ServiceConfig {
+    client_id: string;
+    salon_pct: number;
+    cocina_pct: number;
+    updated_at?: string | null;
+    updated_by?: string | null;
+}
+
+export interface ServiceChargeDaily {
+    client_id: string;
+    day: string;
+    amount: number;
+    synced_at?: string | null;
+    raw_count: number;
+}
+
+export interface ServiceAttendance {
+    client_id: string;
+    day: string;
+    employee_id: string;
+    counts: boolean;
+    support_pct: number | null;
+    note?: string | null;
+    created_by?: string | null;
+    created_at?: string;
+    updated_at?: string;
+}
+
+export type ServicePeriodStatus = 'draft' | 'approved' | 'paid';
+
+export interface ServicePeriod {
+    id: string;
+    client_id: string;
+    start_day: string;
+    end_day: string;
+    status: ServicePeriodStatus;
+    approved_by?: string | null;
+    approved_at?: string | null;
+    paid_at?: string | null;
+    created_by?: string | null;
+    created_at?: string;
+}
+
+export type ServicePaymentMethod = 'cash' | 'transfer' | 'sinpe' | 'check';
+
+export interface ServicePayout {
+    id: string;
+    client_id: string;
+    period_id: string;
+    employee_id: string;
+    amount: number;
+    method?: ServicePaymentMethod | null;
+    paid_at?: string | null;
+    signed: boolean;
+    created_by?: string | null;
+    created_at?: string;
+}
+
+// ---------- Planilla, CCSS, aguinaldo y liquidaciones ----------
+
+export interface PayrollConfig {
+    id: string;
+    client_id: string;
+    ccss_employee_rate: number;
+    ccss_employer_rate: number;
+    meal_amount: number;
+    valid_from: string;
+    valid_to?: string | null;
+    created_by?: string | null;
+    created_at?: string;
+}
+
+export type PayrollPeriodStatus = 'draft' | 'review' | 'approved' | 'paid';
+
+export interface PayrollPeriod {
+    id: string;
+    client_id: string;
+    start_date: string;
+    end_date: string;
+    pay_date: string;
+    status: PayrollPeriodStatus;
+    approved_by?: string | null;
+    approved_at?: string | null;
+    paid_at?: string | null;
+    created_by?: string | null;
+    created_at?: string;
+}
+
+export interface PayrollLine {
+    id: string;
+    client_id: string;
+    period_id: string;
+    employee_id: string;
+    days_worked: number;
+    unpaid_days: number;
+    holidays_worked: number;
+    regular_hours: number;
+    overtime_hours: number;
+    other_income: number;
+    regular_pay: number;
+    holiday_pay: number;
+    overtime_pay: number;
+    gross: number;
+    ccss: number;
+    meal: number;
+    personal_accounts: number;
+    advances: number;
+    other_deductions: number;
+    net: number;
+    notes?: string | null;
+    personal_account_ids: string[];
+    advance_ids: string[];
+    employee_name?: string | null;
+    payment_method?: ServicePaymentMethod | null;
+    paid_at?: string | null;
+    signed: boolean;
+    created_by?: string | null;
+    created_at?: string;
+    updated_at?: string;
+}
+
+export type PersonalAccountStatus = 'pendiente' | 'rebajado' | 'pagado' | 'gerencia';
+
+export interface PersonalAccount {
+    id: string;
+    client_id: string;
+    employee_id: string;
+    fecha: string;
+    descripcion: string;
+    monto: number;
+    estado: PersonalAccountStatus;
+    payroll_line_id?: string | null;
+    source: 'manual' | 'invu';
+    external_id?: string | null;
+    created_by?: string | null;
+    created_at?: string;
+    updated_at?: string;
+}
+
+export type AdvanceStatus = 'pendiente' | 'rebajado';
+
+export interface Advance {
+    id: string;
+    client_id: string;
+    employee_id: string;
+    fecha: string;
+    descripcion: string;
+    monto: number;
+    estado: AdvanceStatus;
+    payroll_line_id?: string | null;
+    created_by?: string | null;
+    created_at?: string;
+    updated_at?: string;
+}
+
+export type AguinaldoRunStatus = 'draft' | 'approved' | 'paid';
+
+export interface AguinaldoLineDetail {
+    period_start?: string;
+    period_end?: string;
+    gross: number;
+    period_label?: string;
+}
+
+export interface AguinaldoRun {
+    id: string;
+    client_id: string;
+    year: number;
+    start_date: string;
+    end_date: string;
+    status: AguinaldoRunStatus;
+    approved_by?: string | null;
+    approved_at?: string | null;
+    paid_at?: string | null;
+    created_by?: string | null;
+    created_at?: string;
+}
+
+export interface AguinaldoLine {
+    id: string;
+    client_id: string;
+    run_id: string;
+    employee_id: string;
+    gross_total: number;
+    amount: number;
+    detail: AguinaldoLineDetail[];
+    employee_name?: string | null;
+    payment_method?: ServicePaymentMethod | null;
+    paid_at?: string | null;
+    signed: boolean;
+    created_by?: string | null;
+    created_at?: string;
+    updated_at?: string;
+}
+
+export type SettlementReason =
+    | 'renuncia'
+    | 'despido'
+    | 'mutuo_acuerdo'
+    | 'periodo_prueba'
+    | 'otro';
+
+export type SettlementStatus = 'draft' | 'approved' | 'paid';
+
+export interface Settlement {
+    id: string;
+    client_id: string;
+    employee_id: string;
+    termination_date: string;
+    reason: SettlementReason;
+    with_responsibility: boolean;
+    hire_date?: string | null;
+    monthly_salary: number;
+    seniority_days: number;
+    pending_days: number;
+    regular_hours: number;
+    overtime_hours: number;
+    holidays_worked: number;
+    aguinaldo_income: number;
+    pending_salary: number;
+    vacation_days: number;
+    vacation_amount: number;
+    aguinaldo_amount: number;
+    notice_days: number;
+    notice_amount: number;
+    severance_days: number;
+    severance_amount: number;
+    other_income: number;
+    gross: number;
+    meal: number;
+    other_deductions: number;
+    net: number;
+    notes?: string | null;
+    breakdown?: Record<string, unknown>;
+    status: SettlementStatus;
+    approved_by?: string | null;
+    approved_at?: string | null;
+    paid_at?: string | null;
+    payment_method?: ServicePaymentMethod | null;
+    signed: boolean;
+    created_by?: string | null;
     created_at?: string;
     updated_at?: string;
 }

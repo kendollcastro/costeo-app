@@ -16,12 +16,26 @@ import {
     TeamOutlined,
     BankOutlined,
     LogoutOutlined,
-    ShopOutlined
+    ShopOutlined,
+    ThunderboltOutlined,
+    CalendarOutlined,
+    ClockCircleOutlined,
+    IdcardOutlined,
+    PercentageOutlined,
+    AccountBookOutlined,
+    GiftOutlined,
+    SolutionOutlined,
+    WalletOutlined,
+    FileDoneOutlined,
+    FileTextOutlined
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useClient } from '../contexts/ClientContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useCan } from '../hooks/useCan';
+import { useModules } from '../hooks/useModules';
+import type { TranslationKey } from '../i18n/translations';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -35,10 +49,15 @@ const MainLayout: React.FC = () => {
     const { t, language, setLanguage } = useLanguage();
     const { activeClient, clients, selectClient } = useClient();
     const { session, signOut } = useAuth();
+    const { can, isConsultant } = useCan();
+    const { isEnabled } = useModules();
     const screens = useBreakpoint();
     const isMobile = !screens.lg;
 
     const currentUser = session?.user ?? null;
+    const roleLabel = currentUser
+        ? t(`auth.role.${currentUser.role}` as TranslationKey)
+        : '';
 
     // Settings State
     const [appSettings, setAppSettings] = useState({
@@ -86,56 +105,90 @@ const MainLayout: React.FC = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeClient?.language]);
 
-    const menuItems: MenuProps['items'] = [
-        {
-            key: '/clients',
-            icon: <TeamOutlined />,
-            label: t('nav.clients'),
-        },
-        {
-            type: 'divider',
-        },
-        {
-            key: '/dashboard',
-            icon: <DashboardOutlined />,
-            label: t('nav.dashboard'),
-        },
-        {
-            key: '/pos',
-            icon: <ShopOutlined />,
-            label: t('nav.pos'),
-        },
-        {
-            key: '/inventory',
-            icon: <ContainerOutlined />,
-            label: t('nav.inventory'),
-        },
-        {
-            key: '/recipes',
-            icon: <ExperimentOutlined />,
-            label: t('nav.recipes'),
-        },
-        {
-            key: '/profitability',
-            icon: <LineChartOutlined />,
-            label: t('nav.profitability'),
-        },
-        {
-            type: 'divider',
-        },
-        {
-            key: 'admin-group',
-            label: t('nav.admin'),
-            type: 'group',
-            children: [
-                {
-                    key: '/settings',
-                    icon: <SettingOutlined />,
-                    label: t('nav.settings'),
-                },
-            ]
+    const menuItems: MenuProps['items'] = [];
+
+    if (can('clients.manage')) {
+        menuItems.push(
+            { key: '/clients', icon: <TeamOutlined />, label: t('nav.clients') },
+            { type: 'divider' }
+        );
+    }
+
+    if (can('dashboard.view')) {
+        menuItems.push({ key: '/dashboard', icon: <DashboardOutlined />, label: t('nav.dashboard') });
+    }
+
+    if (isEnabled('pos') && can('pos.use')) {
+        menuItems.push({ key: '/pos', icon: <ShopOutlined />, label: t('nav.pos') });
+    }
+
+    if (isEnabled('inventory') && can('inventory.view')) {
+        menuItems.push({ key: '/inventory', icon: <ContainerOutlined />, label: t('nav.inventory') });
+    }
+
+    if (isEnabled('recipes') && can('recipes.view')) {
+        menuItems.push({ key: '/recipes', icon: <ExperimentOutlined />, label: t('nav.recipes') });
+    }
+
+    if (isEnabled('profitability') && can('profitability.view')) {
+        menuItems.push({ key: '/profitability', icon: <LineChartOutlined />, label: t('nav.profitability') });
+    }
+
+    if (isEnabled('operation') && can('operation.view')) {
+        menuItems.push({ key: '/operation', icon: <ThunderboltOutlined />, label: t('nav.operation') });
+
+        if (can('personal.view')) {
+            menuItems.push({ key: '/personal', icon: <IdcardOutlined />, label: t('nav.personal') });
         }
-    ];
+        if (can('schedules.edit')) {
+            menuItems.push({ key: '/horarios', icon: <CalendarOutlined />, label: t('nav.schedules') });
+        }
+        if (can('schedules.view') && !can('schedules.edit')) {
+            menuItems.push({ key: '/mi-horario', icon: <CalendarOutlined />, label: t('nav.mySchedule') });
+        }
+        if (can('clock.view')) {
+            menuItems.push({ key: '/reloj', icon: <ClockCircleOutlined />, label: t('nav.clock') });
+        }
+        if (can('service.view')) {
+            menuItems.push({ key: '/servicio', icon: <PercentageOutlined />, label: t('nav.service') });
+        }
+        if (can('payroll.view')) {
+            menuItems.push({ key: '/planilla', icon: <AccountBookOutlined />, label: t('nav.payroll') });
+        }
+        if (can('aguinaldo.view')) {
+            menuItems.push({ key: '/aguinaldo', icon: <GiftOutlined />, label: t('nav.aguinaldo') });
+        }
+        if (can('settlements.view')) {
+            menuItems.push({ key: '/liquidaciones', icon: <SolutionOutlined />, label: t('nav.settlements') });
+        }
+        if (can('personalAccounts.view')) {
+            menuItems.push({ key: '/cuentas-personales', icon: <WalletOutlined />, label: t('nav.personalAccounts') });
+        }
+        if (can('ccss.view')) {
+            menuItems.push({ key: '/ccss', icon: <FileDoneOutlined />, label: t('nav.ccss') });
+        }
+        if (can('payslips.view') && !can('payroll.view')) {
+            menuItems.push({ key: '/mis-boletas', icon: <FileTextOutlined />, label: t('nav.myPayslips') });
+        }
+    }
+
+    if (can('settings.manage')) {
+        menuItems.push(
+            { type: 'divider' },
+            {
+                key: 'admin-group',
+                label: t('nav.admin'),
+                type: 'group',
+                children: [
+                    {
+                        key: '/settings',
+                        icon: <SettingOutlined />,
+                        label: t('nav.settings'),
+                    },
+                ]
+            }
+        );
+    }
 
     return (
         <Layout style={{ minHeight: '100vh', paddingBottom: isMobile ? 64 : 0 }}>
@@ -231,7 +284,7 @@ const MainLayout: React.FC = () => {
                                             {currentUser?.full_name || '—'}
                                         </Text>
                                         <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>
-                                            {currentUser?.role === 'restaurant_admin' ? t('auth.role.restaurant_admin') : t('auth.role.consultant')}
+                                            {roleLabel}
                                         </Text>
                                     </div>
                                     <LogoutOutlined style={{ color: 'rgba(255,255,255,0.45)' }} />
@@ -331,7 +384,7 @@ const MainLayout: React.FC = () => {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                        {!isMobile && currentUser?.role !== 'restaurant_admin' && (
+                        {!isMobile && isConsultant && (
                             <Dropdown
                                 trigger={['click']}
                                 placement="bottomRight"

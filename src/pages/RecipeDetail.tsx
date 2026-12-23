@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
     Form,
     Input,
@@ -28,13 +28,13 @@ import {
     CarryOutOutlined
 } from '@ant-design/icons';
 import { getRecipe, createRecipe, updateRecipe, getRecipeItems, saveRecipeItems } from '../services/recipes';
-import { getIngredients, createIngredient } from '../services/ingredients';
+import { getIngredients } from '../services/ingredients';
 import { formatCurrency } from '../utils/currency';
 import type { Ingredient } from '../types';
 import MobileIngredientCard from '../components/recipes/MobileIngredientCard';
 import ProductionModal from '../components/recipes/ProductionModal';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useAuth } from '../contexts/AuthContext';
+import { useCan } from '../hooks/useCan';
 import RecipePrintView from '../components/recipes/RecipePrintView';
 
 const { Text } = Typography;
@@ -66,7 +66,6 @@ interface RecipeFormValues {
 const RecipeDetail: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
-    const location = useLocation();
     const [form] = Form.useForm();
     const [loading, setLoading] = useState(false);
     const [ingredients, setIngredients] = useState<Ingredient[]>([]);
@@ -88,7 +87,8 @@ const RecipeDetail: React.FC = () => {
     });
 
     const { t } = useLanguage();
-    const { canEdit } = useAuth();
+    const { can } = useCan();
+    const canEdit = can('recipes.edit');
 
     const fetchIngredients = useCallback(async () => {
         try {
@@ -171,94 +171,6 @@ const RecipeDetail: React.FC = () => {
             });
         }
     }, [id, fetchIngredients, fetchRecipe, form]);
-
-    // Handle AI Import Prefill Data
-    useEffect(() => {
-        if (!id && ingredients.length > 0 && location.state?.prefillData) {
-
-            const processPrefill = async () => {
-                const parsedData = location.state.prefillData;
-                const currentIngredients = [...ingredients];
-                let createdCount = 0;
-                const createdNames: string[] = [];
-                let estimatedCount = 0;
-
-                const matchedItems = [];
-                for (const parsedIng of parsedData.ingredients) {
-                    const searchStr = parsedIng.name.toLowerCase();
-                    // Simple fuzzy match
-                    let match = currentIngredients.find(ing => {
-                        const ingName = ing.name.toLowerCase();
-                        return ingName.includes(searchStr) || searchStr.includes(ingName);
-                    });
-
-                    // Auto-create ingredient if not found but AI predicted a cost
-                    if (!match && parsedIng.estimatedCost) {
-                        try {
-                            match = await createIngredient({
-                                name: parsedIng.name,
-                                price: parsedIng.estimatedCost,
-                                unit: parsedIng.unit || 'kg',
-                                category: 'other', // Default category
-                                yield_percent: 100,
-                                stock: 0,
-                                min_stock: 0,
-                                max_stock: 0
-                            });
-                            currentIngredients.push(match);
-                            createdNames.push(match.name);
-                            createdCount++;
-                            estimatedCount++;
-                        } catch (e) {
-                            console.error("Failed to auto-create ingredient from AI", e);
-                        }
-                    } else if (match && parsedIng.estimatedCost) {
-                        // Existing ingredient matched, but AI estimated a price for it
-                        estimatedCount++;
-                    }
-
-                    matchedItems.push({
-                        ingredient_id: match ? match.id : null,
-                        quantity: parsedIng.quantity,
-                        ingredient: match, // For display
-                        unit: parsedIng.unit
-                    });
-                }
-
-                if (createdCount > 0) {
-                    setIngredients(currentIngredients);
-                    message.warning(
-                        `${createdNames.length} ${t('recipe.ai.createdLabel')}: ${createdNames.join(', ')}`
-                    );
-                }
-
-                const initialVals = {
-                    target_cost_percent: 30,
-                    tax_percent: 13,
-                    portions: 1,
-                    name: parsedData.name,
-                    instructions: parsedData.instructions || [],
-                    items: matchedItems
-                };
-
-                form.setFieldsValue(initialVals);
-                calculateCosts(initialVals);
-
-                const matchedCount = matchedItems.filter(i => i.ingredient_id).length;
-                if (matchedCount > 0) {
-                    const estimatedNote = estimatedCount > 0
-                        ? ` ${estimatedCount} ${t('recipe.ai.estimatedLabel')}`
-                        : '';
-                    message.success(`${matchedCount} ${t('recipe.ai.extractedLabel')}${estimatedNote}`);
-                }
-
-                // Clear location state to prevent loop
-                navigate(location.pathname, { replace: true, state: {} });
-            };
-
-            processPrefill();
-        }
-    }, [ingredients.length, id, location.state?.prefillData, navigate, location.pathname, form, calculateCosts, ingredients, t]);
 
     const onValuesChange = (_: Partial<RecipeFormValues>, allValues: RecipeFormValues) => {
         calculateCosts(allValues);

@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from './supabase';
+import { isUserRole, type UserRole } from '../domain/auth/roles';
 
-export type UserRole = 'consultant' | 'restaurant_admin';
+export type { UserRole };
 
 export interface UserProfile {
     id: string;
@@ -20,30 +21,28 @@ export const getCurrentSession = async (): Promise<AuthSession | null> => {
     const { data, error } = await supabase.auth.getSession();
     if (error || !data.session?.user) return null;
 
-    const profile = await fetchProfile(data.session.user.id);
+    const profile = await fetchProfile(data.session.user.id, data.session.user.email || '');
     if (!profile) return null;
 
     return { user: profile };
 };
 
-const fetchProfile = async (userId: string): Promise<UserProfile | null> => {
+const fetchProfile = async (userId: string, fallbackEmail = ''): Promise<UserProfile | null> => {
     if (!supabase) return null;
 
     const { data, error } = await supabase
         .from('profiles')
-        .select('id, full_name, role, client_id')
+        .select('id, full_name, role, client_id, email')
         .eq('id', userId)
         .single();
 
     if (error || !data) return null;
 
-    const { data: emailData } = await supabase.auth.getUser();
-
     return {
         id: data.id,
-        email: emailData?.user?.email || '',
+        email: data.email || fallbackEmail,
         full_name: data.full_name || '',
-        role: (data.role as UserRole) || 'consultant',
+        role: isUserRole(data.role) ? data.role : 'staff',
         client_id: data.client_id || null,
     };
 };
@@ -75,7 +74,7 @@ export const signIn = async (email: string, password: string): Promise<AuthSessi
     if (error) throw new Error(error.message);
     if (!data.session || !data.user) throw new Error('Invalid login credentials');
 
-    const profile = await fetchProfile(data.user.id);
+    const profile = await fetchProfile(data.user.id, data.user.email || '');
     if (!profile) throw new Error('Profile not found. Contact your administrator.');
 
     return { user: profile };
@@ -91,16 +90,36 @@ export const onAuthStateChange = (callback: (session: AuthSession | null) => voi
         return () => undefined;
     }
 
-    const { data } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    let active = true;
+
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (!active) return;
         if (!session?.user) {
             callback(null);
             return;
         }
-        const profile = await fetchProfile(session.user.id);
-        callback(profile ? { user: profile } : null);
+
+        const userId = session.user.id;
+        const email = session.user.email || '';
+
+        // Defer Supabase calls outside the auth callback to avoid
+        // deadlocking the client's auth lock on page reload.
+        setTimeout(() => {
+            if (!active) return;
+            fetchProfile(userId, email)
+                .then(profile => {
+                    if (active) callback(profile ? { user: profile } : null);
+                })
+                .catch(() => {
+                    if (active) callback(null);
+                });
+        }, 0);
     });
 
-    return () => data.subscription.unsubscribe();
+    return () => {
+        active = false;
+        data.subscription.unsubscribe();
+    };
 };
 
 export interface InviteResult {
@@ -132,7 +151,7 @@ export const inviteRestaurantAdmin = async (
     if (existing) {
         const { data: updated, error: updateError } = await supabase
             .from('profiles')
-            .update({ role: 'restaurant_admin', client_id: clientId, full_name: fullName.trim() })
+            .update({ role: 'owner', client_id: clientId, full_name: fullName.trim() })
             .eq('id', existing.id)
             .select('id, email, full_name, client_id')
             .single();
@@ -150,7 +169,7 @@ export const listRestaurantAdmins = async (): Promise<InviteResult[]> => {
     const { data, error } = await supabase
         .from('profiles')
         .select('id, email, full_name, client_id')
-        .eq('role', 'restaurant_admin')
+        .in('role', ['owner', 'manager'])
         .order('full_name', { ascending: true });
 
     if (error) return [];

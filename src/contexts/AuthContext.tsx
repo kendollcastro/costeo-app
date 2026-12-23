@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { getCurrentSession, signIn as signInService, signOut as signOutService, onAuthStateChange, type AuthSession, type UserRole } from '../services/auth';
+import { can } from '../domain/auth/roles';
 
 interface AuthContextType {
     session: AuthSession | null;
@@ -8,7 +9,7 @@ interface AuthContextType {
     isConsultant: boolean;
     canEdit: boolean;
     role: UserRole | null;
-    signIn: (email: string, password: string) => Promise<void>;
+    signIn: (email: string, password: string) => Promise<AuthSession>;
     signOut: () => Promise<void>;
 }
 
@@ -55,6 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const signIn = useCallback(async (email: string, password: string) => {
         const next = await signInService(email, password);
         setSession(next);
+        return next;
     }, []);
 
     const signOut = useCallback(async () => {
@@ -62,13 +64,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSession(null);
     }, []);
 
+    const role = session?.user.role ?? null;
     const value: AuthContextType = {
         session,
         loading,
         isAuthenticated: Boolean(session),
-        isConsultant: session?.user.role === 'consultant',
-        canEdit: session?.user.role === 'consultant',
-        role: session?.user.role ?? null,
+        isConsultant: role === 'consultant',
+        canEdit: can(role, 'settings.manage') || can(role, 'inventory.edit') || can(role, 'recipes.edit'),
+        role,
         signIn,
         signOut,
     };

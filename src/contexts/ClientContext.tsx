@@ -24,8 +24,9 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const [activeClient, setActiveClient] = useState<Client | null>(null);
     const [loading, setLoading] = useState(true);
 
-    const isAdminRestricted = session?.user.role === 'restaurant_admin';
+    const isAdminRestricted = Boolean(session) && session?.user.role !== 'consultant';
     const restrictedClientId = session?.user.client_id || null;
+    const sessionUserId = session?.user.id || null;
 
     const syncActive = useCallback((list: Client[]) => {
         const id = getActiveClientId();
@@ -52,7 +53,7 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     useEffect(() => {
         refresh();
-    }, [refresh]);
+    }, [refresh, sessionUserId]);
 
     const selectClient = useCallback(async (id: string) => {
         persistActiveClientId(id);

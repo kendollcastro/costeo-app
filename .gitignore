@@ -17,6 +17,10 @@ dist-ssr
 .env.*
 !.env.example
 
+# Local personal/clock data exports (never commit real employee data)
+*.csv
+*.dat
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -27,3 +31,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Datos reales: solo local
+*.private.test.ts
+docs/origen/05-casos-prueba.md
+seed/private/
+db/seed/private/
