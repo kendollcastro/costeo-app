@@ -678,6 +678,10 @@ const Payroll: React.FC = () => {
 
     const handleApprove = async (): Promise<void> => {
         if (!period || approving || !canApprove || dirty) return;
+        if (payrollAlerts.missingSalary.length > 0) {
+            message.error(t('payroll.alert.approveBlocked'));
+            return;
+        }
         setApproving(true);
         try {
             await approvePayrollPeriod(period.id);
@@ -1007,7 +1011,12 @@ const Payroll: React.FC = () => {
         },
     ];
 
-    const approveDisabled = locked || dirty || lines.length === 0 || saving || approving;
+    const approveDisabled = locked
+        || dirty
+        || lines.length === 0
+        || saving
+        || approving
+        || payrollAlerts.missingSalary.length > 0;
     const showApprove = canApprove && period && !locked;
     const showSubmit = canManage && period && period.status === 'draft';
 

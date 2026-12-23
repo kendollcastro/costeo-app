@@ -215,10 +215,10 @@ const ServiceBoard: React.FC = () => {
 
             const payoutEmployeeIds = new Set(payoutRows.map(row => row.employee_id));
             const eligible = allEmployees.filter(
-                employee => employee.receives_service_charge
-                    && (
-                        payoutEmployeeIds.has(employee.id)
-                        || empleadoElegibleServicio(employee, start, end)
+                employee => payoutEmployeeIds.has(employee.id)
+                    || (
+                        employee.receives_service_charge
+                        && empleadoElegibleServicio(employee, start, end)
                     )
             );
             setAttendance(buildAttendanceState(eligible, dayList, attendanceRows));
@@ -249,10 +249,10 @@ const ServiceBoard: React.FC = () => {
     const roster = useMemo(() => {
         const payoutEmployeeIds = new Set(payouts.map(payout => payout.employee_id));
         return employees.filter(
-            employee => employee.receives_service_charge
-                && (
-                    payoutEmployeeIds.has(employee.id)
-                    || empleadoElegibleServicio(employee, startDay, endDay)
+            employee => payoutEmployeeIds.has(employee.id)
+                || (
+                    employee.receives_service_charge
+                    && empleadoElegibleServicio(employee, startDay, endDay)
                 )
         );
     }, [employees, payouts, startDay, endDay]);
