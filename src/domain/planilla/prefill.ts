@@ -35,9 +35,23 @@ export const diasInRange = (start: string, end: string): string[] => {
 };
 
 /**
+ * Fecha en la que se busca el salario vigente de una persona en la quincena:
+ * la más tardía entre el inicio de la quincena y su fecha de ingreso.
+ */
+export const fechaBaseSalario = (
+    periodStart: string,
+    hireDate?: string | null
+): string => {
+    const start = periodStart.slice(0, 10);
+    const hire = hireDate ? hireDate.slice(0, 10) : '';
+    return hire && hire > start ? hire : start;
+};
+
+/**
  * Cuenta los días base de la quincena que le corresponden al empleado.
+ * Una quincena completa siempre paga 15 días (con los libres incluidos).
  * Si entró o salió a mitad de quincena, solo cuenta los días calendario
- * dentro de [hire_date, end_date] intersectados con [start, end].
+ * dentro de [hire_date, end_date] intersectados con [start, end], con máximo 15.
  */
 export const diasPeriodoParaEmpleado = (
     periodStart: string,
@@ -45,12 +59,18 @@ export const diasPeriodoParaEmpleado = (
     hireDate?: string | null,
     endDate?: string | null
 ): number => {
-    const first = hireDate && hireDate.slice(0, 10) > periodStart
-        ? hireDate.slice(0, 10)
-        : periodStart;
-    const last = endDate && endDate.slice(0, 10) < periodEnd
-        ? endDate.slice(0, 10)
-        : periodEnd;
+    const startPeriod = periodStart.slice(0, 10);
+    const endPeriod = periodEnd.slice(0, 10);
+    if (!startPeriod || !endPeriod || startPeriod > endPeriod) return 0;
+
+    const hire = hireDate ? hireDate.slice(0, 10) : null;
+    const termination = endDate ? endDate.slice(0, 10) : null;
+    const workedWholePeriod = (!hire || hire <= startPeriod)
+        && (!termination || termination >= endPeriod);
+    if (workedWholePeriod) return 15;
+
+    const first = hire && hire > startPeriod ? hire : startPeriod;
+    const last = termination && termination < endPeriod ? termination : endPeriod;
     if (first > last) return 0;
     const start = Date.UTC(
         Number(first.slice(0, 4)),
@@ -62,7 +82,36 @@ export const diasPeriodoParaEmpleado = (
         Number(last.slice(5, 7)) - 1,
         Number(last.slice(8, 10))
     );
-    return Math.max(0, Math.round((end - start) / 86400000) + 1);
+    const days = Math.round((end - start) / 86400000) + 1;
+    return Math.max(0, Math.min(15, days));
+};
+
+/**
+ * Indica si algún salario empieza después del primer día que la persona
+ * trabaja en la quincena y hasta su último día trabajado en ella.
+ * Un salario que rige desde la fecha de ingreso no es un cambio.
+ */
+export const salarioCambiaEnQuincena = (
+    salaries: readonly { valid_from: string }[],
+    periodStart: string,
+    periodEnd: string,
+    hireDate?: string | null,
+    endDate?: string | null
+): boolean => {
+    const startPeriod = periodStart.slice(0, 10);
+    const endPeriod = periodEnd.slice(0, 10);
+    if (!startPeriod || !endPeriod || startPeriod > endPeriod) return false;
+
+    const hire = hireDate ? hireDate.slice(0, 10) : null;
+    const termination = endDate ? endDate.slice(0, 10) : null;
+    const first = hire && hire > startPeriod ? hire : startPeriod;
+    const last = termination && termination < endPeriod ? termination : endPeriod;
+    if (first > last) return false;
+
+    return salaries.some(salary => {
+        const from = salary.valid_from.slice(0, 10);
+        return from > first && from <= last;
+    });
 };
 
 export interface ClockMarkLike {

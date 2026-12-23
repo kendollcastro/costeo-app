@@ -82,8 +82,10 @@ import { calcularCcssMensual } from '../domain/planilla/ccss';
 import {
     diasPeriodoParaEmpleado,
     diasInRange,
+    fechaBaseSalario,
     horasPorDiaDesdeMarcas,
     isCostaRicaHoliday,
+    salarioCambiaEnQuincena,
 } from '../domain/planilla/prefill';
 import {
     addDays,
@@ -291,7 +293,10 @@ const buildPrefilledLines = (params: {
         );
         if (daysWorked <= 0) continue;
 
-        const salary = resolveSalaryAt(salariesByEmployee[employee.id] ?? [], range.start);
+        const salary = resolveSalaryAt(
+            salariesByEmployee[employee.id] ?? [],
+            fechaBaseSalario(range.start, employee.hire_date)
+        );
         const eligibleDays = diasInRange(range.start, range.end).filter(day =>
             (!employee.hire_date || day >= employee.hire_date.slice(0, 10))
             && (!employee.end_date || day <= employee.end_date.slice(0, 10))
@@ -495,6 +500,37 @@ const Payroll: React.FC = () => {
     const locked = period ? period.status === 'approved' || period.status === 'paid' : false;
     const canEditLines = canManage && Boolean(period) && !locked;
 
+    const payrollAlerts = useMemo(() => {
+        if (locked) return { missingSalary: [] as string[], salaryChange: [] as string[] };
+        const missingSalary: string[] = [];
+        const salaryChange: string[] = [];
+        for (const employee of employees) {
+            if (!eligibleForPeriod(employee, range)) continue;
+            const days = diasPeriodoParaEmpleado(
+                range.start,
+                range.end,
+                employee.hire_date,
+                employee.end_date
+            );
+            if (days <= 0) continue;
+            const salaries = salariesByEmployee[employee.id] ?? [];
+            const baseDay = fechaBaseSalario(range.start, employee.hire_date);
+            if (!resolveSalaryAt(salaries, baseDay)) {
+                missingSalary.push(employeeDisplayName(employee));
+            }
+            if (salarioCambiaEnQuincena(
+                salaries,
+                range.start,
+                range.end,
+                employee.hire_date,
+                employee.end_date
+            )) {
+                salaryChange.push(employeeDisplayName(employee));
+            }
+        }
+        return { missingSalary, salaryChange };
+    }, [locked, employees, salariesByEmployee, range]);
+
     const totals = useMemo(() => {
         return lines.reduce(
             (acc, line) => ({
@@ -518,7 +554,10 @@ const Payroll: React.FC = () => {
             seen.add(line.employee_id);
             const employee = employeesById[line.employee_id];
             if (!employee) continue;
-            const salary = resolveSalaryAt(salariesByEmployee[employee.id] ?? [], range.start);
+            const salary = resolveSalaryAt(
+                salariesByEmployee[employee.id] ?? [],
+                fechaBaseSalario(range.start, employee.hire_date)
+            );
             rows.push({
                 employee_id: employee.id,
                 reported_monthly: salary?.ccss_reported_monthly ?? 0,
@@ -610,7 +649,7 @@ const Payroll: React.FC = () => {
             if (!employee) return line;
             const salary = resolveSalaryAt(
                 salariesByEmployee[employee.id] ?? [],
-                range.start
+                fechaBaseSalario(range.start, employee.hire_date)
             );
             return recalcLine(line, employee, salary, mealConfig);
         }));
@@ -619,6 +658,10 @@ const Payroll: React.FC = () => {
 
     const handleSubmitReview = async (): Promise<void> => {
         if (!period || submitting || dirty || lines.length === 0 || !canManage) return;
+        if (payrollAlerts.missingSalary.length > 0) {
+            message.error(t('payroll.alert.submitBlocked'));
+            return;
+        }
         setSubmitting(true);
         try {
             await updatePayrollPeriod(period.id, { status: 'review' });
@@ -699,7 +742,10 @@ const Payroll: React.FC = () => {
     const handleApplyLine = (updated: PayrollLine): void => {
         const employee = employeesById[updated.employee_id];
         if (!employee) return;
-        const salary = resolveSalaryAt(salariesByEmployee[employee.id] ?? [], range.start);
+        const salary = resolveSalaryAt(
+            salariesByEmployee[employee.id] ?? [],
+            fechaBaseSalario(range.start, employee.hire_date)
+        );
         const calculated = recalcLine(updated, employee, salary, mealConfig);
         setLines(prev => prev.map(item =>
             item.employee_id === calculated.employee_id ? calculated : item
@@ -1099,6 +1145,30 @@ const Payroll: React.FC = () => {
                         style={{ marginTop: 12 }}
                     />
                 )}
+                {!locked && payrollAlerts.missingSalary.length > 0 && (
+                    <Alert
+                        data-testid="payroll-alert-missing-salary"
+                        type="error"
+                        showIcon
+                        message={t('payroll.alert.missingSalaryTitle')}
+                        description={formatTranslation(t('payroll.alert.missingSalaryDesc'), {
+                            names: payrollAlerts.missingSalary.join(', '),
+                        })}
+                        style={{ marginTop: 12 }}
+                    />
+                )}
+                {!locked && payrollAlerts.salaryChange.length > 0 && (
+                    <Alert
+                        data-testid="payroll-alert-salary-change"
+                        type="warning"
+                        showIcon
+                        message={t('payroll.alert.salaryChangeTitle')}
+                        description={formatTranslation(t('payroll.alert.salaryChangeDesc'), {
+                            names: payrollAlerts.salaryChange.join(', '),
+                        })}
+                        style={{ marginTop: 12 }}
+                    />
+                )}
                 {quickLinks.length > 0 && (
                     <div style={{ marginTop: 12 }}>
                         <Text type="secondary" style={{ fontSize: 12, marginRight: 8 }}>
@@ -1220,7 +1290,12 @@ const Payroll: React.FC = () => {
                                     <Button
                                         icon={<CheckCircleOutlined />}
                                         loading={submitting}
-                                        disabled={dirty || saving || lines.length === 0}
+                                        disabled={
+                                            dirty
+                                            || saving
+                                            || lines.length === 0
+                                            || payrollAlerts.missingSalary.length > 0
+                                        }
                                         onClick={() => void handleSubmitReview()}
                                     >
                                         {t('payroll.submitReview')}

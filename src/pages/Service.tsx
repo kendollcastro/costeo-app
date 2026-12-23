@@ -64,6 +64,8 @@ import {
     servicePeriodEnd,
 } from '../domain/servicio/period';
 import {
+    empleadoElegibleServicio,
+    empleadoParticipaEnDia,
     repartir,
     type RepartoEmpleadoResultado,
 } from '../domain/servicio/reparto';
@@ -92,6 +94,8 @@ const { Title, Text } = Typography;
 interface AttendanceCell {
     counts: boolean;
     support_pct: number | null;
+    /** Día fuera del rango hire_date..end_date: se muestra "—" y no cuenta. */
+    outside?: boolean;
 }
 
 type AttendanceMap = Record<string, AttendanceCell>;
@@ -114,6 +118,16 @@ const buildAttendanceState = (
         for (const day of days) {
             const key = attendanceKey(employee.id, day);
             const row = saved.get(key);
+            const participates = empleadoParticipaEnDia(
+                day,
+                employee.hire_date,
+                employee.end_date
+            );
+            if (!participates) {
+                // Fila guardada fuera de hire_date..end_date se ignora.
+                next[key] = { ...DEFAULT_ATTENDANCE_CELL, outside: true };
+                continue;
+            }
             next[key] = row
                 ? { counts: row.counts, support_pct: row.support_pct }
                 : { ...DEFAULT_ATTENDANCE_CELL };
@@ -202,7 +216,10 @@ const ServiceBoard: React.FC = () => {
             const payoutEmployeeIds = new Set(payoutRows.map(row => row.employee_id));
             const eligible = allEmployees.filter(
                 employee => employee.receives_service_charge
-                    && (employee.active || payoutEmployeeIds.has(employee.id))
+                    && (
+                        payoutEmployeeIds.has(employee.id)
+                        || empleadoElegibleServicio(employee, start, end)
+                    )
             );
             setAttendance(buildAttendanceState(eligible, dayList, attendanceRows));
             setDirty(false);
@@ -233,9 +250,12 @@ const ServiceBoard: React.FC = () => {
         const payoutEmployeeIds = new Set(payouts.map(payout => payout.employee_id));
         return employees.filter(
             employee => employee.receives_service_charge
-                && (employee.active || payoutEmployeeIds.has(employee.id))
+                && (
+                    payoutEmployeeIds.has(employee.id)
+                    || empleadoElegibleServicio(employee, startDay, endDay)
+                )
         );
-    }, [employees, payouts]);
+    }, [employees, payouts, startDay, endDay]);
 
     const dailyByDay = useMemo(() => {
         const map: Record<string, ServiceChargeDaily> = {};
@@ -255,6 +275,9 @@ const ServiceBoard: React.FC = () => {
         return latest;
     }, [daily]);
 
+    const periodStatus = period?.status ?? 'draft';
+    const periodLocked = periodStatus === 'approved' || periodStatus === 'paid';
+
     const reparto = useMemo(() => {
         const diasInput = days.map(day => ({
             day,
@@ -269,16 +292,38 @@ const ServiceBoard: React.FC = () => {
                     name: employeeDisplayName(employee),
                     area: employee.area,
                     receives_service_charge: employee.receives_service_charge,
+                    participates: cell.outside !== true,
                     counts: cell.counts,
                     support_pct: cell.support_pct,
                 };
             })
         );
-        return repartir(diasInput, asistenciaInput, {
+        const computed = repartir(diasInput, asistenciaInput, {
             salon_pct: config.salon_pct,
             cocina_pct: config.cocina_pct,
         });
-    }, [days, dailyByDay, roster, attendance, config]);
+        if (!periodLocked) return computed;
+
+        // Periodos aprobados/pagados muestran los montos guardados en boletas;
+        // no se recalculan con cambios posteriores de configuración o fechas.
+        const payoutByEmployee = new Map(
+            payouts.map(payout => [payout.employee_id, payout.amount])
+        );
+        const empleados = computed.empleados.map(employee => ({
+            ...employee,
+            total: round2(payoutByEmployee.get(employee.employee_id) ?? 0),
+        }));
+        const repartido = round2(
+            empleados.reduce((sum, employee) => sum + employee.total, 0)
+        );
+        return {
+            ...computed,
+            empleados,
+            repartido,
+            diferencia: round2(computed.total - repartido),
+            sin_asignar: round2(Math.max(0, computed.total - repartido)),
+        };
+    }, [days, dailyByDay, roster, attendance, config, periodLocked, payouts]);
 
     const positivePayouts = useMemo(
         () => reparto.empleados
@@ -313,8 +358,6 @@ const ServiceBoard: React.FC = () => {
         [payouts, employeeById]
     );
 
-    const periodStatus = period?.status ?? 'draft';
-    const periodLocked = periodStatus === 'approved' || periodStatus === 'paid';
     const attendanceEditable = canManage && !periodLocked;
     const balanced = Math.abs(reparto.diferencia) < 0.005;
     const controlOk = balanced && reparto.total > 0;
@@ -338,7 +381,9 @@ const ServiceBoard: React.FC = () => {
         day: string,
         patch: Partial<AttendanceCell>
     ) => {
+        if (!attendanceEditable) return;
         const key = attendanceKey(employeeId, day);
+        if (attendance[key]?.outside) return;
         setAttendance(prev => {
             const current = prev[key] ?? DEFAULT_ATTENDANCE_CELL;
             return { ...prev, [key]: { ...current, ...patch } };
@@ -349,16 +394,17 @@ const ServiceBoard: React.FC = () => {
     const handleSaveAttendance = async () => {
         if (!clientId || !attendanceEditable || savingAttendance || roster.length === 0) return;
         const rows: ServiceAttendanceInput[] = roster.flatMap(employee =>
-            days.map(day => {
+            days.flatMap(day => {
                 const cell = attendance[attendanceKey(employee.id, day)] ?? DEFAULT_ATTENDANCE_CELL;
-                return {
+                if (cell.outside) return [];
+                return [{
                     client_id: clientId,
                     day,
                     employee_id: employee.id,
                     counts: cell.counts,
                     support_pct: cell.support_pct,
                     note: null,
-                };
+                }];
             })
         );
         setSavingAttendance(true);
@@ -477,6 +523,13 @@ const ServiceBoard: React.FC = () => {
                 const cell = attendance[attendanceKey(employee.id, day)] ?? DEFAULT_ATTENDANCE_CELL;
                 const name = employeeDisplayName(employee);
                 const dayLabel = formatServicePeriodDay(day, locale);
+                if (cell.outside) {
+                    return (
+                        <span style={{ color: '#9CA3AF' }} aria-label={`${dayLabel} ${name}`}>
+                            —
+                        </span>
+                    );
+                }
                 return (
                     <div
                         style={{
@@ -556,6 +609,9 @@ const ServiceBoard: React.FC = () => {
             width: 122,
             align: 'right' as const,
             render: (_, employee) => {
+                if (attendance[attendanceKey(employee.employee_id, day)]?.outside) {
+                    return <span style={{ color: '#9CA3AF' }}>—</span>;
+                }
                 const value = employee.dias[day] ?? 0;
                 return (
                     <span

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { calcularLinea } from './calcularLinea';
 import { calcularCcssMensual } from './ccss';
+import {
+    diasPeriodoParaEmpleado,
+    fechaBaseSalario,
+    salarioCambiaEnQuincena,
+} from './prefill';
 
 const CONFIG = {
     ccss_employee_rate: 0.1083,
@@ -130,5 +135,101 @@ describe('planilla — casos públicos con personas y montos ficticios', () => {
         expect(resumen.total_reported).toBe(500000);
         expect(resumen.total_employee).toBe(54150);
         expect(resumen.total_employer).toBe(134150);
+    });
+
+    it('quincena completa siempre paga 15 días (150.000 con salario ficticio 300.000)', () => {
+        // Salario ficticio: ₡300.000 → día ₡10.000 → quincena completa ₡150.000.
+        const periodos: Array<[string, string]> = [
+            ['2026-12-01', '2026-12-15'],
+            ['2026-12-16', '2026-12-31'],
+            ['2026-11-16', '2026-11-30'],
+            ['2026-02-16', '2026-02-28'],
+            ['2024-02-16', '2024-02-29'],
+        ];
+        for (const [start, end] of periodos) {
+            const dias = diasPeriodoParaEmpleado(start, end);
+            const line = calcularLinea(
+                { pay_type: 'monthly', meal_deduction: false },
+                { monthly_salary: 300000, ccss_reported_monthly: 0 },
+                { dias_periodo: dias },
+                {},
+                CONFIG
+            );
+            expect(dias, `${start}..${end}`).toBe(15);
+            expect(line.bruto, `${start}..${end}`).toBe(150000);
+        }
+    });
+
+    it('ingreso el 20/12 en la quincena 16–31: 12 días calendario = 120.000', () => {
+        const dias = diasPeriodoParaEmpleado('2026-12-16', '2026-12-31', '2026-12-20');
+        const line = calcularLinea(
+            { pay_type: 'monthly', meal_deduction: false },
+            { monthly_salary: 300000, ccss_reported_monthly: 0 },
+            { dias_periodo: dias },
+            {},
+            CONFIG
+        );
+        expect(dias).toBe(12);
+        expect(line.bruto).toBe(120000);
+    });
+
+    it('ingreso el 17/12 en la quincena 16–31: 15 días (máximo) = 150.000', () => {
+        const dias = diasPeriodoParaEmpleado('2026-12-16', '2026-12-31', '2026-12-17');
+        const line = calcularLinea(
+            { pay_type: 'monthly', meal_deduction: false },
+            { monthly_salary: 300000, ccss_reported_monthly: 0 },
+            { dias_periodo: dias },
+            {},
+            CONFIG
+        );
+        expect(dias).toBe(15);
+        expect(line.bruto).toBe(150000);
+    });
+
+    it('salida a mitad de quincena cuenta días calendario con máximo 15', () => {
+        expect(diasPeriodoParaEmpleado('2026-12-16', '2026-12-31', null, '2026-12-20')).toBe(5);
+        expect(diasPeriodoParaEmpleado('2026-12-16', '2026-12-31', null, '2026-12-18')).toBe(3);
+        expect(diasPeriodoParaEmpleado('2026-12-16', '2026-12-31', null, '2026-12-01')).toBe(0);
+    });
+
+    it('fechaBaseSalario usa la más tardía entre inicio de quincena e ingreso', () => {
+        expect(fechaBaseSalario('2026-12-16', '2026-12-20')).toBe('2026-12-20');
+        expect(fechaBaseSalario('2026-12-16', '2026-12-01')).toBe('2026-12-16');
+        expect(fechaBaseSalario('2026-12-16', null)).toBe('2026-12-16');
+        expect(fechaBaseSalario('2026-12-16T00:00:00', '2026-12-20T00:00:00')).toBe('2026-12-20');
+    });
+
+    it('salarioCambiaEnQuincena: avisa solo si un salario empieza después del primer día trabajado', () => {
+        // Ingreso nuevo 20/12 con salario vigente desde su ingreso: no es cambio.
+        expect(salarioCambiaEnQuincena(
+            [{ valid_from: '2026-12-20' }],
+            '2026-12-16',
+            '2026-12-31',
+            '2026-12-20'
+        )).toBe(false);
+
+        // Cambio a mitad de quincena de una persona que ya trabajaba: sí avisa.
+        expect(salarioCambiaEnQuincena(
+            [
+                { valid_from: '2026-01-01' },
+                { valid_from: '2026-12-25' },
+            ],
+            '2026-12-16',
+            '2026-12-31'
+        )).toBe(true);
+
+        // Salario vigente desde el inicio de la quincena o después de la salida: no avisa.
+        expect(salarioCambiaEnQuincena(
+            [{ valid_from: '2026-12-16' }],
+            '2026-12-16',
+            '2026-12-31'
+        )).toBe(false);
+        expect(salarioCambiaEnQuincena(
+            [{ valid_from: '2026-12-21' }],
+            '2026-12-16',
+            '2026-12-31',
+            null,
+            '2026-12-20'
+        )).toBe(false);
     });
 });

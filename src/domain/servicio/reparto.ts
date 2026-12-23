@@ -16,6 +16,11 @@ export interface RepartoAsistenciaInput {
     name?: string;
     area?: string | null;
     receives_service_charge: boolean;
+    /**
+     * false = día fuera del rango de ingreso/salida de la persona:
+     * no recibe monto ni suma como día sin goce.
+     */
+    participates?: boolean;
     /** false = día sin goce (no cuenta ese día). */
     counts: boolean;
     /** Porcentaje del total del día para personal de apoyo (ej. 4 = 4%). */
@@ -56,6 +61,76 @@ export interface RepartoResultado {
     empleados: RepartoEmpleadoResultado[];
     dias: RepartoDiaResultado[];
 }
+
+const dayOf = (value?: string | null): string =>
+    value ? value.slice(0, 10) : '';
+
+/**
+ * Una persona participa del 10% solo en los días entre su fecha de ingreso
+ * y su fecha de salida, ambos inclusive. Sin fecha de ingreso o salida
+ * se considera activa en ese extremo.
+ */
+export const empleadoParticipaEnDia = (
+    day: string,
+    hireDate?: string | null,
+    endDate?: string | null
+): boolean => {
+    const current = dayOf(day);
+    if (!current) return false;
+    const hire = dayOf(hireDate);
+    const end = dayOf(endDate);
+    if (hire && current < hire) return false;
+    if (end && current > end) return false;
+    return true;
+};
+
+/** Indica si el rango [hire_date, end_date] intersecta el periodo indicado. */
+export const empleadoParticipaEnPeriodo = (
+    periodStart: string,
+    periodEnd: string,
+    hireDate?: string | null,
+    endDate?: string | null
+): boolean => {
+    const start = dayOf(periodStart);
+    const end = dayOf(periodEnd);
+    if (!start || !end || start > end) return false;
+    const hire = dayOf(hireDate);
+    const termination = dayOf(endDate);
+    const first = hire && hire > start ? hire : start;
+    const last = termination && termination < end ? termination : end;
+    return first <= last;
+};
+
+export interface EmpleadoRosterServicio {
+    receives_service_charge: boolean;
+    active: boolean;
+    hire_date?: string | null;
+    end_date?: string | null;
+}
+
+/**
+ * Elegibilidad para el tablero del 10%: recibe servicio, coincide con el
+ * periodo, y está activo o inactivo con fecha de salida dentro o después
+ * del periodo (así conserva los días que sí trabajó).
+ */
+export const empleadoElegibleServicio = (
+    employee: EmpleadoRosterServicio,
+    periodStart: string,
+    periodEnd: string
+): boolean => {
+    if (!employee.receives_service_charge) return false;
+    if (!empleadoParticipaEnPeriodo(
+        periodStart,
+        periodEnd,
+        employee.hire_date,
+        employee.end_date
+    )) {
+        return false;
+    }
+    if (employee.active) return true;
+    const end = dayOf(employee.end_date);
+    return Boolean(end && end >= dayOf(periodStart));
+};
 
 const normalizeArea = (value: unknown): string =>
     String(value ?? '')
@@ -154,6 +229,7 @@ export const repartir = (
 
         for (const meta of empleadosMeta.values()) {
             const row = dayMap.get(meta.employee_id);
+            if (row && row.participates === false) continue;
             const counts = row ? row.counts !== false : true;
             const supportPct = Number(row?.support_pct ?? 0);
             if (!counts) {

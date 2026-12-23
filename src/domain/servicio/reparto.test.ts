@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { repartir, type RepartoAsistenciaInput } from './reparto';
+import {
+    empleadoElegibleServicio,
+    empleadoParticipaEnDia,
+    repartir,
+    type RepartoAsistenciaInput,
+} from './reparto';
 
 const CONFIG = { salon_pct: 0.8, cocina_pct: 0.2 };
 
 const asistencia = (
     day: string,
     empleados: { id: string; nombre: string; area: string }[],
-    overrides: Record<string, Partial<Pick<RepartoAsistenciaInput, 'counts' | 'support_pct'>>> = {}
+    overrides: Record<
+        string,
+        Partial<Pick<RepartoAsistenciaInput, 'counts' | 'support_pct' | 'participates'>>
+    > = {}
 ): RepartoAsistenciaInput[] =>
     empleados.map(empleado => ({
         employee_id: empleado.id,
@@ -128,5 +136,162 @@ describe('reparto del 10% — casos públicos con personas y montos ficticios', 
         expect(sinGoce?.dias['2026-01-05']).toBe(0);
         expect(result.repartido).toBe(100000);
         expect(result.diferencia).toBe(0);
+    });
+
+    it('ingreso el viernes sin asistencia previa guardada: recibe solo de viernes a lunes', () => {
+        // Semana ficticia martes 6/1 a lunes 12/1/2026, ₡100.000 por día.
+        // salon-b ingresa el viernes 9/1: antes de esa fecha no participa
+        // (no hay fila guardada; la UI marca participates=false y counts=true por defecto).
+        // Martes a jueves: salón 80.000 a salon-a; cocina 20.000 a cocina-a.
+        // Viernes a lunes: salón 80.000 ÷ 2 = 40.000 c/u; cocina 20.000 a cocina-a.
+        const week = [
+            '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09',
+            '2026-01-10', '2026-01-11', '2026-01-12',
+        ];
+        const empleados = [
+            { id: 'salon-a', nombre: 'colaboradora de salón A', area: 'Salón' },
+            { id: 'salon-b', nombre: 'colaborador de salón B', area: 'Salón' },
+            { id: 'cocina-a', nombre: 'jefa de cocina', area: 'Cocina' },
+        ];
+        const filas = week.flatMap(day =>
+            asistencia(
+                day,
+                empleados,
+                {
+                    'salon-b': {
+                        participates: empleadoParticipaEnDia(day, '2026-01-09', null),
+                    },
+                }
+            )
+        );
+
+        const result = repartir(
+            week.map(day => ({ day, amount: 100000 })),
+            filas,
+            CONFIG
+        );
+
+        expect(totalesPorId(result)).toEqual({
+            'salon-a': 400000,
+            'salon-b': 160000,
+            'cocina-a': 140000,
+        });
+        expect(result.total).toBe(700000);
+        expect(result.repartido).toBe(700000);
+        expect(result.diferencia).toBe(0);
+        for (const empleado of result.empleados) {
+            expect(empleado.dias_sin_goce).toBe(0);
+        }
+        const nuevo = result.empleados.find(empleado => empleado.employee_id === 'salon-b');
+        expect(nuevo?.dias['2026-01-08']).toBe(0);
+        expect(nuevo?.dias['2026-01-09']).toBe(40000);
+    });
+
+    it('asistencia guardada fuera del rango se ignora y no suma como sin goce', () => {
+        // Fila vieja de salon-b antes de su ingreso, incluso con counts=false.
+        const filas: RepartoAsistenciaInput[] = [
+            ...asistencia('2026-01-06', [
+                { id: 'salon-a', nombre: 'colaboradora de salón A', area: 'Salón' },
+                { id: 'salon-b', nombre: 'colaborador de salón B', area: 'Salón' },
+                { id: 'cocina-a', nombre: 'jefa de cocina', area: 'Cocina' },
+            ], {
+                'salon-b': { participates: false, counts: false },
+            }),
+            ...asistencia('2026-01-09', [
+                { id: 'salon-a', nombre: 'colaboradora de salón A', area: 'Salón' },
+                { id: 'salon-b', nombre: 'colaborador de salón B', area: 'Salón' },
+                { id: 'cocina-a', nombre: 'jefa de cocina', area: 'Cocina' },
+            ], {
+                'salon-b': { participates: true },
+            }),
+        ];
+
+        const result = repartir(
+            [
+                { day: '2026-01-06', amount: 100000 },
+                { day: '2026-01-09', amount: 100000 },
+            ],
+            filas,
+            CONFIG
+        );
+
+        expect(totalesPorId(result)).toEqual({
+            'salon-a': 120000,
+            'cocina-a': 40000,
+            'salon-b': 40000,
+        });
+        const nuevo = result.empleados.find(empleado => empleado.employee_id === 'salon-b');
+        expect(nuevo?.dias_sin_goce).toBe(0);
+        expect(result.diferencia).toBe(0);
+    });
+
+    it('salida a mitad de semana: participa hasta su end_date inclusive y después queda en —', () => {
+        const week = [
+            '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09',
+            '2026-01-10', '2026-01-11', '2026-01-12',
+        ];
+        const empleados = [
+            { id: 'salon-a', nombre: 'colaboradora de salón A', area: 'Salón' },
+            { id: 'salon-b', nombre: 'colaborador de salón B', area: 'Salón' },
+            { id: 'cocina-a', nombre: 'jefa de cocina', area: 'Cocina' },
+        ];
+        // salon-b sale el jueves 8/1: trabaja martes, miércoles y jueves.
+        const filas = week.flatMap(day =>
+            asistencia(day, empleados, {
+                'salon-b': {
+                    participates: empleadoParticipaEnDia(day, null, '2026-01-08'),
+                },
+            })
+        );
+
+        const result = repartir(
+            week.map(day => ({ day, amount: 100000 })),
+            filas,
+            CONFIG
+        );
+
+        expect(empleadoParticipaEnDia('2026-01-08', null, '2026-01-08')).toBe(true);
+        expect(empleadoParticipaEnDia('2026-01-09', null, '2026-01-08')).toBe(false);
+        expect(totalesPorId(result)).toEqual({
+            'salon-a': 440000,
+            'salon-b': 120000,
+            'cocina-a': 140000,
+        });
+        const saliente = result.empleados.find(empleado => empleado.employee_id === 'salon-b');
+        expect(saliente?.dias_sin_goce).toBe(0);
+        expect(result.diferencia).toBe(0);
+    });
+
+    it('roster: incluye activos e inactivos con salida dentro o después del periodo', () => {
+        const start = '2026-01-06';
+        const end = '2026-01-12';
+        const base = { receives_service_charge: true, active: true };
+        expect(empleadoElegibleServicio({ ...base, hire_date: '2026-01-09' }, start, end)).toBe(true);
+        expect(empleadoElegibleServicio({ ...base, hire_date: '2026-01-13' }, start, end)).toBe(false);
+        expect(empleadoElegibleServicio(
+            { ...base, active: false, end_date: '2026-01-08' },
+            start,
+            end
+        )).toBe(true);
+        expect(empleadoElegibleServicio(
+            { ...base, active: false, end_date: '2026-01-20' },
+            start,
+            end
+        )).toBe(true);
+        expect(empleadoElegibleServicio(
+            { ...base, active: false, end_date: '2026-01-05' },
+            start,
+            end
+        )).toBe(false);
+        expect(empleadoElegibleServicio(
+            { ...base, active: false },
+            start,
+            end
+        )).toBe(false);
+        expect(empleadoElegibleServicio(
+            { ...base, receives_service_charge: false },
+            start,
+            end
+        )).toBe(false);
     });
 });

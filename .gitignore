@@ -37,3 +37,6 @@ dist-ssr
 docs/origen/05-casos-prueba.md
 seed/private/
 db/seed/private/
+
+# Instrucciones internas de revisión
+docs/origen/PROMPT-*.md
