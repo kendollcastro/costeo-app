@@ -6,7 +6,9 @@ import {
     getVisibleNavOptions,
     groupNavOptions,
     isNavActive,
+    isNavOptionVisible,
     findActiveNavOption,
+    getNavHeaderLabelKeys,
     getNavSectionLabelKey,
     getMobileShortcuts,
     getOverflowNavOptions,
@@ -34,18 +36,39 @@ const visiblePaths = (role: UserRole, modules: readonly ModuleKey[]): string[] =
     getVisibleNavOptions(makeContext(role, modules)).map(option => option.path);
 
 describe('navigation config', () => {
-    it('declares route, text, icon, permission, module and group for every option', () => {
+    it('declares route, text, icon, permission, optional module and group for every option', () => {
         const paths = new Set<string>();
+        const moduleless: string[] = [];
         for (const option of NAV_OPTIONS) {
             expect(option.path.startsWith('/')).toBe(true);
             expect(option.labelKey).toBeTruthy();
             expect(option.icon).toBeTruthy();
             expect(option.permission).toBeTruthy();
-            expect(option.module).toBeTruthy();
+            if (!option.module) moduleless.push(option.path);
             expect(['main', 'team', 'payments', 'admin']).toContain(option.group);
             expect(paths.has(option.path)).toBe(false);
             paths.add(option.path);
         }
+        expect(moduleless.sort()).toEqual(['/clients', '/settings']);
+    });
+
+    it('validates options without a module only by permission', () => {
+        const option = NAV_OPTIONS.find(item => item.path === '/clients');
+        expect(option?.module).toBeUndefined();
+        expect(isNavOptionVisible(option!, {
+            can: () => false,
+            isEnabled: () => false,
+        })).toBe(false);
+        expect(isNavOptionVisible(option!, {
+            can: () => true,
+            isEnabled: () => false,
+        })).toBe(true);
+
+        const visible = getVisibleNavOptions({
+            can: permission => permission === 'clients.manage' || permission === 'settings.manage',
+            isEnabled: () => false,
+        }).map(item => item.path);
+        expect(visible).toEqual(['/clients', '/settings']);
     });
 
     it('requires both module and permission, including Tablero', () => {
@@ -149,6 +172,69 @@ describe('navigation config', () => {
         expect(getNavSectionLabelKey('/recipes/new', visible)).toBe('nav.recipes');
         expect(getNavSectionLabelKey('/servicio', visible)).toBe('nav.service');
         expect(getNavSectionLabelKey('/unknown', visible)).toBe('nav.overview');
+    });
+
+    it('derives header group and section without assuming Dashboard', () => {
+        const visible = getVisibleNavOptions(makeContext('consultant', OPERATION_MODULES));
+        expect(getNavHeaderLabelKeys('/clients', visible)).toEqual({
+            groupLabelKey: null,
+            sectionLabelKey: 'nav.clients',
+        });
+        expect(getNavHeaderLabelKeys('/settings', visible)).toEqual({
+            groupLabelKey: 'nav.admin',
+            sectionLabelKey: 'nav.settings',
+        });
+        expect(getNavHeaderLabelKeys('/servicio', visible)).toEqual({
+            groupLabelKey: 'nav.group.payments',
+            sectionLabelKey: 'nav.service',
+        });
+        expect(getNavHeaderLabelKeys('/dashboard', visible)).toEqual({
+            groupLabelKey: null,
+            sectionLabelKey: 'nav.overview',
+        });
+    });
+
+    it('shows Clientes and Ajustes with the exact Origen config without Dashboard', () => {
+        const origenModules = resolveModules(['operation'], 'invu');
+        expect(origenModules).toEqual(['operation']);
+
+        const consultantVisible = getVisibleNavOptions(makeContext('consultant', origenModules));
+        const consultantPaths = consultantVisible.map(option => option.path);
+        expect(consultantPaths).toContain('/clients');
+        expect(consultantPaths).toContain('/settings');
+        expect(consultantPaths).not.toContain('/dashboard');
+        expect(findActiveNavOption('/clients', consultantVisible)?.path).toBe('/clients');
+        expect(findActiveNavOption('/settings', consultantVisible)?.path).toBe('/settings');
+        expect(getNavHeaderLabelKeys('/clients', consultantVisible)).toEqual({
+            groupLabelKey: null,
+            sectionLabelKey: 'nav.clients',
+        });
+        expect(getNavHeaderLabelKeys('/settings', consultantVisible)).toEqual({
+            groupLabelKey: 'nav.admin',
+            sectionLabelKey: 'nav.settings',
+        });
+
+        const consultantShortcuts = getMobileShortcuts(consultantVisible, 'consultant');
+        const consultantOverflow = getOverflowNavOptions(consultantVisible, consultantShortcuts);
+        expect(consultantOverflow.map(option => option.path)).toContain('/clients');
+        expect(consultantOverflow.map(option => option.path)).toContain('/settings');
+
+        const ownerPaths = visiblePaths('owner', origenModules);
+        expect(ownerPaths).toContain('/settings');
+        expect(ownerPaths).not.toContain('/clients');
+
+        const ownerWithoutSettingsPermission = getVisibleNavOptions(
+            makeContext('owner', origenModules, permission =>
+                permission === 'settings.manage' ? false : can('owner', permission)
+            )
+        ).map(option => option.path);
+        expect(ownerWithoutSettingsPermission).not.toContain('/settings');
+        expect(ownerWithoutSettingsPermission).not.toContain('/clients');
+        expect(can('owner', 'settings.manage')).toBe(true);
+
+        const staffPaths = visiblePaths('staff', origenModules);
+        expect(staffPaths).not.toContain('/clients');
+        expect(staffPaths).not.toContain('/settings');
     });
 
     it('builds at most four mobile shortcuts following each role priority', () => {

@@ -292,6 +292,8 @@ export const translations = {
         'clients.avgMargin': 'Avg Margin',
         'clients.diagnoseHint': 'A complete profitability report (health status, menu matrix, low stock alerts) will be printed. Choose "Save as PDF" in the print dialog to generate the deliverable.',
         'clients.created': 'Client registered successfully',
+        'clients.invuConnected': 'Connected to Invu',
+        'clients.openOperation': 'Open Operation',
 
         // CSV Import
         'csv.title': 'Import Inventory from CSV',
@@ -1448,6 +1450,8 @@ export const translations = {
         'clients.avgMargin': 'Margen Promedio',
         'clients.diagnoseHint': 'Se imprimirá un reporte completo de rentabilidad (estado de salud, matriz del menú, alertas de stock bajo). Elige "Guardar como PDF" en el diálogo de impresión para generar el entregable.',
         'clients.created': 'Cliente registrado exitosamente',
+        'clients.invuConnected': 'Conectado a Invu',
+        'clients.openOperation': 'Abrir Operación',
 
         // Importación CSV
         'csv.title': 'Importar Inventario desde CSV',

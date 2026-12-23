@@ -30,7 +30,8 @@ export interface NavOption {
     labelKey: TranslationKey;
     icon: React.ReactNode;
     permission: Permission;
-    module: ModuleKey;
+    /** Si falta, la opción no pertenece a un módulo y se valida solo por permiso. */
+    module?: ModuleKey;
     group: NavGroup;
     /**
      * Oculta la opción cuando el rol ya tiene otro permiso más específico.
@@ -48,7 +49,7 @@ export interface NavContext {
 
 /**
  * Única fuente de verdad para el menú de escritorio y el menú móvil.
- * Cada opción declara ruta, texto, ícono, permiso, módulo y grupo.
+ * Cada opción declara ruta, texto, ícono, permiso, módulo opcional y grupo.
  */
 export const NAV_OPTIONS: readonly NavOption[] = [
     {
@@ -56,7 +57,6 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         labelKey: 'nav.clients',
         icon: <TeamOutlined />,
         permission: 'clients.manage',
-        module: 'dashboard',
         group: 'main',
     },
     {
@@ -204,7 +204,6 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         labelKey: 'nav.settings',
         icon: <SettingOutlined />,
         permission: 'settings.manage',
-        module: 'dashboard',
         group: 'admin',
     },
 ];
@@ -225,7 +224,7 @@ export const NAV_GROUP_LABEL_KEYS: Partial<Record<NavGroup, TranslationKey>> = {
 
 export const isNavOptionVisible = (option: NavOption, context: NavContext): boolean => {
     if (!context.can(option.permission)) return false;
-    if (!context.isEnabled(option.module)) return false;
+    if (option.module && !context.isEnabled(option.module)) return false;
     if (option.unlessPermission && context.can(option.unlessPermission)) return false;
     return true;
 };
@@ -285,6 +284,26 @@ export const getNavSectionLabelKey = (
     const active = findActiveNavOption(pathname, options);
     if (!active || active.path === '/dashboard') return 'nav.overview';
     return active.labelKey;
+};
+
+export interface NavHeaderLabelKeys {
+    groupLabelKey: TranslationKey | null;
+    sectionLabelKey: TranslationKey;
+}
+
+/**
+ * Encabezado de escritorio: grupo (Equipo/Pagos/Administración) cuando existe,
+ * y siempre la sección activa. Nunca antepone "Tablero" si no está habilitado.
+ */
+export const getNavHeaderLabelKeys = (
+    pathname: string,
+    options: readonly NavOption[]
+): NavHeaderLabelKeys => {
+    const active = findActiveNavOption(pathname, options);
+    return {
+        groupLabelKey: active ? (NAV_GROUP_LABEL_KEYS[active.group] ?? null) : null,
+        sectionLabelKey: getNavSectionLabelKey(pathname, options),
+    };
 };
 
 /** Prioridad de accesos directos del menú móvil por rol. */

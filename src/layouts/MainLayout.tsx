@@ -20,7 +20,7 @@ import { useModules } from '../hooks/useModules';
 import type { TranslationKey } from '../i18n/translations';
 import {
     findActiveNavOption,
-    getNavSectionLabelKey,
+    getNavHeaderLabelKeys,
     getVisibleNavOptions,
     groupNavOptions,
 } from '../config/navigation';
@@ -51,7 +51,7 @@ const MainLayout: React.FC = () => {
     const visibleOptions = getVisibleNavOptions({ can, isEnabled });
     const activeOption = findActiveNavOption(location.pathname, visibleOptions);
     const selectedKeys = activeOption ? [activeOption.path] : [location.pathname];
-    const sectionLabelKey = getNavSectionLabelKey(location.pathname, visibleOptions);
+    const { groupLabelKey, sectionLabelKey } = getNavHeaderLabelKeys(location.pathname, visibleOptions);
 
     // Settings State
     const [appSettings, setAppSettings] = useState({
@@ -307,7 +307,8 @@ const MainLayout: React.FC = () => {
 
                         {!isMobile && (
                             <Text style={{ marginLeft: 16, color: token.colorTextSecondary }}>
-                                {t('nav.dashboard')}  /  <Text strong style={{ color: token.colorText }}>{t(sectionLabelKey)}</Text>
+                                {groupLabelKey && <>{t(groupLabelKey)}  /  </>}
+                                <Text strong style={{ color: token.colorText }}>{t(sectionLabelKey)}</Text>
                             </Text>
                         )}
                     </div>

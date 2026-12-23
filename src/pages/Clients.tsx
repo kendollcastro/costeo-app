@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Typography, Button, Card, Row, Col, Grid, Modal, Form, Input, Select, Space, Tag, message, Empty, Skeleton } from 'antd';
-import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined, FileSearchOutlined, PrinterOutlined, UserAddOutlined, MailOutlined, ShopOutlined } from '@ant-design/icons';
+import { PlusOutlined, BankOutlined, GlobalOutlined, WarningOutlined, StockOutlined, ExperimentOutlined, RightOutlined, FileSearchOutlined, PrinterOutlined, UserAddOutlined, MailOutlined, ShopOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -98,7 +98,12 @@ const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ cl
     );
 };
 
-const ClientCard: React.FC<{ client: Client; onClick: () => void; onDiagnose: () => void }> = ({ client, onClick, onDiagnose }) => {
+const ClientCard: React.FC<{
+    client: Client;
+    onClick: () => void;
+    onDiagnose: () => void;
+    onOpenOperation: () => void;
+}> = ({ client, onClick, onDiagnose, onOpenOperation }) => {
     const { t, language } = useLanguage();
     const summary = getClientSummary(client.id);
     const showCostStats = showsCostDiagnostics(client);
@@ -193,6 +198,26 @@ const ClientCard: React.FC<{ client: Client; onClick: () => void; onDiagnose: ()
                         {t('clients.diagnose')}
                     </Button>
                 </>
+            )}
+
+            {invu && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div>
+                        <Tag style={{ borderRadius: 8, background: '#ECFDF5', border: 'none', color: '#047857', fontWeight: 600 }}>
+                            {t('clients.invuConnected')}
+                        </Tag>
+                    </div>
+                    <Button
+                        type="primary"
+                        block
+                        ghost
+                        icon={<ThunderboltOutlined />}
+                        onClick={e => { e.stopPropagation(); onOpenOperation(); }}
+                        style={{ borderRadius: 10, fontWeight: 600, height: 38, borderColor: '#BFDBFE' }}
+                    >
+                        {t('clients.openOperation')}
+                    </Button>
+                </div>
             )}
         </Card>
     );
@@ -391,9 +416,14 @@ const Clients: React.FC = () => {
     const [diagnoseClient, setDiagnoseClient] = useState<Client | null>(null);
     const [form] = Form.useForm();
 
-    const handleOpen = (client: Client) => {
-        selectClient(client.id);
-        navigate('/dashboard');
+    const handleOpen = async (client: Client) => {
+        await selectClient(client.id);
+        navigate(isInvuClient(client) ? '/operation' : '/dashboard');
+    };
+
+    const handleOpenOperation = async (client: Client) => {
+        await selectClient(client.id);
+        navigate('/operation');
     };
 
     const handleDiagnose = (client: Client) => {
@@ -485,7 +515,12 @@ const Clients: React.FC = () => {
                 <Row gutter={[24, 24]}>
                     {clients.map(client => (
                         <Col key={client.id} xs={24} md={12} lg={8}>
-                            <ClientCard client={client} onClick={() => handleOpen(client)} onDiagnose={() => handleDiagnose(client)} />
+                            <ClientCard
+                                client={client}
+                                onClick={() => handleOpen(client)}
+                                onDiagnose={() => handleDiagnose(client)}
+                                onOpenOperation={() => handleOpenOperation(client)}
+                            />
                         </Col>
                     ))}
                 </Row>
