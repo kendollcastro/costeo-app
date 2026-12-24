@@ -17,6 +17,7 @@ import {
   type JsonRecord,
   type PersonalAccountCandidate,
 } from './parse.ts';
+import { SalesAccumulator } from './sales.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -300,7 +301,8 @@ const syncInvuClient = async (
   endDay: string,
   apiKey: string,
   branchId: string | undefined,
-  lockedDays: Set<string>
+  lockedDays: Set<string>,
+  salesOnly: boolean
 ) => {
   const dayMap = new Map<string, DailyBucket>();
   const personalAccountCandidates: PersonalAccountCandidate[] = [];
@@ -308,6 +310,8 @@ const syncInvuClient = async (
   for (let day = startDay; day <= endDay; day = addDays(day, 1)) {
     dayMap.set(day, { amount: 0, raw_count: 0 });
   }
+
+  const sales = new SalesAccumulator([...dayMap.keys()]);
 
   for (let blockStart = startDay; blockStart <= endDay; blockStart = addDays(blockStart, BLOCK_DAYS)) {
     const blockEndCandidate = addDays(blockStart, BLOCK_DAYS - 1);
@@ -321,6 +325,8 @@ const syncInvuClient = async (
         const message = error instanceof Error ? error.message : 'Error consultando Invu';
         throw new HttpError(message, 502, 'INVU_API_ERROR');
       }
+      sales.add(orders, kind);
+      if (salesOnly) continue;
       accumulateOrders(dayMap, orders, kind, startDay, endDay);
       if (kind === 'closed') {
         for (const order of orders) {
@@ -339,6 +345,28 @@ const syncInvuClient = async (
         }
       }
     }
+  }
+
+  const { error: salesError } = await admin.rpc('replace_invu_sales', {
+    p_client_id: clientId,
+    p_days: sales.result(),
+  });
+  if (salesError) {
+    throw new HttpError('No se pudieron guardar las ventas', 500, 'DB_ERROR');
+  }
+
+  // Historial: solo ventas. No toca el 10% ni importa cuentas personales viejas,
+  // que ya se rebajaron fuera de la app.
+  if (salesOnly) {
+    return {
+      client_id: clientId,
+      from_day: startDay,
+      to_day: endDay,
+      synced_days: 0,
+      sales_days: dayMap.size,
+      skipped_locked_days: [],
+      days: [],
+    };
   }
 
   const nowIso = new Date().toISOString();
@@ -386,6 +414,7 @@ const syncInvuClient = async (
     from_day: startDay,
     to_day: endDay,
     synced_days: rows.length,
+    sales_days: dayMap.size,
     skipped_locked_days: [...lockedDays]
       .filter(day => day >= startDay && day <= endDay)
       .sort(),
@@ -517,7 +546,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const branchId = Deno.env.get('INVU_BRANCH_ID')?.trim() || undefined;
     const days = normalizeDays(body.days);
-    const endDay = todayInCostaRica();
+    // sales_only + end_day: carga historial de ventas en ventanas de hasta 31 días.
+    const salesOnly = body.sales_only === true;
+    const today = todayInCostaRica();
+    const requestedEnd = typeof body.end_day === 'string' ? body.end_day : null;
+    if (requestedEnd !== null
+      && (!salesOnly || !/^\d{4}-\d{2}-\d{2}$/.test(requestedEnd) || requestedEnd > today)) {
+      throw new HttpError('Fecha final inválida', 400, 'INVALID_END_DAY');
+    }
+    const endDay = requestedEnd ?? today;
     const startDay = addDays(endDay, -(days - 1));
 
     const results = [];
@@ -530,7 +567,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         endDay,
         apiKey,
         branchId,
-        lockedDays
+        lockedDays,
+        salesOnly
       ));
     }
 

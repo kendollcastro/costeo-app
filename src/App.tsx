@@ -1,14 +1,13 @@
 import React, { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { ConfigProvider, Spin } from 'antd';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { ConfigProvider, Result, Spin, Typography } from 'antd';
 import MainLayout from './layouts/MainLayout';
-import { LanguageProvider } from './contexts/LanguageContext';
+import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { ClientProvider, useClient } from './contexts/ClientContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { useCan } from './hooks/useCan';
-import { useModules } from './hooks/useModules';
-import { MODULE_PERMISSIONS, type Permission } from './domain/auth/roles';
-import type { ModuleKey } from './types';
+import { SectionAccessProvider } from './contexts/SectionAccessContext';
+import { useNavigationState } from './hooks/useNavigationState';
+import { getFirstVisibleNavPath, getHomePath } from './config/navigation';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Inventory = lazy(() => import('./pages/Inventory'));
@@ -32,76 +31,97 @@ const PersonalAccounts = lazy(() => import('./pages/PersonalAccounts'));
 const CcssReport = lazy(() => import('./pages/CcssReport'));
 const MyPayslips = lazy(() => import('./pages/MyPayslips'));
 
+const { Text } = Typography;
+
+const FullPageLoading: React.FC = () => (
+  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
+    <Spin size="large" />
+  </div>
+);
+
 const PageLoading: React.FC = () => (
   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
     <Spin size="large" />
   </div>
 );
 
+const NoAccess: React.FC = () => {
+  const { t } = useLanguage();
+  return (
+    <div style={{ padding: 24 }}>
+      <Result
+        status="403"
+        title={t('access.noAccessTitle')}
+        subTitle={<Text type="secondary">{t('access.noAccessDescription')}</Text>}
+      />
+    </div>
+  );
+};
+
+/** Espera a que carguen clientes y accesos antes de mostrar o redirigir secciones. */
+const useRouteAccessReady = () => {
+  const { loading: clientLoading } = useClient();
+  const nav = useNavigationState();
+  return {
+    ...nav,
+    ready: !clientLoading && !nav.accessLoading,
+  };
+};
+
 const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
-  const location = useLocation();
 
   if (loading) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
-        <Spin size="large" />
-      </div>
-    );
+    return <FullPageLoading />;
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: location }} />;
+    return <Navigate to="/login" replace />;
   }
 
   return <>{children}</>;
 };
 
 const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, loading, role } = useAuth();
+  const { isAuthenticated, loading } = useAuth();
+  const { ready, role, visibleOptions, isInvu } = useRouteAccessReady();
 
   if (loading) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
-        <Spin size="large" />
-      </div>
-    );
+    return <FullPageLoading />;
   }
 
   if (isAuthenticated) {
-    return <Navigate to={role === 'consultant' ? '/clients' : '/dashboard'} replace />;
+    if (!ready) return <FullPageLoading />;
+    const home = getHomePath(role, visibleOptions, isInvu) ?? getFirstVisibleNavPath(visibleOptions);
+    if (!home) return <NoAccess />;
+    return <Navigate to={home} replace />;
   }
 
   return <>{children}</>;
 };
 
 const HomeRedirect: React.FC = () => {
-  const { role } = useAuth();
-  return <Navigate to={role === 'consultant' ? '/clients' : '/dashboard'} replace />;
+  const { ready, role, visibleOptions, isInvu } = useRouteAccessReady();
+
+  if (!ready) return <PageLoading />;
+
+  const home = getHomePath(role, visibleOptions, isInvu) ?? getFirstVisibleNavPath(visibleOptions);
+  if (!home) return <NoAccess />;
+  return <Navigate to={home} replace />;
 };
 
-const PermissionGuard: React.FC<{ permission: Permission; children: React.ReactNode }> = ({ permission, children }) => {
-  const { can } = useCan();
-  if (!can(permission)) {
-    return <Navigate to="/dashboard" replace />;
-  }
-  return <>{children}</>;
-};
+const NavGuard: React.FC<{ navPath: string; children: React.ReactNode }> = ({ navPath, children }) => {
+  const { ready, role, visibleOptions, isInvu } = useRouteAccessReady();
 
-const ModuleGuard: React.FC<{ module: ModuleKey; children: React.ReactNode }> = ({ module, children }) => {
-  const { can } = useCan();
-  const { isEnabled } = useModules();
-  const { loading } = useClient();
+  if (!ready) return <PageLoading />;
+  if (visibleOptions.length === 0) return <NoAccess />;
 
-  if (loading) {
-    return <PageLoading />;
-  }
+  const isVisible = visibleOptions.some(option => option.path === navPath);
+  if (isVisible) return <>{children}</>;
 
-  if (!can(MODULE_PERMISSIONS[module]) || !isEnabled(module)) {
-    return <Navigate to="/dashboard" replace />;
-  }
-
-  return <>{children}</>;
+  const fallback = getHomePath(role, visibleOptions, isInvu) ?? getFirstVisibleNavPath(visibleOptions);
+  if (!fallback) return <NoAccess />;
+  return <Navigate to={fallback} replace />;
 };
 
 const App: React.FC = () => {
@@ -109,55 +129,57 @@ const App: React.FC = () => {
     <LanguageProvider>
       <AuthProvider>
         <ClientProvider>
-          <ConfigProvider
-            theme={{
-              token: {
-                colorPrimary: '#2563EB',
-                fontFamily: 'Inter, sans-serif',
-                borderRadius: 6,
-              },
-              components: {
-                Layout: {
-                  siderBg: '#001529', // Dark Sider
-                  headerBg: '#ffffff',
-                  bodyBg: '#f0f2f5',
+          <SectionAccessProvider>
+            <ConfigProvider
+              theme={{
+                token: {
+                  colorPrimary: '#2563EB',
+                  fontFamily: 'Inter, sans-serif',
+                  borderRadius: 6,
+                },
+                components: {
+                  Layout: {
+                    siderBg: '#001529', // Dark Sider
+                    headerBg: '#ffffff',
+                    bodyBg: '#f0f2f5',
+                  }
                 }
-              }
-            }}
-          >
-            <Router>
-              <Suspense fallback={<PageLoading />}>
-                <Routes>
-                  <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
-                  <Route path="/" element={<RequireAuth><MainLayout /></RequireAuth>}>
-                    <Route index element={<HomeRedirect />} />
-                    <Route path="clients" element={<PermissionGuard permission="clients.manage"><Clients /></PermissionGuard>} />
-                    <Route path="dashboard" element={<ModuleGuard module="dashboard"><Dashboard /></ModuleGuard>} />
-                    <Route path="pos" element={<ModuleGuard module="pos"><Pos /></ModuleGuard>} />
-                    <Route path="inventory" element={<ModuleGuard module="inventory"><Inventory /></ModuleGuard>} />
-                    <Route path="recipes" element={<ModuleGuard module="recipes"><Recipes /></ModuleGuard>} />
-                    <Route path="recipes/new" element={<ModuleGuard module="recipes"><RecipeDetail /></ModuleGuard>} />
-                    <Route path="recipes/:id" element={<ModuleGuard module="recipes"><RecipeDetail /></ModuleGuard>} />
-                    <Route path="profitability" element={<ModuleGuard module="profitability"><Profitability /></ModuleGuard>} />
-                    <Route path="operation" element={<ModuleGuard module="operation"><Operation /></ModuleGuard>} />
-                    <Route path="personal" element={<ModuleGuard module="operation"><PermissionGuard permission="personal.view"><Personal /></PermissionGuard></ModuleGuard>} />
-                    <Route path="horarios" element={<ModuleGuard module="operation"><PermissionGuard permission="schedules.edit"><Schedules /></PermissionGuard></ModuleGuard>} />
-                    <Route path="mi-horario" element={<ModuleGuard module="operation"><PermissionGuard permission="schedules.view"><MySchedule /></PermissionGuard></ModuleGuard>} />
-                    <Route path="reloj" element={<ModuleGuard module="operation"><PermissionGuard permission="clock.view"><Clock /></PermissionGuard></ModuleGuard>} />
-                    <Route path="servicio" element={<ModuleGuard module="operation"><PermissionGuard permission="service.view"><Service /></PermissionGuard></ModuleGuard>} />
-                    <Route path="planilla" element={<ModuleGuard module="operation"><PermissionGuard permission="payroll.view"><Payroll /></PermissionGuard></ModuleGuard>} />
-                    <Route path="aguinaldo" element={<ModuleGuard module="operation"><PermissionGuard permission="aguinaldo.view"><Aguinaldo /></PermissionGuard></ModuleGuard>} />
-                    <Route path="liquidaciones" element={<ModuleGuard module="operation"><PermissionGuard permission="settlements.view"><Settlements /></PermissionGuard></ModuleGuard>} />
-                    <Route path="cuentas-personales" element={<ModuleGuard module="operation"><PermissionGuard permission="personalAccounts.view"><PersonalAccounts /></PermissionGuard></ModuleGuard>} />
-                    <Route path="ccss" element={<ModuleGuard module="operation"><PermissionGuard permission="ccss.view"><CcssReport /></PermissionGuard></ModuleGuard>} />
-                    <Route path="mis-boletas" element={<ModuleGuard module="operation"><PermissionGuard permission="payslips.view"><MyPayslips /></PermissionGuard></ModuleGuard>} />
-                    <Route path="settings" element={<PermissionGuard permission="settings.manage"><Settings /></PermissionGuard>} />
-                    <Route path="*" element={<HomeRedirect />} />
-                  </Route>
-                </Routes>
-              </Suspense>
-            </Router>
-          </ConfigProvider>
+              }}
+            >
+              <Router>
+                <Suspense fallback={<PageLoading />}>
+                  <Routes>
+                    <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
+                    <Route path="/" element={<RequireAuth><MainLayout /></RequireAuth>}>
+                      <Route index element={<HomeRedirect />} />
+                      <Route path="clients" element={<NavGuard navPath="/clients"><Clients /></NavGuard>} />
+                      <Route path="dashboard" element={<NavGuard navPath="/dashboard"><Dashboard /></NavGuard>} />
+                      <Route path="pos" element={<NavGuard navPath="/pos"><Pos /></NavGuard>} />
+                      <Route path="inventory" element={<NavGuard navPath="/inventory"><Inventory /></NavGuard>} />
+                      <Route path="recipes" element={<NavGuard navPath="/recipes"><Recipes /></NavGuard>} />
+                      <Route path="recipes/new" element={<NavGuard navPath="/recipes"><RecipeDetail /></NavGuard>} />
+                      <Route path="recipes/:id" element={<NavGuard navPath="/recipes"><RecipeDetail /></NavGuard>} />
+                      <Route path="profitability" element={<NavGuard navPath="/profitability"><Profitability /></NavGuard>} />
+                      <Route path="operation" element={<NavGuard navPath="/operation"><Operation /></NavGuard>} />
+                      <Route path="personal" element={<NavGuard navPath="/personal"><Personal /></NavGuard>} />
+                      <Route path="horarios" element={<NavGuard navPath="/horarios"><Schedules /></NavGuard>} />
+                      <Route path="mi-horario" element={<NavGuard navPath="/mi-horario"><MySchedule /></NavGuard>} />
+                      <Route path="reloj" element={<NavGuard navPath="/reloj"><Clock /></NavGuard>} />
+                      <Route path="servicio" element={<NavGuard navPath="/servicio"><Service /></NavGuard>} />
+                      <Route path="planilla" element={<NavGuard navPath="/planilla"><Payroll /></NavGuard>} />
+                      <Route path="aguinaldo" element={<NavGuard navPath="/aguinaldo"><Aguinaldo /></NavGuard>} />
+                      <Route path="liquidaciones" element={<NavGuard navPath="/liquidaciones"><Settlements /></NavGuard>} />
+                      <Route path="cuentas-personales" element={<NavGuard navPath="/cuentas-personales"><PersonalAccounts /></NavGuard>} />
+                      <Route path="ccss" element={<NavGuard navPath="/ccss"><CcssReport /></NavGuard>} />
+                      <Route path="mis-boletas" element={<NavGuard navPath="/mis-boletas"><MyPayslips /></NavGuard>} />
+                      <Route path="settings" element={<NavGuard navPath="/settings"><Settings /></NavGuard>} />
+                      <Route path="*" element={<HomeRedirect />} />
+                    </Route>
+                  </Routes>
+                </Suspense>
+              </Router>
+            </ConfigProvider>
+          </SectionAccessProvider>
         </ClientProvider>
       </AuthProvider>
     </LanguageProvider>

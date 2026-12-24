@@ -12,9 +12,12 @@ import {
     getNavSectionLabelKey,
     getMobileShortcuts,
     getOverflowNavOptions,
+    getFirstVisibleNavPath,
+    getHomePath,
     type NavContext,
 } from './navigation';
 import { can, roleCanAccessModule, type Permission, type UserRole } from '../domain/auth/roles';
+import { effectiveSectionAccess, type SectionOverrides } from '../domain/access/sections';
 import { DEFAULT_MODULES, resolveModules } from '../domain/modules/modules';
 import type { ModuleKey } from '../types';
 
@@ -30,6 +33,22 @@ const makeContext = (
         permissionOverride ? permissionOverride(permission) : can(role, permission),
     isEnabled: module =>
         modules.includes(module) && roleCanAccessModule(role, module),
+});
+
+/** Contexto real de la app: los accesos guardados en section_access deciden la visibilidad. */
+const makeSectionContext = (
+    role: UserRole,
+    modules: readonly ModuleKey[],
+    overrides: SectionOverrides
+): NavContext => ({
+    can: permission => can(role, permission),
+    isEnabled: module => modules.includes(module) && roleCanAccessModule(role, module),
+    canAccessSection: section => effectiveSectionAccess(
+        role,
+        section,
+        overrides,
+        permission => can(role, permission)
+    ),
 });
 
 const visiblePaths = (role: UserRole, modules: readonly ModuleKey[]): string[] =>
@@ -294,5 +313,83 @@ describe('navigation config', () => {
         for (const paths of Object.values(MOBILE_PRIORITY_PATHS)) {
             expect(paths.length).toBeLessThanOrEqual(MOBILE_SHORTCUT_LIMIT);
         }
+    });
+
+    it('controls sections through canAccessSection, with sales replacing operation.view', () => {
+        const operation = NAV_OPTIONS.find(option => option.path === '/operation')!;
+        const personal = NAV_OPTIONS.find(option => option.path === '/personal')!;
+        const planilla = NAV_OPTIONS.find(option => option.path === '/planilla')!;
+        const mySchedule = NAV_OPTIONS.find(option => option.path === '/mi-horario')!;
+        const myPayslips = NAV_OPTIONS.find(option => option.path === '/mis-boletas')!;
+
+        // Sin canAccessSection (compatibilidad) vale el permiso del código.
+        expect(isNavOptionVisible(operation, makeContext('owner', INVU_MODULES))).toBe(true);
+
+        // Sección oculta → opción oculta aunque el permiso exista.
+        expect(isNavOptionVisible(operation, { ...makeContext('owner', INVU_MODULES), canAccessSection: () => false })).toBe(false);
+        expect(isNavOptionVisible(personal, { ...makeContext('owner', INVU_MODULES), canAccessSection: () => false })).toBe(false);
+        expect(isNavOptionVisible(planilla, { ...makeContext('owner', INVU_MODULES), canAccessSection: () => true })).toBe(true);
+
+        // Un acceso guardado nunca abre lo que el rol no tiene permitido en el código.
+        expect(isNavOptionVisible(planilla, { ...makeContext('staff', INVU_MODULES), canAccessSection: () => true })).toBe(false);
+
+        // "Mi horario" y "Mis boletas" son accesos personales: no se pueden ocultar.
+        expect(isNavOptionVisible(mySchedule, { ...makeContext('staff', INVU_MODULES), canAccessSection: () => false })).toBe(true);
+        expect(isNavOptionVisible(myPayslips, { ...makeContext('staff', INVU_MODULES), canAccessSection: () => false })).toBe(true);
+    });
+
+    it('applies stored section access to menus and shortcuts', () => {
+        // El consultor abre Ventas para colaboradores.
+        const staffVisible = getVisibleNavOptions(makeSectionContext('staff', INVU_MODULES, {
+            staff: { sales: true },
+        }));
+        expect(staffVisible.map(option => option.path)).toContain('/operation');
+
+        // El consultor apaga Ventas para todo el restaurante.
+        const ownerVisible = getVisibleNavOptions(makeSectionContext('owner', INVU_MODULES, {
+            all: { sales: false },
+        }));
+        expect(ownerVisible.map(option => option.path)).not.toContain('/operation');
+        expect(getMobileShortcuts(ownerVisible, 'owner').map(option => option.path))
+            .toEqual(['/servicio', '/planilla', '/horarios']);
+
+        // Sección no financiera oculta para un rol con permiso.
+        const kitchenVisible = getVisibleNavOptions(makeSectionContext('kitchen_lead', INVU_MODULES, {
+            kitchen_lead: { schedules: false },
+        }));
+        expect(kitchenVisible.map(option => option.path)).not.toContain('/horarios');
+        expect(kitchenVisible.map(option => option.path)).not.toContain('/mi-horario');
+    });
+
+    it('computes the home path by role, restaurant type and visible options', () => {
+        const ownerVisible = getVisibleNavOptions(makeContext('owner', INVU_MODULES));
+        expect(getHomePath('owner', ownerVisible, true)).toBe('/operation');
+        expect(getHomePath('manager', ownerVisible, true)).toBe('/operation');
+        expect(getHomePath('consultant', ownerVisible, true)).toBe('/operation');
+        expect(getFirstVisibleNavPath(ownerVisible)).toBe('/dashboard');
+
+        // Ventas oculta → Tablero si está habilitado.
+        const noSalesOwner = getVisibleNavOptions(makeSectionContext('owner', INVU_MODULES, {
+            all: { sales: false },
+        }));
+        expect(getHomePath('owner', noSalesOwner, true)).toBe('/dashboard');
+
+        // Config exacta de Origen: sin Tablero → primera sección visible.
+        const origenModules = resolveModules(['operation'], 'invu');
+        const origenOwner = getVisibleNavOptions(makeSectionContext('owner', origenModules, {
+            all: { sales: false },
+        }));
+        expect(getHomePath('owner', origenOwner, true)).toBe('/personal');
+
+        // Sin secciones visibles → null (pantalla sin acceso, sin bucles).
+        expect(getHomePath('accountant', [], true)).toBeNull();
+        expect(getFirstVisibleNavPath([])).toBeNull();
+
+        // Sin Invu se conserva el inicio actual.
+        const consultantVisible = getVisibleNavOptions(makeContext('consultant', OPERATION_MODULES));
+        expect(getFirstVisibleNavPath(consultantVisible)).toBe('/clients');
+        expect(getHomePath('consultant', consultantVisible, false)).toBe('/clients');
+        expect(getHomePath('owner', ownerVisible, false)).toBe('/dashboard');
+        expect(getHomePath('owner', [], false)).toBeNull();
     });
 });

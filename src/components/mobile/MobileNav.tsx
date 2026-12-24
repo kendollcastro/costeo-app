@@ -9,13 +9,11 @@ import {
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClient } from '../../contexts/ClientContext';
-import { useCan } from '../../hooks/useCan';
-import { useModules } from '../../hooks/useModules';
+import { useNavigationState } from '../../hooks/useNavigationState';
 import {
     findActiveNavOption,
     getMobileShortcuts,
     getOverflowNavOptions,
-    getVisibleNavOptions,
     groupNavOptions,
     isNavActive,
 } from '../../config/navigation';
@@ -27,16 +25,11 @@ const MobileNav: React.FC = () => {
     const navigate = useNavigate();
     const { token } = theme.useToken();
     const { t } = useLanguage();
-    const { role, can } = useCan();
-    const { isEnabled } = useModules();
+    const { role, visibleOptions, accessLoading } = useNavigationState();
     const { signOut } = useAuth();
-    const { clients, activeClient, selectClient } = useClient();
+    const { clients, activeClient, selectClient, loading: clientLoading } = useClient();
     const [moreOpen, setMoreOpen] = useState(false);
 
-    const visibleOptions = useMemo(
-        () => getVisibleNavOptions({ can, isEnabled }),
-        [can, isEnabled]
-    );
     const shortcuts = useMemo(
         () => getMobileShortcuts(visibleOptions, role),
         [visibleOptions, role]
@@ -55,6 +48,10 @@ const MobileNav: React.FC = () => {
         closeDrawer();
         navigate('/login');
     };
+
+    // Espera restaurantes y accesos: evita mostrar un menú provisional o
+    // que parpadee al cambiar de restaurante.
+    if (clientLoading || accessLoading) return null;
 
     return (
         <>

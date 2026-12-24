@@ -460,6 +460,68 @@ export type SettlementReason =
 
 export type SettlementStatus = 'draft' | 'approved' | 'paid';
 
+// ---------- Ventas de Invu (solo lectura) ----------
+
+export interface InvuSalesHour {
+    hour: number;
+    orders: number;
+    net: number;
+}
+
+export interface InvuSalesPayment {
+    payment_type_id: string;
+    name: string;
+    orders: number;
+    amount: number;
+}
+
+export interface InvuSalesItem {
+    item_id: string;
+    name: string;
+    category: string;
+    subcategory: string;
+    quantity: number;
+    net: number;
+}
+
+export interface InvuDailySales {
+    client_id: string;
+    day: string;
+    orders: number;
+    guests: number;
+    gross: number;
+    discounts: number;
+    net: number;
+    tax: number;
+    total: number;
+    service_charge: number;
+    voluntary_tips: number;
+    credit_notes: number;
+    credit_notes_net: number;
+    hours: InvuSalesHour[];
+    synced_at: string;
+}
+
+export interface InvuDailyPayment {
+    client_id: string;
+    day: string;
+    payment_type_id: string;
+    name: string;
+    orders: number;
+    amount: number;
+}
+
+export interface InvuDailyItem {
+    client_id: string;
+    day: string;
+    item_id: string;
+    name: string;
+    category: string;
+    subcategory: string;
+    quantity: number;
+    net: number;
+}
+
 export interface Settlement {
     id: string;
     client_id: string;

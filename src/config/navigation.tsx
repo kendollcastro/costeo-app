@@ -21,6 +21,7 @@ import {
 } from '@ant-design/icons';
 import type { ModuleKey } from '../types';
 import type { Permission, UserRole } from '../domain/auth/roles';
+import type { SectionKey } from '../domain/access/sections';
 import type { TranslationKey } from '../i18n/translations';
 
 export type NavGroup = 'main' | 'team' | 'payments' | 'admin';
@@ -40,11 +41,14 @@ export interface NavOption {
     unlessPermission?: Permission;
     /** Acceso personal (staff): no lleva encabezado de grupo si está solo. */
     selfService?: boolean;
+    /** Sección configurable en Ajustes → Accesos (solo restaurantes Invu). */
+    section?: SectionKey;
 }
 
 export interface NavContext {
     can: (permission: Permission) => boolean;
     isEnabled: (module: ModuleKey) => boolean;
+    canAccessSection?: (section: SectionKey) => boolean;
 }
 
 /**
@@ -101,11 +105,12 @@ export const NAV_OPTIONS: readonly NavOption[] = [
     },
     {
         path: '/operation',
-        labelKey: 'nav.operation',
+        labelKey: 'nav.sales',
         icon: <ThunderboltOutlined />,
         permission: 'operation.view',
         module: 'operation',
         group: 'main',
+        section: 'sales',
     },
     {
         path: '/personal',
@@ -114,6 +119,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'personal.view',
         module: 'operation',
         group: 'team',
+        section: 'personal',
     },
     {
         path: '/horarios',
@@ -122,6 +128,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'schedules.edit',
         module: 'operation',
         group: 'team',
+        section: 'schedules',
     },
     {
         path: '/mi-horario',
@@ -140,6 +147,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'clock.view',
         module: 'operation',
         group: 'team',
+        section: 'clock',
     },
     {
         path: '/servicio',
@@ -148,6 +156,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'service.view',
         module: 'operation',
         group: 'payments',
+        section: 'service',
     },
     {
         path: '/planilla',
@@ -156,6 +165,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'payroll.view',
         module: 'operation',
         group: 'payments',
+        section: 'payroll',
     },
     {
         path: '/mis-boletas',
@@ -174,6 +184,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'personalAccounts.view',
         module: 'operation',
         group: 'payments',
+        section: 'personal_accounts',
     },
     {
         path: '/aguinaldo',
@@ -182,6 +193,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'aguinaldo.view',
         module: 'operation',
         group: 'payments',
+        section: 'aguinaldo',
     },
     {
         path: '/liquidaciones',
@@ -190,6 +202,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'settlements.view',
         module: 'operation',
         group: 'payments',
+        section: 'settlements',
     },
     {
         path: '/ccss',
@@ -198,6 +211,7 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         permission: 'ccss.view',
         module: 'operation',
         group: 'payments',
+        section: 'ccss',
     },
     {
         path: '/settings',
@@ -223,7 +237,13 @@ export const NAV_GROUP_LABEL_KEYS: Partial<Record<NavGroup, TranslationKey>> = {
 };
 
 export const isNavOptionVisible = (option: NavOption, context: NavContext): boolean => {
-    if (!context.can(option.permission)) return false;
+    if (option.section && context.canAccessSection) {
+        if (!context.canAccessSection(option.section)) return false;
+        // Ventas (/operation) depende solo de la sección sales, no de operation.view.
+        if (option.section !== 'sales' && !context.can(option.permission)) return false;
+    } else if (!context.can(option.permission)) {
+        return false;
+    }
     if (option.module && !context.isEnabled(option.module)) return false;
     if (option.unlessPermission && context.can(option.unlessPermission)) return false;
     return true;
@@ -231,6 +251,43 @@ export const isNavOptionVisible = (option: NavOption, context: NavContext): bool
 
 export const getVisibleNavOptions = (context: NavContext): NavOption[] =>
     NAV_OPTIONS.filter(option => isNavOptionVisible(option, context));
+
+export const getFirstVisibleNavPath = (visibleOptions: readonly NavOption[]): string | null =>
+    visibleOptions[0]?.path ?? null;
+
+/**
+ * Ruta de inicio según rol, tipo de restaurante y opciones realmente visibles.
+ * Con Invu: owner, manager y consultant entran a /operation (Ventas).
+ * Sin Invu se conserva el inicio actual (consultant → /clients, resto → /dashboard).
+ */
+export const getHomePath = (
+    role: UserRole | null | undefined,
+    visibleOptions: readonly NavOption[],
+    isInvu = false
+): string | null => {
+    if (!role) return null;
+    const paths = new Set(visibleOptions.map(option => option.path));
+
+    if (isInvu) {
+        if (
+            (role === 'owner' || role === 'manager' || role === 'consultant')
+            && paths.has('/operation')
+        ) {
+            return '/operation';
+        }
+        if (role === 'consultant') {
+            return paths.has('/clients') ? '/clients' : getFirstVisibleNavPath(visibleOptions);
+        }
+        if (paths.has('/dashboard')) return '/dashboard';
+        return getFirstVisibleNavPath(visibleOptions);
+    }
+
+    if (role === 'consultant') {
+        return paths.has('/clients') ? '/clients' : getFirstVisibleNavPath(visibleOptions);
+    }
+    if (paths.has('/dashboard')) return '/dashboard';
+    return getFirstVisibleNavPath(visibleOptions);
+};
 
 export interface NavGroupSection {
     group: NavGroup;

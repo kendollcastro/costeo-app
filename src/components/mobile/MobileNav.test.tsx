@@ -5,15 +5,21 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { LanguageProvider } from '../../contexts/LanguageContext';
 import { AuthProvider } from '../../contexts/AuthContext';
 import { ClientProvider } from '../../contexts/ClientContext';
+import { SectionAccessProvider } from '../../contexts/SectionAccessContext';
 import MobileNav from './MobileNav';
 import { signOut } from '../../services/auth';
 import type { UserRole } from '../../domain/auth/roles';
+import type { SectionOverrides } from '../../domain/access/sections';
 import type { Client } from '../../types';
 import { DEFAULT_MODULES } from '../../domain/modules/modules';
 
 const authState = vi.hoisted(() => ({
     role: 'consultant' as UserRole | null,
     client_id: null as string | null,
+}));
+
+const accessState = vi.hoisted(() => ({
+    overrides: {} as SectionOverrides,
 }));
 
 vi.mock('../../services/auth', async () => {
@@ -38,6 +44,11 @@ vi.mock('../../services/auth', async () => {
     };
 });
 
+vi.mock('../../services/sectionAccess', () => ({
+    getSectionAccess: vi.fn(async () => accessState.overrides),
+    saveSectionAccess: vi.fn(async () => accessState.overrides),
+}));
+
 const LocationProbe = () => {
     const location = useLocation();
     return <div data-testid="location">{location.pathname}</div>;
@@ -49,8 +60,10 @@ const renderWithProviders = (route: string) =>
             <LanguageProvider>
                 <AuthProvider>
                     <ClientProvider>
-                        <MobileNav />
-                        <LocationProbe />
+                        <SectionAccessProvider>
+                            <MobileNav />
+                            <LocationProbe />
+                        </SectionAccessProvider>
                     </ClientProvider>
                 </AuthProvider>
             </LanguageProvider>
@@ -95,6 +108,7 @@ describe('MobileNav', () => {
         localStorage.setItem('horizon_hill_lang', 'en');
         authState.role = 'consultant';
         authState.client_id = null;
+        accessState.overrides = {};
         vi.mocked(signOut).mockClear();
     });
 
@@ -278,5 +292,23 @@ describe('MobileNav', () => {
         const signOutButton = within(drawer).getByRole('button', { name: /sign out/i });
         expect(parseFloat(signOutButton.style.minHeight)).toBeGreaterThanOrEqual(44);
         expect(parseFloat(signOutButton.style.fontSize)).toBeGreaterThanOrEqual(11);
+    });
+
+    it('hides Sales from the mobile menu when the consultant turns it off', async () => {
+        authState.role = 'owner';
+        authState.client_id = 'origen';
+        accessState.overrides = { all: { sales: false } };
+        storeClients([invuClient()]);
+
+        renderWithProviders('/dashboard');
+
+        await waitFor(() => expect(screen.getByRole('navigation')).toBeInTheDocument());
+        expect(shortcutHrefs()).toEqual(['/servicio', '/planilla', '/horarios']);
+
+        const user = userEvent.setup();
+        await user.click(screen.getByRole('button', { name: /more/i }));
+        const drawer = await screen.findByRole('dialog');
+        expect(within(drawer).queryByRole('link', { name: /^sales$/i })).not.toBeInTheDocument();
+        expect(within(drawer).getByRole('link', { name: /time clock/i })).toHaveAttribute('href', '/reloj');
     });
 });

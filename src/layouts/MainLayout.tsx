@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Layout, Menu, Button, Avatar, Typography, theme as antTheme, Grid, Dropdown, List, Badge } from 'antd';
+import { Layout, Menu, Button, Avatar, Typography, theme as antTheme, Grid, Dropdown, List, Badge, Spin } from 'antd';
 import MobileNav from '../components/mobile/MobileNav';
 import type { MenuProps } from 'antd';
 import {
@@ -15,13 +15,11 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useClient } from '../contexts/ClientContext';
 import { useAuth } from '../contexts/AuthContext';
-import { useCan } from '../hooks/useCan';
-import { useModules } from '../hooks/useModules';
+import { useNavigationState } from '../hooks/useNavigationState';
 import type { TranslationKey } from '../i18n/translations';
 import {
     findActiveNavOption,
     getNavHeaderLabelKeys,
-    getVisibleNavOptions,
     groupNavOptions,
 } from '../config/navigation';
 
@@ -35,10 +33,9 @@ const MainLayout: React.FC = () => {
     const location = useLocation();
     const { token } = antTheme.useToken();
     const { t, language, setLanguage } = useLanguage();
-    const { activeClient, clients, selectClient } = useClient();
-    const { session, signOut } = useAuth();
-    const { can, isConsultant } = useCan();
-    const { isEnabled, isInvu } = useModules();
+    const { activeClient, clients, selectClient, loading: clientLoading } = useClient();
+    const { session, signOut, isConsultant } = useAuth();
+    const { isInvu, visibleOptions, accessLoading } = useNavigationState();
     const screens = useBreakpoint();
     const isMobile = !screens.lg;
 
@@ -48,7 +45,6 @@ const MainLayout: React.FC = () => {
         ? t(`auth.role.${currentUser.role}` as TranslationKey)
         : '';
 
-    const visibleOptions = getVisibleNavOptions({ can, isEnabled });
     const activeOption = findActiveNavOption(location.pathname, visibleOptions);
     const selectedKeys = activeOption ? [activeOption.path] : [location.pathname];
     const { groupLabelKey, sectionLabelKey } = getNavHeaderLabelKeys(location.pathname, visibleOptions);
@@ -102,6 +98,14 @@ const MainLayout: React.FC = () => {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeClient?.language]);
+
+    if (clientLoading || accessLoading) {
+        return (
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
+                <Spin size="large" />
+            </div>
+        );
+    }
 
     const menuItems: MenuProps['items'] = [];
     const sections = groupNavOptions(visibleOptions);

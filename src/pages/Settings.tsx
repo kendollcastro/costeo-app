@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Typography, Row, Col, Card, Tabs, Form, Input, Select, Button, Avatar, Divider, message, theme } from 'antd';
-import { UserOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { UserOutlined, SafetyCertificateOutlined, TeamOutlined } from '@ant-design/icons';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
+import SectionAccessPanel from '../components/settings/SectionAccessPanel';
 import { getSettings, updateSettings } from '../services/settings';
 import type { AppSettings } from '../types';
 
@@ -11,7 +12,7 @@ const { Option } = Select;
 
 const Settings: React.FC = () => {
     const { language, setLanguage, t } = useLanguage();
-    const { can } = useCan();
+    const { can, isConsultant } = useCan();
     const canEdit = can('settings.manage');
     const { token } = theme.useToken();
     const [form] = Form.useForm();
@@ -83,6 +84,153 @@ const Settings: React.FC = () => {
         // updateSettings({ language: lang }); // Optional auto-save
     };
 
+    // "Accesos" solo lo ve el consultor: controla qué secciones ve cada rol.
+    const tabItems = [
+        {
+            key: '1',
+            label: (<span><UserOutlined /> {t('settings.general')}</span>),
+            children: (
+                <div style={{ padding: '24px 0' }}>
+                    <Row gutter={48}>
+                        <Col xs={24} md={8} style={{ textAlign: 'center', marginBottom: 24 }}>
+                            <Avatar size={120} icon={<UserOutlined />} style={{ backgroundColor: token.colorPrimary, marginBottom: 16 }} />
+                            <br />
+                            <Button>{settings?.chef_name || t('settings.chefName')}</Button>
+                        </Col>
+                        <Col xs={24} md={16}>
+                            <Form
+                                form={form}
+                                layout="vertical"
+                                onFinish={handleSave}
+                                disabled={!canEdit}
+                            >
+                                <Row gutter={16}>
+                                    <Col span={12}>
+                                        <Form.Item name="restaurantName" label={t('settings.restaurantName')}>
+                                            <Input />
+                                        </Form.Item>
+                                    </Col>
+                                    <Col span={12}>
+                                        <Form.Item name="location" label={t('settings.location')}>
+                                            <Input />
+                                        </Form.Item>
+                                    </Col>
+                                </Row>
+                                <Form.Item name="chefName" label={t('settings.chefName')}>
+                                    <Input prefix={<UserOutlined />} />
+                                </Form.Item>
+
+                                <Divider />
+                                <Title level={5}>{t('settings.language')}</Title>
+
+                                <div style={{ display: 'flex', gap: 16, marginBottom: 24 }}>
+                                    <Card
+                                        hoverable
+                                        variant="borderless"
+                                        style={{
+                                            width: 140,
+                                            textAlign: 'center',
+                                            border: language === 'en' ? `2px solid ${token.colorPrimary}` : '1px solid #f0f0f0',
+                                            background: language === 'en' ? '#f0f5ff' : 'white'
+                                        }}
+                                        onClick={() => handleLanguageChange('en')}
+                                    >
+                                        <div style={{
+                                            width: 40,
+                                            height: 40,
+                                            borderRadius: '50%',
+                                            background: language === 'en' ? token.colorPrimary : '#F3F4F6',
+                                            color: language === 'en' ? 'white' : '#374151',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            fontWeight: 700,
+                                            fontSize: 14,
+                                            margin: '0 auto 12px'
+                                        }}>EN</div>
+                                        <Text strong>English</Text>
+                                    </Card>
+                                    <Card
+                                        hoverable
+                                        variant="borderless"
+                                        style={{
+                                            width: 140,
+                                            textAlign: 'center',
+                                            border: language === 'es' ? `2px solid ${token.colorPrimary}` : '1px solid #f0f0f0',
+                                            background: language === 'es' ? '#f0f5ff' : 'white'
+                                        }}
+                                        onClick={() => handleLanguageChange('es')}
+                                    >
+                                        <div style={{
+                                            width: 40,
+                                            height: 40,
+                                            borderRadius: '50%',
+                                            background: language === 'es' ? token.colorPrimary : '#F3F4F6',
+                                            color: language === 'es' ? 'white' : '#374151',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            fontWeight: 700,
+                                            fontSize: 14,
+                                            margin: '0 auto 12px'
+                                        }}>ES</div>
+                                        <Text strong>Español</Text>
+                                    </Card>
+                                </div>
+
+                                {canEdit && (
+                                    <Button type="primary" htmlType="submit" loading={loading}>
+                                        {t('settings.save')}
+                                    </Button>
+                                )}
+                            </Form>
+                        </Col>
+                    </Row>
+                </div>
+            )
+        },
+        {
+            key: '2',
+            label: (<span><SafetyCertificateOutlined /> {t('settings.system')}</span>),
+            children: (
+                <div style={{ padding: '24px 0' }}>
+                    <Form
+                        form={form} // Use same form instance or separate? Shared for simplicity in this demo
+                        layout="horizontal"
+                        labelCol={{ span: 8 }}
+                        wrapperCol={{ span: 16 }}
+                        onFinish={handleSave}
+                        disabled={!canEdit}
+                    >
+                        <Form.Item name="currency" label={t('settings.currency')}>
+                            <Select defaultValue="crc">
+                                <Option value="crc">CRC (₡)</Option>
+                                <Option value="usd">USD ($)</Option>
+                            </Select>
+                        </Form.Item>
+                        {canEdit && (
+                            <Form.Item wrapperCol={{ offset: 8, span: 16 }}>
+                                <Button type="primary" htmlType="submit" loading={loading}>
+                                    {t('settings.save')}
+                                </Button>
+                            </Form.Item>
+                        )}
+                    </Form>
+                </div>
+            )
+        },
+        ...(isConsultant
+            ? [
+                {
+                    key: 'access',
+                    label: (<span><TeamOutlined /> {t('settings.access')}</span>),
+                    children: <SectionAccessPanel />,
+                },
+            ]
+            : []
+        ),
+    ];
+
     return (
         <div style={{ padding: '0px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
@@ -94,142 +242,7 @@ const Settings: React.FC = () => {
                     <Card variant="borderless" style={{ borderRadius: 16 }} className="shadow-sm">
                         <Tabs
                             defaultActiveKey="1"
-                            items={[
-                                {
-                                    key: '1',
-                                    label: (<span><UserOutlined /> {t('settings.general')}</span>),
-                                    children: (
-                                        <div style={{ padding: '24px 0' }}>
-                                            <Row gutter={48}>
-                                                <Col xs={24} md={8} style={{ textAlign: 'center', marginBottom: 24 }}>
-                                                    <Avatar size={120} icon={<UserOutlined />} style={{ backgroundColor: token.colorPrimary, marginBottom: 16 }} />
-                                                    <br />
-                                                    <Button>{settings?.chef_name || t('settings.chefName')}</Button>
-                                                </Col>
-                                                <Col xs={24} md={16}>
-                                                    <Form
-                                                        form={form}
-                                                        layout="vertical"
-                                                        onFinish={handleSave}
-                                                        disabled={!canEdit}
-                                                    >
-                                                        <Row gutter={16}>
-                                                            <Col span={12}>
-                                                                <Form.Item name="restaurantName" label={t('settings.restaurantName')}>
-                                                                    <Input />
-                                                                </Form.Item>
-                                                            </Col>
-                                                            <Col span={12}>
-                                                                <Form.Item name="location" label={t('settings.location')}>
-                                                                    <Input />
-                                                                </Form.Item>
-                                                            </Col>
-                                                        </Row>
-                                                        <Form.Item name="chefName" label={t('settings.chefName')}>
-                                                            <Input prefix={<UserOutlined />} />
-                                                        </Form.Item>
-
-                                                        <Divider />
-                                                        <Title level={5}>{t('settings.language')}</Title>
-
-                                                        <div style={{ display: 'flex', gap: 16, marginBottom: 24 }}>
-                                                            <Card
-                                                                hoverable
-                                                                variant="borderless"
-                                                                style={{
-                                                                    width: 140,
-                                                                    textAlign: 'center',
-                                                                    border: language === 'en' ? `2px solid ${token.colorPrimary}` : '1px solid #f0f0f0',
-                                                                    background: language === 'en' ? '#f0f5ff' : 'white'
-                                                                }}
-                                                                onClick={() => handleLanguageChange('en')}
-                                                            >
-                                                                <div style={{
-                                                                    width: 40,
-                                                                    height: 40,
-                                                                    borderRadius: '50%',
-                                                                    background: language === 'en' ? token.colorPrimary : '#F3F4F6',
-                                                                    color: language === 'en' ? 'white' : '#374151',
-                                                                    display: 'flex',
-                                                                    alignItems: 'center',
-                                                                    justifyContent: 'center',
-                                                                    fontWeight: 700,
-                                                                    fontSize: 14,
-                                                                    margin: '0 auto 12px'
-                                                                }}>EN</div>
-                                                                <Text strong>English</Text>
-                                                            </Card>
-                                                            <Card
-                                                                hoverable
-                                                                variant="borderless"
-                                                                style={{
-                                                                    width: 140,
-                                                                    textAlign: 'center',
-                                                                    border: language === 'es' ? `2px solid ${token.colorPrimary}` : '1px solid #f0f0f0',
-                                                                    background: language === 'es' ? '#f0f5ff' : 'white'
-                                                                }}
-                                                                onClick={() => handleLanguageChange('es')}
-                                                            >
-                                                                <div style={{
-                                                                    width: 40,
-                                                                    height: 40,
-                                                                    borderRadius: '50%',
-                                                                    background: language === 'es' ? token.colorPrimary : '#F3F4F6',
-                                                                    color: language === 'es' ? 'white' : '#374151',
-                                                                    display: 'flex',
-                                                                    alignItems: 'center',
-                                                                    justifyContent: 'center',
-                                                                    fontWeight: 700,
-                                                                    fontSize: 14,
-                                                                    margin: '0 auto 12px'
-                                                                }}>ES</div>
-                                                                <Text strong>Español</Text>
-                                                            </Card>
-                                                        </div>
-
-                                                        {canEdit && (
-                                                            <Button type="primary" htmlType="submit" loading={loading}>
-                                                                {t('settings.save')}
-                                                            </Button>
-                                                        )}
-                                                    </Form>
-                                                </Col>
-                                            </Row>
-                                        </div>
-                                    )
-                                },
-                                {
-                                    key: '2',
-                                    label: (<span><SafetyCertificateOutlined /> {t('settings.system')}</span>),
-                                    children: (
-                                        <div style={{ padding: '24px 0' }}>
-                                            <Form
-                                                form={form} // Use same form instance or separate? Shared for simplicity in this demo
-                                                layout="horizontal"
-                                                labelCol={{ span: 8 }}
-                                                wrapperCol={{ span: 16 }}
-                                                onFinish={handleSave}
-                                                disabled={!canEdit}
-                                            >
-                                                <Form.Item name="currency" label={t('settings.currency')}>
-                                                    <Select defaultValue="crc">
-                                                        <Option value="crc">CRC (₡)</Option>
-                                                        <Option value="usd">USD ($)</Option>
-                                                    </Select>
-                                                </Form.Item>
-                                                {canEdit && (
-                                                    <Form.Item wrapperCol={{ offset: 8, span: 16 }}>
-                                                        <Button type="primary" htmlType="submit" loading={loading}>
-                                                            {t('settings.save')}
-                                                        </Button>
-                                                    </Form.Item>
-                                                )}
-                                            </Form>
-                                        </div>
-                                    )
-                                }
-
-                            ]}
+                            items={tabItems}
                         />
                     </Card>
                 </Col>
