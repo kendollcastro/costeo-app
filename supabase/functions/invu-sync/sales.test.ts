@@ -61,6 +61,14 @@ describe('ventas diarias de Invu', () => {
         expect(day.items.map(item => item.net)).toEqual([5400, 3600]);
     });
 
+    it('repara nombres con acentos dañados y respeta los correctos', () => {
+        const [day] = run([
+            order({ pagos: [{ monto: 11300, id_tipo_pago: 8, descTipoPago: 'Tarjeta D\u00c3\u00b3lares' }], propinas: [] }),
+            order({ id: '2', pagos: [{ monto: 11300, id_tipo_pago: 9, descTipoPago: 'Tarjeta Dólares' }], propinas: [] }),
+        ]);
+        expect(day.payments.map(payment => payment.name)).toEqual(['Tarjeta Dólares', 'Tarjeta Dólares']);
+    });
+
     it('no cuenta como orden las cuentas cerradas en 0', () => {
         const [day] = run([order(), order({ id: '2', subtotal: 0, tax: 0, total: 0, pagos: [], propinas: [], items: [] })]);
         expect(day.orders).toBe(1);

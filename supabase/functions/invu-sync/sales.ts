@@ -38,6 +38,17 @@ const num = (value: unknown): number => {
 };
 const text = (value: unknown): string =>
     typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
+/** Invu manda algunos nombres con UTF-8 leído como Latin-1 ("DÃ³lares"). Si no se puede reparar, queda igual. */
+const label = (value: unknown): string => {
+    const raw = text(value);
+    if (!/[\u00c2\u00c3]/.test(raw) || [...raw].some(char => char.charCodeAt(0) > 255)) return raw;
+    try {
+        return new TextDecoder('utf-8', { fatal: true })
+            .decode(Uint8Array.from(raw, char => char.charCodeAt(0)));
+    } catch {
+        return raw;
+    }
+};
 const records = (value: unknown): JsonRecord[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 
 interface Bucket extends Omit<SalesDay, 'day' | 'hours' | 'payments' | 'items'> {
@@ -102,22 +113,22 @@ const addOrder = (bucket: Bucket, order: JsonRecord, sign: 1 | -1): void => {
     const seen = new Set<string>();
     for (const payment of records(order.pagos)) {
         const id = text(payment.id_tipo_pago) || 'none';
-        addPayment(bucket, id, text(payment.descTipoPago), sign * num(payment.monto), sign === 1 && !seen.has(id) ? 1 : 0);
+        addPayment(bucket, id, label(payment.descTipoPago), sign * num(payment.monto), sign === 1 && !seen.has(id) ? 1 : 0);
         seen.add(id);
     }
     for (const tip of records(order.propinas)) {
         if (num(tip.monto) === 0) continue;
-        addPayment(bucket, text(tip.idTipoPago) || 'none', text(tip.tipoPago), sign * num(tip.monto));
+        addPayment(bucket, text(tip.idTipoPago) || 'none', label(tip.tipoPago), sign * num(tip.monto));
     }
     const change = records(order.vueltos).filter(row => num(row.monto) !== 0);
     if (change.length > 0) {
         for (const row of change) {
-            addPayment(bucket, text(row.id_tipo_pago) || 'none', text(row.descTipoPago), -sign * Math.abs(num(row.monto)));
+            addPayment(bucket, text(row.id_tipo_pago) || 'none', label(row.descTipoPago), -sign * Math.abs(num(row.monto)));
         }
     } else if (isRecord(order.vuelto) && num(order.vuelto.total_vuelto) !== 0) {
         const cash = records(order.pagos).find(row => /efectivo/i.test(text(row.descTipoPago))) ?? records(order.pagos)[0];
         if (cash) {
-            addPayment(bucket, text(cash.id_tipo_pago) || 'none', text(cash.descTipoPago), -sign * Math.abs(num(order.vuelto.total_vuelto)));
+            addPayment(bucket, text(cash.id_tipo_pago) || 'none', label(cash.descTipoPago), -sign * Math.abs(num(order.vuelto.total_vuelto)));
         }
     }
 
@@ -132,10 +143,10 @@ const addOrder = (bucket: Bucket, order: JsonRecord, sign: 1 | -1): void => {
         if (!id) continue;
         const row = bucket.items.get(id) ?? {
             item_id: id,
-            name: text(line.desc_item) || id,
+            name: label(line.desc_item) || id,
             // En la API de Invu los dos nombres vienen invertidos.
-            category: text(line.sub_categoria),
-            subcategory: text(line.categoria),
+            category: label(line.sub_categoria),
+            subcategory: label(line.categoria),
             quantity: 0,
             net: 0,
         };
