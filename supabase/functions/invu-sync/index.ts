@@ -18,6 +18,7 @@ import {
   type PersonalAccountCandidate,
 } from './parse.ts';
 import { SalesAccumulator } from './sales.ts';
+import { InvuPacer } from './pacer.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -67,6 +68,7 @@ const fetchInvuOrders = async (
   fromDay: string,
   toDay: string,
   tipo: '1' | '2-4',
+  pacer: InvuPacer,
   branchId?: string
 ): Promise<JsonRecord[]> => {
   const url = `${INVU_BASE_URL}?r=citas/ordenesAllAdv/fini/${costaRicaDayStartEpoch(fromDay)}/ffin/${costaRicaDayEndEpoch(toDay)}/tipo/${tipo}/grouping/false`;
@@ -79,6 +81,7 @@ const fetchInvuOrders = async (
   const maxAttempts = 4;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     let response: Response;
+    await pacer.beforeRequest();
     try {
       response = await fetch(url, { method: 'GET', headers });
     } catch {
@@ -89,15 +92,18 @@ const fetchInvuOrders = async (
       continue;
     }
 
-    if (response.status === 429 || response.status >= 500) {
+    if (response.status === 429) {
+      if (attempt < maxAttempts && await pacer.afterRateLimit(response.headers.get('Retry-After'))) {
+        continue;
+      }
+      throw new Error('Invu recibió demasiadas consultas. Esperá un minuto y reintentá');
+    }
+
+    if (response.status >= 500) {
       if (attempt === maxAttempts) {
         throw new Error(`Invu respondió HTTP ${response.status}`);
       }
-      const retryAfter = Number(response.headers.get('Retry-After'));
-      const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
-        ? Math.min(retryAfter * 1000, 5000)
-        : 500 * (2 ** (attempt - 1));
-      await sleep(waitMs);
+      await sleep(500 * (2 ** (attempt - 1)));
       continue;
     }
 
@@ -312,6 +318,8 @@ const syncInvuClient = async (
   }
 
   const sales = new SalesAccumulator([...dayMap.keys()]);
+  // El historial hace 16 consultas por ventana: va a menos de 30 por minuto.
+  const pacer = new InvuPacer({ minGapMs: salesOnly ? 2200 : 400, sleep });
 
   for (let blockStart = startDay; blockStart <= endDay; blockStart = addDays(blockStart, BLOCK_DAYS)) {
     const blockEndCandidate = addDays(blockStart, BLOCK_DAYS - 1);
@@ -320,7 +328,7 @@ const syncInvuClient = async (
     for (const [tipo, kind] of [['1', 'closed'], ['2-4', 'credit']] as const) {
       let orders: JsonRecord[];
       try {
-        orders = await fetchInvuOrders(apiKey, blockStart, blockEnd, tipo, branchId);
+        orders = await fetchInvuOrders(apiKey, blockStart, blockEnd, tipo, pacer, branchId);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Error consultando Invu';
         throw new HttpError(message, 502, 'INVU_API_ERROR');
