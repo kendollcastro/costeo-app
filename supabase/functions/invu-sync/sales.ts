@@ -39,7 +39,7 @@ const num = (value: unknown): number => {
 const text = (value: unknown): string =>
     typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
 /** Invu manda algunos nombres con UTF-8 leído como Latin-1 ("DÃ³lares"). Si no se puede reparar, queda igual. */
-const label = (value: unknown): string => {
+export const label = (value: unknown): string => {
     const raw = text(value);
     if (!/[\u00c2\u00c3]/.test(raw) || [...raw].some(char => char.charCodeAt(0) > 255)) return raw;
     try {

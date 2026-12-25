@@ -18,6 +18,7 @@ import {
   type PersonalAccountCandidate,
 } from './parse.ts';
 import { SalesAccumulator } from './sales.ts';
+import { summarizeOrder, type OrderSummary } from './orders.ts';
 import { InvuPacer } from './pacer.ts';
 import { mapIngredients, mapMenuItems, parseCatalogPage } from './catalog.ts';
 
@@ -320,6 +321,8 @@ const syncInvuClient = async (
   }
 
   const sales = new SalesAccumulator([...dayMap.keys()]);
+  // Por id: una orden no puede repetirse aunque Invu la devuelva en dos bloques.
+  const orderSummaries = new Map<string, OrderSummary>();
   // El historial hace 16 consultas por ventana: va a menos de 30 por minuto.
   const pacer = new InvuPacer({ minGapMs: salesOnly ? 2200 : 400, sleep });
 
@@ -336,6 +339,10 @@ const syncInvuClient = async (
         throw new HttpError(message, 502, 'INVU_API_ERROR');
       }
       sales.add(orders, kind);
+      for (const order of orders) {
+        const summary = summarizeOrder(order, kind);
+        if (summary && dayMap.has(summary.day)) orderSummaries.set(summary.order_id, summary);
+      }
       if (salesOnly) continue;
       accumulateOrders(dayMap, orders, kind, startDay, endDay);
       if (kind === 'closed') {
@@ -363,6 +370,16 @@ const syncInvuClient = async (
   });
   if (salesError) {
     throw new HttpError('No se pudieron guardar las ventas', 500, 'DB_ERROR');
+  }
+
+  const { error: ordersError } = await admin.rpc('replace_invu_orders', {
+    p_client_id: clientId,
+    p_from: startDay,
+    p_to: endDay,
+    p_orders: [...orderSummaries.values()],
+  });
+  if (ordersError) {
+    throw new HttpError('No se pudieron guardar las órdenes', 500, 'DB_ERROR');
   }
 
   // Historial: solo ventas. No toca el 10% ni importa cuentas personales viejas,
