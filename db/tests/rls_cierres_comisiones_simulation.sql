@@ -96,6 +96,16 @@ begin
     total := total + 1; if r <> 'ok:1' or x.result <> 'revisar' or x.diff_cash <> -10000 then f := f || ('sin fondo: ' || r || to_jsonb(x)::text); end if;
     total := total + 1; if (select count(*) from public.cash_closing_events where closing_id = cid) <> 3 then f := f || 'rastro incompleto'::text; end if;
 
+    -- Fondo del día y billetes en dólares (016): 40.000 + $100 × 400 − 20.000 = 60.000; faltan 10.000 contra 70.000
+    r := pg_temp.w_try(format('select public.reopen_cash_closing(%L, ''Prueba'')', cid));
+    r := pg_temp.w_try(format($q$select public.save_cash_closing('test_ca', %L, 'P', 40000, true, 0, '', 200000, 230, null, '', true, 'Falta', 20000, 100, 400)$q$, d));
+    select * into x from public.cash_closings where id = cid;
+    total := total + 1; if r <> 'ok:1' or x.diff_cash <> -10000 or x.opening_float <> 20000 or x.cash_usd <> 100 then f := f || ('fondo y dólares: ' || r || to_jsonb(x)::text); end if;
+    r := pg_temp.w_try($q$select public.save_cash_closing('test_ca', public.client_today('test_ca'), 'P', 1, true, 0, '', 0, 0, null, '', false, '', -5)$q$);
+    total := total + 1; if r not like '%CLOSING_INVALID_AMOUNT' and r not like '42501%' then f := f || ('fondo negativo: ' || r); end if;
+    r := pg_temp.w_try(format($q$select public.save_cash_closing('test_ca', %L, 'P', 1, true, 0, '', 0, 0, null, '', false, '', -5)$q$, d - 2));
+    total := total + 1; if r not like '%CLOSING_INVALID_AMOUNT' then f := f || ('fondo negativo 2: ' || r); end if;
+
     -- Quién ve y quién registra cierres
     perform pg_temp.w_as(a, 'manager', 'test_ca');
     total := total + 1; if (select count(*) from public.cash_closings) <> 1 then f := f || 'administración no ve cierres'::text; end if;
