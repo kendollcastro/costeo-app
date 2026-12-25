@@ -97,6 +97,35 @@ describe('section access rules', () => {
         expect(roleHasSectionCodeAccess('staff', 'waste', hasPermission('staff'))).toBe(false);
     });
 
+    it('treats closings and commissions like other sections: only hides, never grants', () => {
+        expect(
+            effectiveSectionAccess('manager', 'closings', {}, hasPermission('manager'))
+        ).toBe(true);
+        expect(
+            effectiveSectionAccess('manager', 'closings', { manager: { closings: false } }, hasPermission('manager'))
+        ).toBe(false);
+        expect(
+            effectiveSectionAccess('manager', 'closings', { all: { closings: false } }, hasPermission('manager'))
+        ).toBe(false);
+        // Sin closings.view en el código (kitchen_lead/floor_lead/staff/accountant)
+        // ni guardado abre la sección.
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff', 'accountant'] as const) {
+            expect(
+                effectiveSectionAccess(role, 'closings', { [role]: { closings: true } }, hasPermission(role))
+            ).toBe(false);
+        }
+        // Comisiones: floor_lead sí tiene permiso en código; kitchen_lead no.
+        expect(
+            effectiveSectionAccess('floor_lead', 'commissions', {}, hasPermission('floor_lead'))
+        ).toBe(true);
+        expect(
+            effectiveSectionAccess('floor_lead', 'commissions', { floor_lead: { commissions: false } }, hasPermission('floor_lead'))
+        ).toBe(false);
+        expect(
+            effectiveSectionAccess('kitchen_lead', 'commissions', { kitchen_lead: { commissions: true } }, hasPermission('kitchen_lead'))
+        ).toBe(false);
+    });
+
     it('keeps ventas configurable for roles without other operation permissions', () => {
         expect(roleHasSectionCodeAccess('staff', 'sales', hasPermission('staff'))).toBe(true);
         expect(roleHasSectionCodeAccess('staff', 'payroll', hasPermission('staff'))).toBe(false);

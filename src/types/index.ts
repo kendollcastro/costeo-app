@@ -586,6 +586,108 @@ export interface WasteEntryInput {
     notes: string;
 }
 
+// ---------- Cierres de caja (012) ----------
+
+export interface CashSettings {
+    client_id: string;
+    opening_float: number;
+    tolerance_crc: number;
+    tolerance_usd: number;
+    usd_factor: number;
+    updated_at?: string;
+}
+
+export type CashClosingStatus = 'borrador' | 'confirmado';
+export type CashClosingResult = 'cuadra' | 'revisar';
+
+export interface CashClosing {
+    id: string;
+    client_id: string;
+    day: string;
+    closed_by_name: string;
+    cash_counted: number;
+    includes_float: boolean;
+    opening_float: number;
+    withdrawals: number;
+    withdrawals_note: string;
+    card_crc: number;
+    card_usd: number;
+    transfers: number | null;
+    notes: string;
+    explanation: string;
+    status: CashClosingStatus;
+    invu_cash: number | null;
+    invu_card_crc: number | null;
+    invu_card_usd: number | null;
+    invu_transfers: number | null;
+    diff_cash: number | null;
+    diff_card_crc: number | null;
+    diff_card_usd: number | null;
+    diff_transfers: number | null;
+    result: CashClosingResult | null;
+    created_by: string | null;
+    created_by_name: string;
+    created_at?: string;
+    updated_at?: string;
+    confirmed_by: string | null;
+    confirmed_by_name: string;
+    confirmed_at: string | null;
+}
+
+export type CashDayState =
+    | 'cuadra'
+    | 'revisar'
+    | 'borrador'
+    | 'falta'
+    | 'sin_actualizar'
+    | 'sin_ventas'
+    | 'hoy';
+
+/** Renglón de cash_closing_days(): Invu en vivo + cierre si existe. */
+export interface CashClosingDay {
+    day: string;
+    state: CashDayState;
+    orders: number;
+    synced_at: string | null;
+    invu_cash: number;
+    invu_card_crc: number;
+    invu_card_usd: number;
+    invu_transfers: number;
+    invu_internal: number;
+    invu_other: number;
+    invu_changed: boolean;
+    closing: CashClosing | null;
+}
+
+export interface CashClosingEvent {
+    id: number;
+    client_id: string;
+    closing_id: string;
+    action: 'confirmado' | 'reabierto';
+    reason: string;
+    created_by: string | null;
+    created_by_name: string;
+    created_at: string;
+}
+
+export interface CashDayOrderPayment {
+    name: string;
+    amount: number;
+}
+
+export interface CashDayOrder {
+    order_id: string;
+    num_cita: string;
+    kind: 'closed' | 'credit';
+    closed_time: string;
+    invoice: string;
+    table_name: string;
+    waiter: string;
+    cashier: string;
+    total: number;
+    payments: CashDayOrderPayment[];
+}
+
 export interface Settlement {
     id: string;
     client_id: string;

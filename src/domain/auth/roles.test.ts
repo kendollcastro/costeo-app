@@ -245,6 +245,33 @@ describe('roles', () => {
         expect(can('manager', 'waste.load')).toBe(false);
     });
 
+    it('scopes closings and commissions permissions by role', () => {
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            expect(can(role, 'closings.view')).toBe(true);
+        }
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff', 'accountant'] as const) {
+            expect(can(role, 'closings.view')).toBe(false);
+            expect(can(role, 'closings.manage')).toBe(false);
+        }
+        expect(can('consultant', 'closings.manage')).toBe(true);
+        expect(can('owner', 'closings.manage')).toBe(true);
+        expect(can('manager', 'closings.manage')).toBe(false);
+
+        for (const role of ['consultant', 'owner', 'manager', 'floor_lead'] as const) {
+            expect(can(role, 'commissions.view')).toBe(true);
+            expect(can(role, 'commissions.register')).toBe(true);
+        }
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            expect(can(role, 'commissions.pay')).toBe(true);
+        }
+        expect(can('floor_lead', 'commissions.pay')).toBe(false);
+        for (const role of ['kitchen_lead', 'staff', 'accountant'] as const) {
+            expect(can(role, 'commissions.view')).toBe(false);
+            expect(can(role, 'commissions.register')).toBe(false);
+            expect(can(role, 'commissions.pay')).toBe(false);
+        }
+    });
+
     it('shows the exact assignment messages in Spanish', () => {
         expect(translations.es['auth.assign.consultantBlocked']).toBe(
             'Esa cuenta es de un consultor y no se puede reasignar'

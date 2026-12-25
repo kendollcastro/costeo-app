@@ -1,6 +1,7 @@
 import React from 'react';
 import {
     AccountBookOutlined,
+    CalculatorOutlined,
     CalendarOutlined,
     ClockCircleOutlined,
     ContainerOutlined,
@@ -222,6 +223,15 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         module: 'operation',
         group: 'payments',
         section: 'ccss',
+    },
+    {
+        path: '/cierres',
+        labelKey: 'nav.closings',
+        icon: <CalculatorOutlined />,
+        permission: 'closings.view',
+        module: 'operation',
+        group: 'payments',
+        section: 'closings',
     },
     {
         path: '/settings',

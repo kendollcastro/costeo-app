@@ -146,6 +146,7 @@ describe('navigation config', () => {
             '/aguinaldo',
             '/liquidaciones',
             '/ccss',
+            '/cierres',
         ]);
         expect(admin?.labelKey).toBe('nav.admin');
         expect(admin?.options.map(option => option.path)).toEqual(['/settings']);
@@ -393,6 +394,32 @@ describe('navigation config', () => {
             staff: { waste: true },
         })).map(option => option.path);
         expect(staffGranted).not.toContain('/mermas');
+    });
+
+    it('shows Cierres in Pagos only to closings.view roles and hides it when the section is off', () => {
+        const origenModules = resolveModules(['operation'], 'invu');
+
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            const visible = getVisibleNavOptions(makeSectionContext(role, origenModules, {}));
+            const cierres = visible.find(option => option.path === '/cierres');
+            expect(cierres, role).toBeTruthy();
+            expect(cierres?.group).toBe('payments');
+            expect(cierres?.section).toBe('closings');
+        }
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff', 'accountant'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, origenModules, {})).map(option => option.path);
+            expect(paths, role).not.toContain('/cierres');
+        }
+
+        const hidden = getVisibleNavOptions(makeSectionContext('owner', origenModules, {
+            owner: { closings: false },
+        })).map(option => option.path);
+        expect(hidden).not.toContain('/cierres');
+
+        const hiddenAll = getVisibleNavOptions(makeSectionContext('manager', origenModules, {
+            all: { closings: false },
+        })).map(option => option.path);
+        expect(hiddenAll).not.toContain('/cierres');
     });
 
     it('computes the home path by role, restaurant type and visible options', () => {

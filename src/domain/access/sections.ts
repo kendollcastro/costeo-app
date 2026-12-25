@@ -17,6 +17,8 @@ export const SECTION_KEYS = [
     'settlements',
     'ccss',
     'waste',
+    'closings',
+    'commissions',
 ] as const;
 
 export type SectionKey = (typeof SECTION_KEYS)[number];
@@ -51,6 +53,8 @@ export const SECTION_PERMISSION: Record<Exclude<SectionKey, 'sales'>, Permission
     settlements: 'settlements.view',
     ccss: 'ccss.view',
     waste: 'waste.view',
+    closings: 'closings.view',
+    commissions: 'commissions.view',
 };
 
 export const SECTION_LABEL_KEYS: Record<SectionKey, TranslationKey> = {
@@ -65,6 +69,8 @@ export const SECTION_LABEL_KEYS: Record<SectionKey, TranslationKey> = {
     settlements: 'access.section.settlements',
     ccss: 'access.section.ccss',
     waste: 'access.section.waste',
+    closings: 'access.section.closings',
+    commissions: 'access.section.commissions',
 };
 
 /** Roles que ven Ventas por defecto cuando no hay valor guardado. */

@@ -56,7 +56,12 @@ export type Permission =
     | 'waste.view'
     | 'waste.create'
     | 'waste.review'
-    | 'waste.load';
+    | 'waste.load'
+    | 'closings.view'
+    | 'closings.manage'
+    | 'commissions.view'
+    | 'commissions.register'
+    | 'commissions.pay';
 
 const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     consultant: [
@@ -100,6 +105,11 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'waste.create',
         'waste.review',
         'waste.load',
+        'closings.view',
+        'closings.manage',
+        'commissions.view',
+        'commissions.register',
+        'commissions.pay',
     ],
     owner: [
         'dashboard.view',
@@ -144,6 +154,11 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'waste.view',
         'waste.create',
         'waste.review',
+        'closings.view',
+        'closings.manage',
+        'commissions.view',
+        'commissions.register',
+        'commissions.pay',
     ],
     manager: [
         'dashboard.view',
@@ -184,6 +199,10 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'waste.view',
         'waste.create',
         'waste.review',
+        'closings.view',
+        'commissions.view',
+        'commissions.register',
+        'commissions.pay',
     ],
     kitchen_lead: [
         'dashboard.view',
@@ -217,6 +236,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'payslips.view',
         'waste.view',
         'waste.create',
+        'commissions.view',
+        'commissions.register',
     ],
     staff: [
         'dashboard.view',
