@@ -40,6 +40,7 @@ import {
     type BatchMethod,
     type ClosingComparison,
 } from '../domain/cierres/comparison';
+import { suggestOpeningFloat } from '../domain/cierres/float';
 import {
     closingErrorKey,
     getCashSettings,
@@ -313,15 +314,18 @@ const Closings: React.FC = () => {
     };
 
     const openDay = async (row: CashClosingDay) => {
-        // Fondo sugerido: el del último cierre anterior o, si no hay, el de
-        // cash_settings. El tipo de cambio, igual.
-        const prior = days
-            .filter(day => day.closing && day.day < row.day)
-            .sort((a, b) => b.day.localeCompare(a.day))[0];
-        const suggestedFloat = row.closing?.opening_float
-            ?? prior?.closing?.opening_float
-            ?? settings?.opening_float
-            ?? 0;
+        // Fondo sugerido: el del último cierre anterior que incluía el fondo;
+        // si no hay, el de cash_settings. Nunca 0 por un cierre sin fondo.
+        const suggestedFloat = suggestOpeningFloat(
+            days.map(day => ({
+                day: day.day,
+                closing: day.closing
+                    ? { opening_float: day.closing.opening_float, includes_float: day.closing.includes_float }
+                    : null,
+            })),
+            row.day,
+            settings?.opening_float ?? 0
+        );
         const suggestedRate = row.closing?.cash_usd_rate || settings?.cash_usd_rate || 0;
         setSelected(row);
         setForm({

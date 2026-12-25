@@ -443,7 +443,6 @@ export const getVendorCredits = async (clientId: string): Promise<VendorCredit[]
 export interface NewVendorCreditInput {
     client_id: string;
     vendor_id: string;
-    bill_id: string | null;
     credit_number: string;
     issue_date: string;
     amount: number;
@@ -451,13 +450,16 @@ export interface NewVendorCreditInput {
     notes: string;
 }
 
+/**
+ * La nota de crédito se inserta SIN bill_id (la base no lo permite); se aplica
+ * después con apply_vendor_credit().
+ */
 export const createVendorCredit = async (input: NewVendorCreditInput): Promise<VendorCredit> => {
     const { data, error } = await db()
         .from('vendor_credits')
         .insert({
             client_id: input.client_id,
             vendor_id: input.vendor_id,
-            bill_id: input.bill_id,
             credit_number: input.credit_number.trim(),
             issue_date: input.issue_date,
             amount: input.amount,

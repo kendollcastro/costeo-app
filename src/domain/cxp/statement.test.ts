@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { VendorBillRow } from '../../types';
-import { formatPayablesStatement } from './statement';
+import type { BillState, VendorBillRow } from '../../types';
+import { formatPayablesStatement, shortBillNumber } from './statement';
 
 const row = (overrides: Partial<VendorBillRow> = {}): VendorBillRow => ({
     id: 'b-1',
@@ -28,32 +28,57 @@ const row = (overrides: Partial<VendorBillRow> = {}): VendorBillRow => ({
     ...overrides,
 });
 
+const STATE_LABELS: Record<BillState, string> = {
+    pagada: 'Pagada',
+    vencida: 'Vencida',
+    vence_pronto: 'Vence pronto',
+    por_vencer: 'Por vencer',
+    anulada: 'Anulada',
+};
+
+const baseInput = {
+    formatMoney: (value: number, currency: 'CRC' | 'USD') => `${currency}${value}`,
+    formatDate: (iso: string) => `d(${iso})`,
+    stateLabel: (state: BillState) => STATE_LABELS[state],
+    creditsLabel: 'Notas de crédito',
+    totalLabel: 'Saldo',
+};
+
+describe('short bill number', () => {
+    it('keeps short numbers and trims 20+ digit ones to the last 10', () => {
+        expect(shortBillNumber('F-101')).toBe('F-101');
+        expect(shortBillNumber('50604112600310100815000101100010015898620162554772'))
+            .toBe('…0162554772');
+        expect(shortBillNumber('12345678901234567890')).toBe('…1234567890');
+    });
+});
+
 describe('payables statement text', () => {
-    it('lists invoice, dates, amounts and state, plus per-currency totals', () => {
+    it('uses local dates and translated states, and lists credits only when not 0', () => {
         const text = formatPayablesStatement({
             title: 'Estado de cuenta — Proveedor Uno',
             rows: [
                 row(),
-                row({ id: 'b-2', invoice_number: 'F-102', currency: 'USD', total: 200, paid: 0, balance: 200 }),
+                row({ id: 'b-2', invoice_number: 'F-102', credits: 500 }),
             ],
-            formatMoney: (value, currency) => `${currency}${value}`,
-            totalLabel: 'Total',
+            ...baseInput,
         });
 
-        expect(text).toContain('Estado de cuenta — Proveedor Uno');
-        expect(text).toContain('F-101 · 2026-12-01 · 2026-12-15 · CRC10000 · CRC4000 · CRC6000 · vence_pronto');
-        expect(text).toContain('F-102 · 2026-12-01 · 2026-12-15 · USD200 · USD0 · USD200 · vence_pronto');
-        expect(text).toContain('Total (CRC): CRC6000');
-        expect(text).toContain('Total (USD): USD200');
+        expect(text).toContain('F-101 · d(2026-12-01) · d(2026-12-15) · CRC10000 · CRC4000 · CRC6000 · Vence pronto');
+        expect(text).toContain('Notas de crédito: CRC500');
+        expect(text).not.toContain('vencida');
+        expect(text).not.toContain('vence_pronto');
+        expect(text).toContain('Saldo (CRC): CRC12000');
     });
 
-    it('contains no bank data or IDs', () => {
+    it('shows per-currency totals and never bank data', () => {
         const text = formatPayablesStatement({
             title: 'Estado',
-            rows: [row()],
-            formatMoney: value => `₡${value}`,
-            totalLabel: 'Total',
+            rows: [row({ currency: 'USD', total: 200, paid: 0, balance: 200, state: 'vencida' })],
+            ...baseInput,
         });
+        expect(text).toContain('Vencida');
+        expect(text).toContain('Saldo (USD): USD200');
         expect(text).not.toMatch(/CR\d{20}/);
         expect(text).not.toMatch(/iban|cédula|cedula|cuenta/i);
     });

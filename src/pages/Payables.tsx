@@ -34,7 +34,19 @@ import { useCan } from '../hooks/useCan';
 import { addDays } from '../domain/personal/week';
 import { endOfMonth, todayInCostaRica } from '../domain/ventas/periods';
 import { allocateToOldest } from '../domain/cxp/allocate';
-import { buildPayablesSummary, groupByVendor } from '../domain/cxp/summary';
+import { OPEN_BILL_STATES, buildPayablesSummary, groupByVendor } from '../domain/cxp/summary';
+import { shortBillNumber } from '../domain/cxp/statement';
+import {
+    canUsePaymentForm,
+    failPaymentInfo,
+    idlePaymentInfo,
+    isPaymentInfoError,
+    isPaymentInfoLoading,
+    paymentInfoFor,
+    receivePaymentInfo,
+    startPaymentInfo,
+    type PaymentInfoState,
+} from '../domain/payments/paymentInfo';
 import { checkDuplicatePayment, unapprovedOpenBills } from '../domain/cxp/warnings';
 import { formatPayablesStatement } from '../domain/cxp/statement';
 import {
@@ -90,24 +102,20 @@ const STATE_TAG_COLORS: Record<BillState, string> = {
 
 const METHODS: readonly PayMethod[] = ['transferencia', 'sinpe', 'efectivo', 'tarjeta', 'otro'];
 
-/** Solo cuentan/suman las facturas por pagar (no pagadas ni anuladas). */
-const OPEN_STATES: readonly BillState[] = ['vencida', 'vence_pronto', 'por_vencer'];
-
 /** Números largos (20+ dígitos): últimos 10 y el completo al tocarlo. */
 const LongNumber: React.FC<{ value: string }> = ({ value }) => {
     const [open, setOpen] = useState(false);
-    const digits = value.replace(/\D/g, '');
-    if (digits.length < 20) {
+    const short = shortBillNumber(value);
+    if (short === value) {
         return <Text style={{ fontSize: 13 }}>{value}</Text>;
     }
-    const last10 = digits.slice(-10);
     return (
         <Text
             style={{ fontSize: 13, cursor: 'pointer', fontVariantNumeric: 'tabular-nums' }}
             title={value}
             onClick={() => setOpen(prev => !prev)}
         >
-            {open ? value : `…${last10}`}
+            {open ? value : short}
         </Text>
     );
 };
@@ -184,6 +192,9 @@ const Payables: React.FC = () => {
             title: formatTranslation(t('payables.statement.title'), { vendor: vendorName }),
             rows,
             formatMoney: (value, currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language),
+            formatDate: iso => formatDateLabel(iso, language),
+            stateLabel: state => t(`payables.state.${state}` as TranslationKey),
+            creditsLabel: t('payables.credits.title'),
             totalLabel: t('payables.statement.total'),
         });
 
@@ -318,7 +329,7 @@ const OpenTab: React.FC<OpenTabProps> = ({
 
     const openBills = useMemo(
         () => data.bills.filter(row =>
-            OPEN_STATES.includes(row.state) && row.balance > 0.004
+            OPEN_BILL_STATES.includes(row.state) && row.balance > 0.004
             && (!vendorFilter || row.vendor_id === vendorFilter)
             && (!stateFilter || row.state === stateFilter)
         ),
@@ -590,7 +601,7 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
     const [method, setMethod] = useState<PayMethod>('transferencia');
     const [reference, setReference] = useState('');
     const [notes, setNotes] = useState('');
-    const [paymentInfo, setPaymentInfo] = useState<VendorPaymentInfo | null>(null);
+    const [paymentState, setPaymentState] = useState<PaymentInfoState<VendorPaymentInfo>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
 
     const money = (value: number, currency: Currency = 'CRC') =>
@@ -598,40 +609,47 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
 
     const vendor = useMemo(() => data.vendors.find(v => v.id === vendorId) ?? null, [data.vendors, vendorId]);
     const currency: Currency = useMemo(
-        () => data.bills.find(b => b.vendor_id === vendorId && OPEN_STATES.includes(b.state) && b.balance > 0.004)?.currency ?? 'CRC',
+        () => data.bills.find(b => b.vendor_id === vendorId && OPEN_BILL_STATES.includes(b.state) && b.balance > 0.004)?.currency ?? 'CRC',
         [data.bills, vendorId]
     );
 
     const openBills = useMemo(
         () => data.bills
-            .filter(b => b.vendor_id === vendorId && OPEN_STATES.includes(b.state) && b.balance > 0.004)
+            .filter(b => b.vendor_id === vendorId && OPEN_BILL_STATES.includes(b.state) && b.balance > 0.004)
             .sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.due_date.localeCompare(b.due_date)),
         [data.bills, vendorId]
     );
 
+    // Al cambiar de proveedor se borra todo de inmediato (montos, referencia,
+    // notas y datos de pago) y se pide lo nuevo.
     useEffect(() => {
         setAmounts({});
         setBulk(null);
+        setReference('');
+        setNotes('');
+        setPaymentState(idlePaymentInfo());
     }, [vendorId]);
 
-    useEffect(() => {
-        let active = true;
-        if (!vendorId) {
-            setPaymentInfo(null);
+    const loadPaymentInfo = useCallback(async (targetVendorId: string) => {
+        if (!targetVendorId) {
+            setPaymentState(idlePaymentInfo());
             return;
         }
-        getVendorPaymentInfo(vendorId)
-            .then(info => {
-                if (active) {
-                    setPaymentInfo(info);
-                    if (info) setMethod(info.method);
-                }
-            })
-            .catch(() => undefined);
-        return () => {
-            active = false;
-        };
-    }, [vendorId]);
+        setPaymentState(startPaymentInfo(targetVendorId));
+        try {
+            const info = await getVendorPaymentInfo(targetVendorId);
+            // Se guarda con su vendor_id: si ya se cambió de proveedor, no se muestra.
+            setPaymentState(receivePaymentInfo(targetVendorId, info));
+            if (info) setMethod(info.method);
+        } catch (cause) {
+            console.error(cause);
+            setPaymentState(failPaymentInfo(targetVendorId));
+        }
+    }, []);
+
+    useEffect(() => {
+        void loadPaymentInfo(vendorId);
+    }, [vendorId, loadPaymentInfo]);
 
     const unapproved = unapprovedOpenBills(openBills);
     const totalToPay = round2(openBills.reduce((sum, bill) => sum + (amounts[bill.id] ?? 0), 0));
@@ -696,6 +714,7 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
         }
     };
 
+    const paymentInfo = paymentInfoFor(paymentState, vendorId);
     const paymentRows: { label: string; value: string }[] = paymentInfo
         ? [
             ...(paymentInfo.method === 'sinpe' && paymentInfo.sinpe ? [{ label: t('payables.payment.sinpe'), value: paymentInfo.sinpe }] : []),
@@ -703,6 +722,8 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
             ...(paymentInfo.method === 'transferencia' && paymentInfo.iban_crc ? [{ label: t('payables.payment.ibanCrc'), value: paymentInfo.iban_crc }] : []),
             ...(paymentInfo.method === 'transferencia' && paymentInfo.iban_usd ? [{ label: t('payables.payment.ibanUsd'), value: paymentInfo.iban_usd }] : []),
             ...(paymentInfo.bank ? [{ label: t('payables.payment.bank'), value: paymentInfo.bank }] : []),
+            ...(paymentInfo.account_name ? [{ label: t('payables.payment.accountName'), value: paymentInfo.account_name }] : []),
+            ...(paymentInfo.holder_id ? [{ label: t('payables.payment.holderId'), value: paymentInfo.holder_id }] : []),
             ...(paymentInfo.phone ? [{ label: t('payables.payment.phone'), value: paymentInfo.phone }] : []),
         ]
         : [];
@@ -721,7 +742,23 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
 
             {vendor && (
                 <>
-                    {paymentInfo ? (
+                    {isPaymentInfoLoading(paymentState, vendorId) ? (
+                        <Space>
+                            <Spin size="small" />
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('payment.loading')}</Text>
+                        </Space>
+                    ) : isPaymentInfoError(paymentState, vendorId) ? (
+                        <Alert
+                            type="error"
+                            showIcon
+                            message={t('payment.loadFail')}
+                            action={(
+                                <Button size="small" style={{ minHeight: 36 }} onClick={() => void loadPaymentInfo(vendorId)}>
+                                    {t('payment.retry')}
+                                </Button>
+                            )}
+                        />
+                    ) : paymentInfo ? (
                         <Card size="small" title={t('payables.vendors.paymentData')}>
                             <Space direction="vertical" size={6} style={{ width: '100%' }}>
                                 {paymentRows.map(row => (
@@ -1018,7 +1055,6 @@ const CreditsTab: React.FC<CreditsTabProps> = ({ data, today, onChanged }) => {
             await createVendorCredit({
                 client_id: clientId,
                 vendor_id: vendorId,
-                bill_id: null,
                 credit_number: creditNumber,
                 issue_date: issueDate,
                 amount,
@@ -1326,19 +1362,34 @@ const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
     const clientId = activeClient?.id ?? '';
     const [editing, setEditing] = useState<Vendor | null>(null);
     const [draft, setDraft] = useState<Partial<Vendor>>({});
-    const [payment, setPayment] = useState<VendorPaymentInfoInput | null>(null);
+    const [paymentState, setPaymentState] = useState<PaymentInfoState<VendorPaymentInfoInput>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
     const [creating, setCreating] = useState(false);
     const [newVendor, setNewVendor] = useState({ name: '', credit_days: 0 });
 
-    const openEdit = async (vendor: Vendor) => {
+    const emptyPayment = (vendorId: string): VendorPaymentInfoInput => ({
+        vendor_id: vendorId, method: 'transferencia', phone: '', email: '', sinpe: '', sinpe_name: '',
+        bank: '', iban_crc: '', iban_usd: '', account_name: '', holder_id: '', notes: '',
+    });
+
+    const loadPaymentInfo = useCallback(async (vendorId: string) => {
+        setPaymentState(startPaymentInfo(vendorId));
+        try {
+            const info = await getVendorPaymentInfo(vendorId);
+            // Se guarda con su vendor_id: si ya se abrió otro, no se muestra.
+            setPaymentState(receivePaymentInfo(vendorId, info ? { ...info } : null));
+        } catch (cause) {
+            console.error(cause);
+            setPaymentState(failPaymentInfo(vendorId));
+        }
+    }, []);
+
+    const openEdit = (vendor: Vendor) => {
         setEditing(vendor);
         setDraft({ ...vendor });
-        const info = await getVendorPaymentInfo(vendor.id).catch(() => null);
-        setPayment(info ? { ...info } : {
-            vendor_id: vendor.id, method: 'transferencia', phone: '', email: '', sinpe: '', sinpe_name: '',
-            bank: '', iban_crc: '', iban_usd: '', account_name: '', holder_id: '', notes: '',
-        });
+        // Al abrir otro proveedor se limpia el estado anterior.
+        setPaymentState(idlePaymentInfo());
+        void loadPaymentInfo(vendor.id);
     };
 
     const handleCreate = async () => {
@@ -1371,7 +1422,10 @@ const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
                 active: draft.active ?? true,
                 notes: draft.notes ?? '',
             });
-            if (payment) await saveVendorPaymentInfo(payment);
+            // Si la carga de datos de pago falló, NO se guardan (pueden ser de otro).
+            if (editing && canUsePaymentForm(paymentState, editing.id) && payment) {
+                await saveVendorPaymentInfo(payment);
+            }
             message.success(t('payables.vendors.saved'));
             setEditing(null);
             await onChanged();
@@ -1382,6 +1436,10 @@ const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
             setSaving(false);
         }
     };
+
+    const editingId = editing?.id ?? '';
+    const paymentData = paymentInfoFor(paymentState, editingId);
+    const payment = paymentData ?? (canUsePaymentForm(paymentState, editingId) && editing ? emptyPayment(editingId) : null);
 
     const missing = (() => {
         if (!payment) return [];
@@ -1403,12 +1461,20 @@ const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
         </Col>
     );
 
+    const setPaymentField = (patch: Partial<VendorPaymentInfoInput>) => {
+        if (!editing) return;
+        setPaymentState(prev => {
+            const base = paymentInfoFor(prev, editing.id) ?? emptyPayment(editing.id);
+            return receivePaymentInfo(editing.id, { ...base, ...patch });
+        });
+    };
+
     const paymentField = (label: string, key: keyof VendorPaymentInfoInput) => (
         <Col xs={24} md={12}>
             <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{label}</Text>
             <Input
                 value={String(payment?.[key] ?? '')}
-                onChange={e => setPayment(prev => prev ? { ...prev, [key]: e.target.value } : prev)}
+                onChange={e => setPaymentField({ [key]: e.target.value } as Partial<VendorPaymentInfoInput>)}
                 maxLength={200}
                 {...inputProps}
             />
@@ -1504,13 +1570,29 @@ const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
                         message={formatTranslation(t('payables.vendors.missingData'), { fields: missing.join(', ') })}
                     />
                 )}
-                {payment && (
+                {isPaymentInfoLoading(paymentState, editingId) ? (
+                    <Space>
+                        <Spin size="small" />
+                        <Text type="secondary" style={{ fontSize: 13 }}>{t('payment.loading')}</Text>
+                    </Space>
+                ) : isPaymentInfoError(paymentState, editingId) ? (
+                    <Alert
+                        type="error"
+                        showIcon
+                        message={t('payment.loadFail')}
+                        action={(
+                            <Button size="small" style={{ minHeight: 36 }} onClick={() => void loadPaymentInfo(editingId)}>
+                                {t('payment.retry')}
+                            </Button>
+                        )}
+                    />
+                ) : payment && (
                     <Row gutter={[12, 12]}>
                         <Col xs={24} md={12}>
                             <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.payment.method')}</Text>
                             <Select
                                 value={payment.method}
-                                onChange={value => setPayment(prev => prev ? { ...prev, method: value } : prev)}
+                                onChange={value => setPaymentField({ method: value })}
                                 style={{ width: '100%', minHeight: 44 }}
                                 options={METHODS.map(m => ({ value: m, label: t(`payables.method.${m}` as TranslationKey) }))}
                             />

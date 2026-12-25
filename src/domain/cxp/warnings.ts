@@ -1,12 +1,13 @@
 import type { VendorBillRow, VendorPayment } from '../../types';
 import { addDays } from '../personal/week';
+import { OPEN_BILL_STATES } from './summary';
 
 const EPS = 0.004;
 
-/** Facturas abiertas (con saldo) que todavía no están aprobadas. */
+/** Facturas por pagar (vencida/vence pronto/por vencer) sin aprobar. */
 export const unapprovedOpenBills = (rows: readonly VendorBillRow[]): VendorBillRow[] =>
     rows.filter(row =>
-        row.state !== 'anulada'
+        OPEN_BILL_STATES.includes(row.state)
         && row.balance > EPS
         && row.approved_at === null
     );

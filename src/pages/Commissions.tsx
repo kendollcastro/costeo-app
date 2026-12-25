@@ -41,6 +41,17 @@ import {
     formatStatementText,
     paymentDataIssues,
 } from '../domain/comisiones/statement';
+import {
+    canUsePaymentForm,
+    failPaymentInfo,
+    idlePaymentInfo,
+    isPaymentInfoError,
+    isPaymentInfoLoading,
+    paymentInfoFor,
+    receivePaymentInfo,
+    startPaymentInfo,
+    type PaymentInfoState,
+} from '../domain/payments/paymentInfo';
 import { normalizeForSearch } from '../domain/mermas/catalog';
 import {
     commissionErrorKey,
@@ -844,23 +855,27 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, today, money, onClo
     const [date, setDate] = useState(today);
     const [method, setMethod] = useState<CommissionPayMethod>('sinpe');
     const [reference, setReference] = useState('');
-    const [paymentData, setPaymentData] = useState<CommissionPaymentData | null>(null);
+    const [paymentState, setPaymentState] = useState<PaymentInfoState<CommissionPaymentData>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
 
-    useEffect(() => {
-        let active = true;
-        getProviderPayment(group.providerId)
-            .then(data => {
-                if (!active) return;
-                setPaymentData(data);
-                if (data) setMethod(data.method);
-            })
-            .catch(() => undefined);
-        return () => {
-            active = false;
-        };
-    }, [group.providerId]);
+    const loadPaymentInfo = useCallback(async (providerId: string) => {
+        setPaymentState(startPaymentInfo(providerId));
+        try {
+            const data = await getProviderPayment(providerId);
+            // Se guarda con su provider_id: no se muestran datos de otro.
+            setPaymentState(receivePaymentInfo(providerId, data));
+            if (data) setMethod(data.method);
+        } catch (cause) {
+            console.error(cause);
+            setPaymentState(failPaymentInfo(providerId));
+        }
+    }, []);
 
+    useEffect(() => {
+        void loadPaymentInfo(group.providerId);
+    }, [group.providerId, loadPaymentInfo]);
+
+    const paymentData = paymentInfoFor(paymentState, group.providerId);
     const issues = paymentDataIssues(paymentData);
     const missingLabels = issues.map(field =>
         field === 'sinpe' ? t('commissions.payment.missingSinpe') : t('commissions.payment.missingIban')
@@ -888,6 +903,12 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, today, money, onClo
                 : []),
             ...(paymentData.method === 'transferencia' && paymentData.bank
                 ? [{ label: t('commissions.payment.bank'), value: paymentData.bank }]
+                : []),
+            ...(paymentData.account_name
+                ? [{ label: t('commissions.payment.accountName'), value: paymentData.account_name }]
+                : []),
+            ...(paymentData.holder_id
+                ? [{ label: t('commissions.payment.holderId'), value: paymentData.holder_id }]
                 : []),
             ...(paymentData.phone
                 ? [{ label: t('commissions.payment.phone'), value: paymentData.phone }]
@@ -925,7 +946,23 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, today, money, onClo
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
                 <Alert type="info" showIcon message={t('commissions.pay.noteOnly')} />
 
-                {paymentData ? (
+                {isPaymentInfoLoading(paymentState, group.providerId) ? (
+                    <Space>
+                        <Spin size="small" />
+                        <Text type="secondary" style={{ fontSize: 13 }}>{t('payment.loading')}</Text>
+                    </Space>
+                ) : isPaymentInfoError(paymentState, group.providerId) ? (
+                    <Alert
+                        type="error"
+                        showIcon
+                        message={t('payment.loadFail')}
+                        action={(
+                            <Button size="small" style={{ minHeight: 36 }} onClick={() => void loadPaymentInfo(group.providerId)}>
+                                {t('payment.retry')}
+                            </Button>
+                        )}
+                    />
+                ) : paymentData ? (
                     <Card size="small" title={t('commissions.payment.title')}>
                         <Space direction="vertical" size={6} style={{ width: '100%' }}>
                             <Text style={{ fontSize: 13 }}>
@@ -1357,10 +1394,23 @@ const ProvidersTab: React.FC<ProvidersTabProps> = ({ canPay, providers, onChange
         pct: null,
         active: true,
     });
-    const [paymentDraft, setPaymentDraft] = useState<CommissionPaymentData | null>(null);
+    const [paymentState, setPaymentState] = useState<PaymentInfoState<CommissionPaymentData>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
 
-    const openEdit = async (provider: CommissionProvider) => {
+    const loadPaymentInfo = useCallback(async (providerId: string) => {
+        if (!canPay) return;
+        setPaymentState(startPaymentInfo(providerId));
+        try {
+            const data = await getProviderPayment(providerId);
+            // Se guarda con su provider_id: no se muestran datos de otro.
+            setPaymentState(receivePaymentInfo(providerId, data));
+        } catch (cause) {
+            console.error(cause);
+            setPaymentState(failPaymentInfo(providerId));
+        }
+    }, [canPay]);
+
+    const openEdit = (provider: CommissionProvider) => {
         setEditing(provider);
         setDraft({
             name: provider.name,
@@ -1368,14 +1418,9 @@ const ProvidersTab: React.FC<ProvidersTabProps> = ({ canPay, providers, onChange
             pct: provider.pct,
             active: provider.active,
         });
-        setPaymentDraft(null);
-        if (canPay) {
-            try {
-                setPaymentDraft(await getProviderPayment(provider.id));
-            } catch {
-                setPaymentDraft(null);
-            }
-        }
+        // Al abrir otro proveedor se limpia el estado anterior.
+        setPaymentState(idlePaymentInfo());
+        void loadPaymentInfo(provider.id);
     };
 
     const handleSave = async () => {
@@ -1388,8 +1433,10 @@ const ProvidersTab: React.FC<ProvidersTabProps> = ({ canPay, providers, onChange
                 ...(canPay && draft.pct !== null ? { pct: draft.pct } : {}),
                 active: draft.active,
             });
-            if (canPay && paymentDraft) {
-                await saveProviderPayment(paymentDraft);
+            // Si la carga de datos de pago falló, NO se guardan.
+            const paymentToSave = editing ? paymentInfoFor(paymentState, editing.id) : null;
+            if (editing && canPay && canUsePaymentForm(paymentState, editing.id) && paymentToSave) {
+                await saveProviderPayment(paymentToSave);
             }
             message.success(t('commissions.providers.saved'));
             setEditing(null);
@@ -1519,11 +1566,29 @@ const ProvidersTab: React.FC<ProvidersTabProps> = ({ canPay, providers, onChange
                         <Text style={{ fontSize: 13 }}>{t('commissions.providers.active')}</Text>
                     </Space>
 
-                    {canPay && editing && (
+                    {canPay && editing && isPaymentInfoLoading(paymentState, editing.id) && (
+                        <Space>
+                            <Spin size="small" />
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('payment.loading')}</Text>
+                        </Space>
+                    )}
+                    {canPay && editing && isPaymentInfoError(paymentState, editing.id) && (
+                        <Alert
+                            type="error"
+                            showIcon
+                            message={t('payment.loadFail')}
+                            action={(
+                                <Button size="small" style={{ minHeight: 36 }} onClick={() => void loadPaymentInfo(editing.id)}>
+                                    {t('payment.retry')}
+                                </Button>
+                            )}
+                        />
+                    )}
+                    {canPay && editing && canUsePaymentForm(paymentState, editing.id) && (
                         <PaymentDataEditor
                             providerId={editing.id}
-                            payment={paymentDraft}
-                            onChange={setPaymentDraft}
+                            payment={paymentInfoFor(paymentState, editing.id)}
+                            onChange={next => setPaymentState(receivePaymentInfo(editing.id, next))}
                         />
                     )}
                 </Space>
