@@ -15,8 +15,9 @@ export const filterDaysFromStart = <T extends { day: string; closing: unknown }>
 
 /**
  * Comparación de un cierre contra Invu. Espejo exacto de save_cash_closing()
- * en la migración 012:
- * - diff_cash = contado − fondo (solo si el conteo lo incluye) + retiros − Invu
+ * (migración 016):
+ * - diff_cash = contado + redondeo(US$ × tipo de cambio, 2) − fondo (solo si el
+ *   conteo lo incluye) + retiros − Invu
  * - diff_card_crc = datáfono ₡ − Invu
  * - diff_card_usd = datáfono $ − Invu (ya convertido por usd_factor en el SQL)
  * - diff_transfers = SINPE/transferencias − Invu (null si no se registró)
@@ -25,6 +26,10 @@ export const filterDaysFromStart = <T extends { day: string; closing: unknown }>
  */
 export interface ClosingComparisonInput {
     cashCounted: number;
+    /** Billetes en dólares contados aparte (US$). */
+    cashUsd: number;
+    /** Tipo de cambio ₡ por US$ para esos billetes. */
+    usdRate: number;
     includesFloat: boolean;
     openingFloat: number;
     withdrawals: number;
@@ -49,8 +54,10 @@ export interface ClosingComparison {
 
 export const compareClosing = (input: ClosingComparisonInput): ClosingComparison => {
     const floatAmount = input.includesFloat ? (Number(input.openingFloat) || 0) : 0;
+    const usdInColones = round2((Number(input.cashUsd) || 0) * (Number(input.usdRate) || 0));
     const diffCash = round2(
-        (Number(input.cashCounted) || 0) - floatAmount + (Number(input.withdrawals) || 0) - (Number(input.invuCash) || 0)
+        (Number(input.cashCounted) || 0) + usdInColones - floatAmount
+        + (Number(input.withdrawals) || 0) - (Number(input.invuCash) || 0)
     );
     const diffCardCrc = round2((Number(input.cardCrc) || 0) - (Number(input.invuCardCrc) || 0));
     const diffCardUsd = round2((Number(input.cardUsd) || 0) - (Number(input.invuCardUsd) || 0));

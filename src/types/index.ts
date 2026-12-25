@@ -594,6 +594,8 @@ export interface CashSettings {
     tolerance_crc: number;
     tolerance_usd: number;
     usd_factor: number;
+    /** Tipo de cambio ₡ por US$ para los billetes en dólares. */
+    cash_usd_rate: number;
     /** "Llevar cierres desde": los días anteriores sin cierre no se listan. */
     start_day: string | null;
     updated_at?: string;
@@ -614,6 +616,10 @@ export interface CashClosing {
     withdrawals_note: string;
     card_crc: number;
     card_usd: number;
+    /** Billetes en dólares contados aparte (US$). */
+    cash_usd: number;
+    /** Tipo de cambio usado para esos billetes (₡ por US$). */
+    cash_usd_rate: number;
     transfers: number | null;
     notes: string;
     explanation: string;

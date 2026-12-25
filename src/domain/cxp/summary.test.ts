@@ -45,13 +45,17 @@ describe('payables summary', () => {
         expect(summary.count).toBe(3);
     });
 
-    it('never counts voided or paid bills', () => {
+    it('never counts voided or paid bills, even with leftover cents', () => {
         const summary = buildPayablesSummary([
             row({ state: 'anulada' }),
             row({ id: 'b', state: 'pagada', balance: 0 }),
+            // Sobrante de centavos de una factura ya pagada: no debe sumar.
+            row({ id: 'c', state: 'pagada', balance: 0.5 }),
+            row({ id: 'd', state: 'pagada', balance: 1 }),
+            row({ id: 'e', state: 'por_vencer', balance: 2000 }),
         ], today);
-        expect(summary.CRC.balance).toBe(0);
-        expect(summary.count).toBe(0);
+        expect(summary.CRC.balance).toBe(2000);
+        expect(summary.count).toBe(1);
     });
 });
 

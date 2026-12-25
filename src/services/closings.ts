@@ -36,6 +36,7 @@ export const mapCashSettingsRow = (row: Row): CashSettings => ({
     tolerance_crc: asNumber(row.tolerance_crc),
     tolerance_usd: asNumber(row.tolerance_usd),
     usd_factor: asNumber(row.usd_factor),
+    cash_usd_rate: asNumber(row.cash_usd_rate),
     start_day: asNullableString(row.start_day)?.slice(0, 10) ?? null,
     updated_at: asNullableString(row.updated_at) ?? undefined,
 });
@@ -52,6 +53,8 @@ export const mapCashClosingRow = (row: Row): CashClosing => ({
     withdrawals_note: asString(row.withdrawals_note),
     card_crc: asNumber(row.card_crc),
     card_usd: asNumber(row.card_usd),
+    cash_usd: asNumber(row.cash_usd),
+    cash_usd_rate: asNumber(row.cash_usd_rate),
     transfers: asNullableNumber(row.transfers),
     notes: asString(row.notes),
     explanation: asString(row.explanation),
@@ -138,6 +141,7 @@ export interface CashSettingsInput {
     tolerance_crc: number;
     tolerance_usd: number;
     start_day: string | null;
+    cash_usd_rate: number;
 }
 
 /** Inserta o actualiza la fila de configuración (conserva usd_factor si existe). */
@@ -152,6 +156,7 @@ export const saveCashSettings = async (
         tolerance_crc: input.tolerance_crc,
         tolerance_usd: input.tolerance_usd,
         start_day: input.start_day,
+        cash_usd_rate: input.cash_usd_rate,
     };
     if (current) payload.usd_factor = current.usd_factor;
     const { data, error } = await db()
@@ -201,6 +206,9 @@ export interface SaveCashClosingInput {
     withdrawals_note: string;
     card_crc: number;
     card_usd: number;
+    cash_usd: number;
+    usd_rate: number;
+    opening_float: number;
     transfers: number | null;
     notes: string;
     confirm: boolean;
@@ -222,6 +230,9 @@ export const saveCashClosing = async (input: SaveCashClosingInput): Promise<Cash
         p_notes: input.notes,
         p_confirm: input.confirm,
         p_explanation: input.explanation,
+        p_opening_float: input.opening_float,
+        p_cash_usd: input.cash_usd,
+        p_usd_rate: input.usd_rate,
     });
     if (error) throw new Error(error.message);
     const row = Array.isArray(data) ? data[0] : data;
@@ -268,6 +279,7 @@ const CLOSING_ERROR_KEYS: Record<string, TranslationKey> = {
     CLOSING_EXPLANATION_REQUIRED: 'closings.errors.explanationRequired',
     CLOSING_NOT_CONFIRMED: 'closings.errors.notConfirmed',
     CLOSING_REASON_REQUIRED: 'closings.errors.reasonRequired',
+    CLOSING_USD_RATE: 'closings.errors.usdRate',
 };
 
 export const closingErrorKey = (cause: unknown): TranslationKey => {

@@ -3,6 +3,8 @@ import { compareClosing, filterDaysFromStart, findBatchShiftHints, type BatchHin
 
 const base: ClosingComparisonInput = {
     cashCounted: 102000,
+    cashUsd: 0,
+    usdRate: 500,
     includesFloat: true,
     openingFloat: 50000,
     withdrawals: 0,
@@ -39,6 +41,16 @@ describe('closing comparison (mirror of save_cash_closing)', () => {
         const result = compareClosing({ ...base, withdrawals: 5000, cashCounted: 97000 });
         expect(result.diffCash).toBe(0);
         expect(result.result).toBe('cuadra');
+    });
+
+    it('adds the dollars (at the rate) to the counted cash', () => {
+        const result = compareClosing({ ...base, cashCounted: 97000, cashUsd: 10, usdRate: 500 });
+        expect(result.diffCash).toBe(0);
+        expect(result.result).toBe('cuadra');
+
+        const off = compareClosing({ ...base, cashCounted: 100000, cashUsd: 10, usdRate: 500 });
+        expect(off.diffCash).toBe(3000);
+        expect(off.result).toBe('revisar');
     });
 
     it('uses separate tolerances for colones and dollars', () => {

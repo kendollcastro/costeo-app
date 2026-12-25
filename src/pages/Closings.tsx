@@ -96,6 +96,9 @@ interface ClosingFormState {
     closedBy: string;
     cashCounted: number | null;
     includesFloat: boolean;
+    openingFloat: number | null;
+    cashUsd: number | null;
+    usdRate: number | null;
     withdrawals: number | null;
     withdrawalsNote: string;
     cardCrc: number | null;
@@ -109,6 +112,9 @@ const emptyForm = (closing: CashClosing | null): ClosingFormState => ({
     closedBy: closing?.closed_by_name ?? '',
     cashCounted: closing?.cash_counted ?? null,
     includesFloat: closing?.includes_float ?? true,
+    openingFloat: closing?.opening_float ?? null,
+    cashUsd: closing?.cash_usd ?? null,
+    usdRate: closing?.cash_usd_rate ?? null,
     withdrawals: closing?.withdrawals ?? null,
     withdrawalsNote: closing?.withdrawals_note ?? '',
     cardCrc: closing?.card_crc ?? null,
@@ -136,6 +142,8 @@ const dayComparison = (
     }
     return compareClosing({
         cashCounted: closing.cash_counted,
+        cashUsd: closing.cash_usd,
+        usdRate: closing.cash_usd_rate,
         includesFloat: closing.includes_float,
         openingFloat: closing.opening_float,
         withdrawals: closing.withdrawals,
@@ -180,11 +188,12 @@ const Closings: React.FC = () => {
     const [events, setEvents] = useState<CashClosingEvent[]>([]);
     const [reopenOpen, setReopenOpen] = useState(false);
     const [reopenReason, setReopenReason] = useState('');
-    const [settingsForm, setSettingsForm] = useState<{ opening_float: number | null; tolerance_crc: number | null; tolerance_usd: number | null; start_day: string | null }>({
+    const [settingsForm, setSettingsForm] = useState<{ opening_float: number | null; tolerance_crc: number | null; tolerance_usd: number | null; start_day: string | null; cash_usd_rate: number | null }>({
         opening_float: null,
         tolerance_crc: DEFAULT_TOLERANCE_CRC,
         tolerance_usd: DEFAULT_TOLERANCE_USD,
         start_day: null,
+        cash_usd_rate: null,
     });
     const [savingSettings, setSavingSettings] = useState(false);
 
@@ -220,6 +229,7 @@ const Closings: React.FC = () => {
                     tolerance_crc: cfg.tolerance_crc,
                     tolerance_usd: cfg.tolerance_usd,
                     start_day: cfg.start_day,
+                    cash_usd_rate: cfg.cash_usd_rate,
                 });
             }
         } catch (cause) {
@@ -303,8 +313,22 @@ const Closings: React.FC = () => {
     };
 
     const openDay = async (row: CashClosingDay) => {
+        // Fondo sugerido: el del último cierre anterior o, si no hay, el de
+        // cash_settings. El tipo de cambio, igual.
+        const prior = days
+            .filter(day => day.closing && day.day < row.day)
+            .sort((a, b) => b.day.localeCompare(a.day))[0];
+        const suggestedFloat = row.closing?.opening_float
+            ?? prior?.closing?.opening_float
+            ?? settings?.opening_float
+            ?? 0;
+        const suggestedRate = row.closing?.cash_usd_rate || settings?.cash_usd_rate || 0;
         setSelected(row);
-        setForm(emptyForm(row.closing));
+        setForm({
+            ...emptyForm(row.closing),
+            openingFloat: suggestedFloat,
+            usdRate: suggestedRate,
+        });
         setSavedClosing(row.closing);
         setComparison(null);
         setCounterOpen(false);
@@ -375,6 +399,9 @@ const Closings: React.FC = () => {
             closed_by_name: form.closedBy.trim(),
             cash_counted: form.cashCounted ?? 0,
             includes_float: form.includesFloat,
+            opening_float: form.openingFloat ?? settings?.opening_float ?? 0,
+            cash_usd: form.cashUsd ?? 0,
+            usd_rate: form.usdRate ?? settings?.cash_usd_rate ?? 0,
             withdrawals: form.withdrawals ?? 0,
             withdrawals_note: form.withdrawalsNote.trim(),
             card_crc: form.cardCrc ?? 0,
@@ -423,6 +450,8 @@ const Closings: React.FC = () => {
             // Comparación en vivo contra los totales de Invu del día.
             setComparison(compareClosing({
                 cashCounted: saved.cash_counted,
+                cashUsd: saved.cash_usd,
+                usdRate: saved.cash_usd_rate,
                 includesFloat: saved.includes_float,
                 openingFloat: saved.opening_float,
                 withdrawals: saved.withdrawals,
@@ -503,6 +532,7 @@ const Closings: React.FC = () => {
                 tolerance_crc: settingsForm.tolerance_crc,
                 tolerance_usd: settingsForm.tolerance_usd,
                 start_day: settingsForm.start_day,
+                cash_usd_rate: settingsForm.cash_usd_rate ?? 0,
             });
             setSettings(saved);
             message.success(t('closings.settings.saved'));
@@ -835,6 +865,12 @@ const Closings: React.FC = () => {
                                             value={settingsForm.tolerance_usd}
                                             onChange={value => setSettingsForm(prev => ({ ...prev, tolerance_usd: value }))}
                                         />
+                                        <Text style={{ fontSize: 13 }}>{t('closings.settings.usdRate')}</Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={settingsForm.cash_usd_rate}
+                                            onChange={value => setSettingsForm(prev => ({ ...prev, cash_usd_rate: value }))}
+                                        />
                                         <Text style={{ fontSize: 13 }}>{t('closings.settings.startDay')}</Text>
                                         <Input
                                             type="date"
@@ -902,6 +938,20 @@ const Closings: React.FC = () => {
                                         />
                                     ) : (
                                         <Text strong>{money(settings.tolerance_usd, true)}</Text>
+                                    )}
+                                </div>
+                                <div>
+                                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                        {t('closings.settings.usdRate')}
+                                    </Text>
+                                    {canManage ? (
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={settingsForm.cash_usd_rate}
+                                            onChange={value => setSettingsForm(prev => ({ ...prev, cash_usd_rate: value }))}
+                                        />
+                                    ) : (
+                                        <Text strong>{money(settings.cash_usd_rate)}</Text>
                                     )}
                                 </div>
                                 <div>
@@ -1106,12 +1156,52 @@ const Closings: React.FC = () => {
                                     )}
                                 </div>
 
+                                <div>
+                                    <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                        {t('closings.form.openingFloat')}
+                                    </Text>
+                                    <InputNumber
+                                        {...numberInputProps}
+                                        value={form.openingFloat}
+                                        onChange={value => setAmountField({ openingFloat: value })}
+                                        placeholder="—"
+                                    />
+                                </div>
+
+                                <Row gutter={[12, 12]}>
+                                    <Col xs={24} md={12}>
+                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                            {t('closings.form.cashUsd')}
+                                        </Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={form.cashUsd}
+                                            onChange={value => setAmountField({ cashUsd: value })}
+                                            placeholder="—"
+                                        />
+                                    </Col>
+                                    <Col xs={24} md={12}>
+                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                            {t('closings.form.usdRate')}
+                                        </Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={form.usdRate}
+                                            onChange={value => setAmountField({ usdRate: value })}
+                                            placeholder={settings ? String(settings.cash_usd_rate) : '—'}
+                                        />
+                                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                            {t('closings.form.usdEquivalent')}: {money(round2((form.cashUsd ?? 0) * (form.usdRate ?? 0)))}
+                                        </Text>
+                                    </Col>
+                                </Row>
+
                                 <Checkbox
                                     checked={form.includesFloat}
                                     onChange={event => setAmountField({ includesFloat: event.target.checked })}
                                 >
                                     {formatTranslation(t('closings.form.includesFloat'), {
-                                        amount: money(settings?.opening_float ?? 0),
+                                        amount: money(form.openingFloat ?? settings?.opening_float ?? 0),
                                     })}
                                 </Checkbox>
 

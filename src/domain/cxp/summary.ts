@@ -24,7 +24,10 @@ const emptyTotals = (): CurrencyTotals => ({
     unapproved: 0,
 });
 
-const isOpen = (row: VendorBillRow): boolean => row.state !== 'anulada' && row.balance > 0.004;
+/** Solo facturas por pagar: vencida, vence pronto o por vencer (no pagadas ni anuladas). */
+const OPEN_STATES: readonly VendorBillRow['state'][] = ['vencida', 'vence_pronto', 'por_vencer'];
+const isOpen = (row: VendorBillRow): boolean =>
+    OPEN_STATES.includes(row.state) && row.balance > 0.004;
 const isApproved = (row: VendorBillRow): boolean => row.approved_at !== null;
 
 /**
