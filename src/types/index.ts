@@ -522,6 +522,70 @@ export interface InvuDailyItem {
     net: number;
 }
 
+// ---------- Mermas (011) ----------
+
+export type WasteArea = 'Cocina' | 'Bar';
+export type WasteKind = 'ingredient' | 'menu_item';
+export type WasteReason =
+    | 'vencido'
+    | 'error_preparacion'
+    | 'devolucion'
+    | 'caida_rotura'
+    | 'sobrante'
+    | 'otro';
+export type WasteStatus = 'registrada' | 'aprobada' | 'rechazada' | 'cargada';
+export type WasteBaseUnit = 'g' | 'ml' | 'u';
+
+/** Copia de solo lectura del catálogo de Invu (ingredientes y platos). */
+export interface InvuCatalogItem {
+    client_id: string;
+    kind: WasteKind;
+    invu_id: number;
+    code: string;
+    name: string;
+    unit: WasteBaseUnit;
+    unit_cost: number;
+    active: boolean;
+    synced_at: string;
+}
+
+export interface WasteEntry {
+    id: string;
+    client_id: string;
+    day: string;
+    area: WasteArea;
+    kind: WasteKind;
+    invu_id: number;
+    quantity: number;
+    reason: WasteReason;
+    notes: string;
+    item_name: string;
+    unit: WasteBaseUnit;
+    unit_cost: number;
+    cost: number;
+    status: WasteStatus;
+    created_by: string | null;
+    created_by_name: string;
+    created_at: string;
+    reviewed_by: string | null;
+    reviewed_at: string | null;
+    review_note: string;
+    invu_shrinkage_id: number | null;
+    loaded_at: string | null;
+}
+
+/** Lo único que el navegador puede escribir al crear o editar una merma. */
+export interface WasteEntryInput {
+    client_id: string;
+    day: string;
+    area: WasteArea;
+    kind: WasteKind;
+    invu_id: number;
+    quantity: number;
+    reason: WasteReason;
+    notes: string;
+}
+
 export interface Settlement {
     id: string;
     client_id: string;

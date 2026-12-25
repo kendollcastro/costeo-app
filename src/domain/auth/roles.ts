@@ -52,7 +52,11 @@ export type Permission =
     | 'settlements.approve'
     | 'settlements.pay'
     | 'ccss.view'
-    | 'payslips.view';
+    | 'payslips.view'
+    | 'waste.view'
+    | 'waste.create'
+    | 'waste.review'
+    | 'waste.load';
 
 const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     consultant: [
@@ -92,6 +96,10 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'settlements.pay',
         'ccss.view',
         'payslips.view',
+        'waste.view',
+        'waste.create',
+        'waste.review',
+        'waste.load',
     ],
     owner: [
         'dashboard.view',
@@ -133,6 +141,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'settlements.pay',
         'ccss.view',
         'payslips.view',
+        'waste.view',
+        'waste.create',
+        'waste.review',
     ],
     manager: [
         'dashboard.view',
@@ -170,6 +181,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'settlements.pay',
         'ccss.view',
         'payslips.view',
+        'waste.view',
+        'waste.create',
+        'waste.review',
     ],
     kitchen_lead: [
         'dashboard.view',
@@ -184,6 +198,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'clock.view',
         'service.view',
         'payslips.view',
+        'waste.view',
+        'waste.create',
     ],
     floor_lead: [
         'dashboard.view',
@@ -199,6 +215,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'personalAccounts.view',
         'personalAccounts.manage',
         'payslips.view',
+        'waste.view',
+        'waste.create',
     ],
     staff: [
         'dashboard.view',

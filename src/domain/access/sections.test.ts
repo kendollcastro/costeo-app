@@ -76,6 +76,27 @@ describe('section access rules', () => {
         ).toBe(true);
     });
 
+    it('treats waste like other sections: only hides, never grants', () => {
+        expect(
+            effectiveSectionAccess('kitchen_lead', 'waste', {}, hasPermission('kitchen_lead'))
+        ).toBe(true);
+        expect(
+            effectiveSectionAccess('kitchen_lead', 'waste', { kitchen_lead: { waste: false } }, hasPermission('kitchen_lead'))
+        ).toBe(false);
+        expect(
+            effectiveSectionAccess('kitchen_lead', 'waste', { all: { waste: false } }, hasPermission('kitchen_lead'))
+        ).toBe(false);
+        // staff/accountant no tienen waste.view en el código: ni con acceso guardado.
+        expect(
+            effectiveSectionAccess('staff', 'waste', { staff: { waste: true } }, hasPermission('staff'))
+        ).toBe(false);
+        expect(
+            effectiveSectionAccess('accountant', 'waste', { accountant: { waste: true } }, hasPermission('accountant'))
+        ).toBe(false);
+        expect(roleHasSectionCodeAccess('floor_lead', 'waste', hasPermission('floor_lead'))).toBe(true);
+        expect(roleHasSectionCodeAccess('staff', 'waste', hasPermission('staff'))).toBe(false);
+    });
+
     it('keeps ventas configurable for roles without other operation permissions', () => {
         expect(roleHasSectionCodeAccess('staff', 'sales', hasPermission('staff'))).toBe(true);
         expect(roleHasSectionCodeAccess('staff', 'payroll', hasPermission('staff'))).toBe(false);

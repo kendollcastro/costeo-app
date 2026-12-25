@@ -137,8 +137,8 @@ describe('MobileNav', () => {
 
     it('uses role priority shortcuts for floor leads, kitchen leads, staff and accountants', async () => {
         const cases: Array<{ role: UserRole; expected: string[] }> = [
-            { role: 'floor_lead', expected: ['/servicio', '/horarios', '/cuentas-personales', '/reloj'] },
-            { role: 'kitchen_lead', expected: ['/horarios', '/personal', '/reloj', '/servicio'] },
+            { role: 'floor_lead', expected: ['/servicio', '/mermas', '/horarios', '/cuentas-personales'] },
+            { role: 'kitchen_lead', expected: ['/mermas', '/horarios', '/personal', '/reloj'] },
             { role: 'staff', expected: ['/mi-horario', '/mis-boletas', '/servicio'] },
             { role: 'accountant', expected: ['/planilla', '/ccss', '/aguinaldo', '/liquidaciones'] },
         ];

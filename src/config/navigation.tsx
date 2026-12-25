@@ -5,6 +5,7 @@ import {
     ClockCircleOutlined,
     ContainerOutlined,
     DashboardOutlined,
+    DeleteOutlined,
     ExperimentOutlined,
     FileDoneOutlined,
     FileTextOutlined,
@@ -24,7 +25,7 @@ import type { Permission, UserRole } from '../domain/auth/roles';
 import type { SectionKey } from '../domain/access/sections';
 import type { TranslationKey } from '../i18n/translations';
 
-export type NavGroup = 'main' | 'team' | 'payments' | 'admin';
+export type NavGroup = 'main' | 'team' | 'inventory' | 'payments' | 'admin';
 
 export interface NavOption {
     path: string;
@@ -150,6 +151,15 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         section: 'clock',
     },
     {
+        path: '/mermas',
+        labelKey: 'nav.waste',
+        icon: <DeleteOutlined />,
+        permission: 'waste.view',
+        module: 'operation',
+        group: 'inventory',
+        section: 'waste',
+    },
+    {
         path: '/servicio',
         labelKey: 'nav.service',
         icon: <PercentageOutlined />,
@@ -222,16 +232,18 @@ export const NAV_OPTIONS: readonly NavOption[] = [
     },
 ];
 
-export const NAV_GROUP_ORDER: readonly NavGroup[] = ['main', 'team', 'payments', 'admin'];
+export const NAV_GROUP_ORDER: readonly NavGroup[] = ['main', 'team', 'inventory', 'payments', 'admin'];
 
 export const NAV_GROUP_LABELS: Record<Exclude<NavGroup, 'main'>, TranslationKey> = {
     team: 'nav.group.team',
+    inventory: 'nav.group.inventory',
     payments: 'nav.group.payments',
     admin: 'nav.admin',
 };
 
 export const NAV_GROUP_LABEL_KEYS: Partial<Record<NavGroup, TranslationKey>> = {
     team: NAV_GROUP_LABELS.team,
+    inventory: NAV_GROUP_LABELS.inventory,
     payments: NAV_GROUP_LABELS.payments,
     admin: NAV_GROUP_LABELS.admin,
 };
@@ -368,8 +380,8 @@ export const MOBILE_PRIORITY_PATHS: Record<UserRole, readonly string[]> = {
     consultant: ['/operation', '/servicio', '/planilla', '/horarios'],
     owner: ['/operation', '/servicio', '/planilla', '/horarios'],
     manager: ['/operation', '/servicio', '/planilla', '/horarios'],
-    floor_lead: ['/servicio', '/horarios', '/cuentas-personales', '/reloj'],
-    kitchen_lead: ['/horarios', '/personal', '/reloj', '/servicio'],
+    floor_lead: ['/servicio', '/mermas', '/horarios', '/cuentas-personales'],
+    kitchen_lead: ['/mermas', '/horarios', '/personal', '/reloj'],
     staff: ['/mi-horario', '/mis-boletas', '/servicio'],
     accountant: ['/planilla', '/ccss', '/aguinaldo', '/liquidaciones'],
 };

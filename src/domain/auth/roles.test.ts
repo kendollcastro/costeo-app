@@ -222,6 +222,29 @@ describe('roles', () => {
         expect(warnsAllSalaries('staff')).toBe(false);
     });
 
+    it('scopes waste permissions by role', () => {
+        for (const role of ['consultant', 'owner', 'manager', 'kitchen_lead', 'floor_lead'] as const) {
+            expect(can(role, 'waste.view')).toBe(true);
+            expect(can(role, 'waste.create')).toBe(true);
+        }
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            expect(can(role, 'waste.review')).toBe(true);
+        }
+        for (const role of ['kitchen_lead', 'floor_lead'] as const) {
+            expect(can(role, 'waste.review')).toBe(false);
+            expect(can(role, 'waste.load')).toBe(false);
+        }
+        for (const role of ['staff', 'accountant'] as const) {
+            expect(can(role, 'waste.view')).toBe(false);
+            expect(can(role, 'waste.create')).toBe(false);
+            expect(can(role, 'waste.review')).toBe(false);
+            expect(can(role, 'waste.load')).toBe(false);
+        }
+        expect(can('consultant', 'waste.load')).toBe(true);
+        expect(can('owner', 'waste.load')).toBe(false);
+        expect(can('manager', 'waste.load')).toBe(false);
+    });
+
     it('shows the exact assignment messages in Spanish', () => {
         expect(translations.es['auth.assign.consultantBlocked']).toBe(
             'Esa cuenta es de un consultor y no se puede reasignar'

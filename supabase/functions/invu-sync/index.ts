@@ -19,6 +19,7 @@ import {
 } from './parse.ts';
 import { SalesAccumulator } from './sales.ts';
 import { InvuPacer } from './pacer.ts';
+import { mapIngredients, mapMenuItems, parseCatalogPage } from './catalog.ts';
 
 declare const Deno: {
   env: { get(key: string): string | undefined };
@@ -37,6 +38,7 @@ const JSON_HEADERS: Record<string, string> = {
 };
 
 const INVU_BASE_URL = 'https://api6.invupos.com/invuApiPos/index.php';
+const INVU_V2_URL = 'https://api6.invupos.com/api/v2';
 const BLOCK_DAYS = 4;
 const ALLOWED_ROLES = new Set(['consultant', 'owner', 'manager', 'floor_lead']);
 
@@ -505,6 +507,70 @@ const importPersonalAccounts = async (
   };
 };
 
+/** Lee todas las páginas de un recurso de la API v2 de Invu (solo lectura). */
+const fetchInvuCatalog = async (
+  apiKey: string,
+  resource: 'ingredients' | 'menu-items',
+  pacer: InvuPacer
+): Promise<JsonRecord[]> => {
+  const rows: JsonRecord[] = [];
+  let page = 1;
+  let lastPage = 1;
+  while (page <= lastPage) {
+    await pacer.beforeRequest();
+    let response: Response;
+    try {
+      response = await fetch(`${INVU_V2_URL}/${resource}?status=1&per_page=100&page=${page}`, {
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      });
+    } catch {
+      throw new HttpError('No se pudo conectar con la API de Invu', 502, 'INVU_API_ERROR');
+    }
+    if (response.status === 429) {
+      if (await pacer.afterRateLimit(response.headers.get('Retry-After'))) continue;
+      throw new HttpError('Invu recibió demasiadas consultas. Esperá un minuto y reintentá', 502, 'INVU_API_ERROR');
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new HttpError(
+        `La key de Invu no tiene permiso para leer ${resource} (HTTP ${response.status})`, 502, 'INVU_SCOPE');
+    }
+    if (!response.ok) {
+      throw new HttpError(`Invu respondió HTTP ${response.status}`, 502, 'INVU_API_ERROR');
+    }
+    try {
+      const parsed = parseCatalogPage(await response.json());
+      rows.push(...parsed.data);
+      lastPage = parsed.lastPage;
+    } catch {
+      throw new HttpError('La respuesta de Invu tiene un formato inesperado', 502, 'INVU_API_ERROR');
+    }
+    page += 1;
+  }
+  return rows;
+};
+
+const syncInvuCatalog = async (admin: SupabaseClient, clientId: string, apiKey: string) => {
+  const pacer = new InvuPacer({ minGapMs: 400, sleep });
+  const ingredients = mapIngredients(await fetchInvuCatalog(apiKey, 'ingredients', pacer));
+  const menuItems = mapMenuItems(await fetchInvuCatalog(apiKey, 'menu-items', pacer));
+  if (ingredients.rows.length === 0) {
+    throw new HttpError('Invu no devolvió ingredientes', 502, 'INVU_API_ERROR');
+  }
+  const { error } = await admin.rpc('replace_invu_catalog', {
+    p_client_id: clientId,
+    p_items: [...ingredients.rows, ...menuItems],
+  });
+  if (error) {
+    throw new HttpError('No se pudo guardar el catálogo', 500, 'DB_ERROR');
+  }
+  return {
+    client_id: clientId,
+    ingredients: ingredients.rows.length,
+    menu_items: menuItems.length,
+    skipped: ingredients.skipped,
+  };
+};
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS_HEADERS });
@@ -550,6 +616,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
         500,
         'INVU_KEY_MISSING'
       );
+    }
+
+    // catalog_only: ingredientes y platos para registrar mermas. No toca ventas ni 10%.
+    if (body.catalog_only === true) {
+      const catalog = [];
+      for (const clientId of targetClients) {
+        catalog.push(await syncInvuCatalog(admin, clientId, apiKey));
+      }
+      return jsonResponse({ ok: true, results: catalog, synced_at: new Date().toISOString() });
     }
 
     const branchId = Deno.env.get('INVU_BRANCH_ID')?.trim() || undefined;

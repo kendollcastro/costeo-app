@@ -64,7 +64,7 @@ describe('navigation config', () => {
             expect(option.icon).toBeTruthy();
             expect(option.permission).toBeTruthy();
             if (!option.module) moduleless.push(option.path);
-            expect(['main', 'team', 'payments', 'admin']).toContain(option.group);
+            expect(['main', 'team', 'inventory', 'payments', 'admin']).toContain(option.group);
             expect(paths.has(option.path)).toBe(false);
             paths.add(option.path);
         }
@@ -128,13 +128,16 @@ describe('navigation config', () => {
         const visible = getVisibleNavOptions(makeContext('owner', INVU_MODULES));
         const groups = groupNavOptions(visible);
 
-        expect(groups.map(section => section.group)).toEqual(['main', 'team', 'payments', 'admin']);
+        expect(groups.map(section => section.group)).toEqual(['main', 'team', 'inventory', 'payments', 'admin']);
         const team = groups.find(section => section.group === 'team');
         const payments = groups.find(section => section.group === 'payments');
         const admin = groups.find(section => section.group === 'admin');
 
         expect(team?.labelKey).toBe('nav.group.team');
         expect(team?.options.map(option => option.path)).toEqual(['/personal', '/horarios', '/reloj']);
+        const inventory = groups.find(section => section.group === 'inventory');
+        expect(inventory?.labelKey).toBe('nav.group.inventory');
+        expect(inventory?.options.map(option => option.path)).toEqual(['/mermas']);
         expect(payments?.labelKey).toBe('nav.group.payments');
         expect(payments?.options.map(option => option.path)).toEqual([
             '/servicio',
@@ -261,8 +264,8 @@ describe('navigation config', () => {
             consultant: ['/operation', '/servicio', '/planilla', '/horarios'],
             owner: ['/operation', '/servicio', '/planilla', '/horarios'],
             manager: ['/operation', '/servicio', '/planilla', '/horarios'],
-            floor_lead: ['/servicio', '/horarios', '/cuentas-personales', '/reloj'],
-            kitchen_lead: ['/horarios', '/personal', '/reloj', '/servicio'],
+            floor_lead: ['/servicio', '/mermas', '/horarios', '/cuentas-personales'],
+            kitchen_lead: ['/mermas', '/horarios', '/personal', '/reloj'],
             staff: ['/mi-horario', '/mis-boletas', '/servicio'],
             accountant: ['/planilla', '/ccss', '/aguinaldo', '/liquidaciones'],
         };
@@ -284,12 +287,13 @@ describe('navigation config', () => {
         const shortcuts = getMobileShortcuts(floorLeadVisible, 'floor_lead');
         expect(shortcuts.map(option => option.path)).toEqual([
             '/servicio',
+            '/mermas',
             '/horarios',
-            '/reloj',
         ]);
 
         const overflow = getOverflowNavOptions(floorLeadVisible, shortcuts);
         expect(overflow.map(option => option.path)).not.toContain('/cuentas-personales');
+        expect(overflow.map(option => option.path)).not.toContain('/mermas');
         expect(overflow.map(option => option.path)).toContain('/dashboard');
         expect(overflow.map(option => option.path)).toContain('/personal');
 
@@ -359,6 +363,36 @@ describe('navigation config', () => {
         }));
         expect(kitchenVisible.map(option => option.path)).not.toContain('/horarios');
         expect(kitchenVisible.map(option => option.path)).not.toContain('/mi-horario');
+    });
+
+    it('shows Mermas only to roles with waste.view and hides it when the section is off', () => {
+        const origenModules = resolveModules(['operation'], 'invu');
+
+        for (const role of ['consultant', 'owner', 'manager', 'kitchen_lead', 'floor_lead'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, origenModules, {})).map(option => option.path);
+            expect(paths, role).toContain('/mermas');
+        }
+        for (const role of ['staff', 'accountant'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, origenModules, {})).map(option => option.path);
+            expect(paths, role).not.toContain('/mermas');
+        }
+
+        // Sección apagada para todo el restaurante o para el rol: se oculta.
+        const hiddenAll = getVisibleNavOptions(makeSectionContext('kitchen_lead', origenModules, {
+            all: { waste: false },
+        })).map(option => option.path);
+        expect(hiddenAll).not.toContain('/mermas');
+
+        const hiddenRole = getVisibleNavOptions(makeSectionContext('floor_lead', origenModules, {
+            floor_lead: { waste: false },
+        })).map(option => option.path);
+        expect(hiddenRole).not.toContain('/mermas');
+
+        // Un acceso guardado nunca abre lo que el rol no tiene permitido.
+        const staffGranted = getVisibleNavOptions(makeSectionContext('staff', origenModules, {
+            staff: { waste: true },
+        })).map(option => option.path);
+        expect(staffGranted).not.toContain('/mermas');
     });
 
     it('computes the home path by role, restaurant type and visible options', () => {
