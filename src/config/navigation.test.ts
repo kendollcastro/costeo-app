@@ -147,6 +147,7 @@ describe('navigation config', () => {
             '/liquidaciones',
             '/ccss',
             '/cierres',
+            '/por-pagar',
             '/comisiones',
         ]);
         expect(admin?.labelKey).toBe('nav.admin');
@@ -421,6 +422,27 @@ describe('navigation config', () => {
             all: { closings: false },
         })).map(option => option.path);
         expect(hiddenAll).not.toContain('/cierres');
+    });
+
+    it('shows Cuentas por pagar in Pagos only to payables.view roles and hides it when the section is off', () => {
+        const origenModules = resolveModules(['operation'], 'invu');
+
+        for (const role of ['consultant', 'owner', 'manager', 'accountant'] as const) {
+            const visible = getVisibleNavOptions(makeSectionContext(role, origenModules, {}));
+            const payables = visible.find(option => option.path === '/por-pagar');
+            expect(payables, role).toBeTruthy();
+            expect(payables?.group).toBe('payments');
+            expect(payables?.section).toBe('payables');
+        }
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, origenModules, {})).map(option => option.path);
+            expect(paths, role).not.toContain('/por-pagar');
+        }
+
+        const hidden = getVisibleNavOptions(makeSectionContext('owner', origenModules, {
+            all: { payables: false },
+        })).map(option => option.path);
+        expect(hidden).not.toContain('/por-pagar');
     });
 
     it('shows Comisiones in Pagos only to commissions.view roles and hides it when the section is off', () => {

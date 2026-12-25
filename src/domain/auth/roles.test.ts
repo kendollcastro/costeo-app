@@ -272,6 +272,26 @@ describe('roles', () => {
         }
     });
 
+    it('scopes payables permissions by role', () => {
+        for (const role of ['consultant', 'owner', 'manager', 'accountant'] as const) {
+            expect(can(role, 'payables.view')).toBe(true);
+        }
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            expect(can(role, 'payables.manage')).toBe(true);
+        }
+        for (const role of ['consultant', 'owner'] as const) {
+            expect(can(role, 'payables.approve')).toBe(true);
+        }
+        expect(can('accountant', 'payables.manage')).toBe(false);
+        expect(can('accountant', 'payables.approve')).toBe(false);
+        expect(can('manager', 'payables.approve')).toBe(false);
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff'] as const) {
+            expect(can(role, 'payables.view')).toBe(false);
+            expect(can(role, 'payables.manage')).toBe(false);
+            expect(can(role, 'payables.approve')).toBe(false);
+        }
+    });
+
     it('shows the exact assignment messages in Spanish', () => {
         expect(translations.es['auth.assign.consultantBlocked']).toBe(
             'Esa cuenta es de un consultor y no se puede reasignar'

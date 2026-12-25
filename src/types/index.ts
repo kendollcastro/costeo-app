@@ -766,6 +766,153 @@ export interface CommissionOrderCandidate {
     registered_provider: string | null;
 }
 
+// ---------- Cuentas por pagar (015) ----------
+
+export type Currency = 'CRC' | 'USD';
+export type PayMethod = 'transferencia' | 'sinpe' | 'efectivo' | 'tarjeta' | 'otro';
+export type BillState = 'pagada' | 'vencida' | 'vence_pronto' | 'por_vencer' | 'anulada';
+
+export interface Vendor {
+    id: string;
+    client_id: string;
+    name: string;
+    legal_name: string;
+    tax_id: string;
+    credit_days: number;
+    supplies: string;
+    contact: string;
+    active: boolean;
+    notes: string;
+    created_at?: string;
+}
+
+/** Datos bancarios: solo se consultan con payables.manage. */
+export interface VendorPaymentInfo {
+    vendor_id: string;
+    method: PayMethod;
+    phone: string;
+    email: string;
+    sinpe: string;
+    sinpe_name: string;
+    bank: string;
+    iban_crc: string;
+    iban_usd: string;
+    account_name: string;
+    holder_id: string;
+    notes: string;
+    updated_at?: string;
+}
+
+export interface VendorBill {
+    id: string;
+    client_id: string;
+    vendor_id: string;
+    hacienda_key: string | null;
+    invoice_number: string;
+    issue_date: string;
+    due_date: string;
+    currency: Currency;
+    total: number;
+    invu_po: string;
+    in_folder: boolean;
+    notes: string;
+    source: 'manual' | 'correo' | 'hoja';
+    approved_by: string | null;
+    approved_by_name: string;
+    approved_at: string | null;
+    voided_at: string | null;
+    void_reason: string;
+    created_by: string | null;
+    created_by_name: string;
+    created_at?: string;
+}
+
+/** Renglón de list_vendor_bills(). */
+export interface VendorBillRow {
+    id: string;
+    vendor_id: string;
+    vendor_name: string;
+    hacienda_key: string | null;
+    invoice_number: string;
+    issue_date: string;
+    due_date: string;
+    currency: Currency;
+    total: number;
+    credits: number;
+    paid: number;
+    balance: number;
+    state: BillState;
+    days_left: number;
+    approved_at: string | null;
+    approved_by_name: string;
+    invu_po: string;
+    in_folder: boolean;
+    notes: string;
+    source: 'manual' | 'correo' | 'hoja';
+    created_by: string | null;
+    void_reason: string;
+}
+
+export interface VendorPayment {
+    id: string;
+    client_id: string;
+    vendor_id: string;
+    paid_date: string | null;
+    method: PayMethod;
+    amount: number;
+    reference: string;
+    notes: string;
+    voided_at: string | null;
+    void_reason: string;
+    created_by: string | null;
+    created_by_name: string;
+    created_at?: string;
+}
+
+export interface VendorCredit {
+    id: string;
+    client_id: string;
+    vendor_id: string;
+    bill_id: string | null;
+    hacienda_key: string | null;
+    credit_number: string;
+    issue_date: string;
+    amount: number;
+    notes: string;
+    created_by: string | null;
+    created_at?: string;
+}
+
+export type FixedExpenseFrequency = 'mensual' | 'quincenal' | 'semanal' | 'unico' | 'variable';
+
+export interface FixedExpense {
+    id: string;
+    client_id: string;
+    concept: string;
+    payee: string;
+    currency: Currency;
+    amount: number | null;
+    frequency: FixedExpenseFrequency;
+    pay_day: string;
+    active: boolean;
+    notes: string;
+    created_at?: string;
+}
+
+export interface FixedExpensePayment {
+    id: string;
+    client_id: string;
+    expense_id: string;
+    period: string;
+    paid_date: string;
+    amount: number;
+    method: PayMethod;
+    reference: string;
+    notes: string;
+    created_by: string | null;
+    created_at?: string;
+}
+
 export interface Settlement {
     id: string;
     client_id: string;

@@ -61,7 +61,10 @@ export type Permission =
     | 'closings.manage'
     | 'commissions.view'
     | 'commissions.register'
-    | 'commissions.pay';
+    | 'commissions.pay'
+    | 'payables.view'
+    | 'payables.manage'
+    | 'payables.approve';
 
 const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     consultant: [
@@ -110,6 +113,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'commissions.view',
         'commissions.register',
         'commissions.pay',
+        'payables.view',
+        'payables.manage',
+        'payables.approve',
     ],
     owner: [
         'dashboard.view',
@@ -159,6 +165,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'commissions.view',
         'commissions.register',
         'commissions.pay',
+        'payables.view',
+        'payables.manage',
+        'payables.approve',
     ],
     manager: [
         'dashboard.view',
@@ -203,6 +212,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'commissions.view',
         'commissions.register',
         'commissions.pay',
+        'payables.view',
+        'payables.manage',
     ],
     kitchen_lead: [
         'dashboard.view',
@@ -260,6 +271,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'settlements.view',
         'ccss.view',
         'payslips.view',
+        'payables.view',
     ],
 };
 

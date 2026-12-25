@@ -119,6 +119,7 @@ describe('route guards and section access', () => {
                 aguinaldo: false,
                 settlements: false,
                 ccss: false,
+                payables: false,
             },
         };
 

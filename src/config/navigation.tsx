@@ -1,6 +1,7 @@
 import React from 'react';
 import {
     AccountBookOutlined,
+    AuditOutlined,
     CalculatorOutlined,
     CalendarOutlined,
     ClockCircleOutlined,
@@ -233,6 +234,15 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         module: 'operation',
         group: 'payments',
         section: 'closings',
+    },
+    {
+        path: '/por-pagar',
+        labelKey: 'nav.payables',
+        icon: <AuditOutlined />,
+        permission: 'payables.view',
+        module: 'operation',
+        group: 'payments',
+        section: 'payables',
     },
     {
         path: '/comisiones',

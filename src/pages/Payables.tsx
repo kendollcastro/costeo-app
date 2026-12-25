@@ -1,0 +1,1685 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+    Alert,
+    Button,
+    Card,
+    Col,
+    Empty,
+    Input,
+    InputNumber,
+    Modal,
+    Row,
+    Select,
+    Space,
+    Spin,
+    Switch,
+    Table,
+    Tabs,
+    Tag,
+    Typography,
+    message,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import {
+    CopyOutlined,
+    CheckOutlined,
+    PrinterOutlined,
+    WhatsAppOutlined,
+} from '@ant-design/icons';
+import { useAuth } from '../contexts/AuthContext';
+import { useClient } from '../contexts/ClientContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { useCan } from '../hooks/useCan';
+import { addDays } from '../domain/personal/week';
+import { endOfMonth, todayInCostaRica } from '../domain/ventas/periods';
+import { allocateToOldest } from '../domain/cxp/allocate';
+import { buildPayablesSummary, groupByVendor } from '../domain/cxp/summary';
+import { checkDuplicatePayment, unapprovedOpenBills } from '../domain/cxp/warnings';
+import { formatPayablesStatement } from '../domain/cxp/statement';
+import {
+    applyVendorCredit,
+    approveVendorBills,
+    createFixedExpense,
+    createVendor,
+    createVendorBill,
+    createVendorCredit,
+    deleteFixedExpensePayment,
+    getFixedExpensePayments,
+    getFixedExpenses,
+    getVendorCredits,
+    getVendorPaymentInfo,
+    getVendorPayments,
+    getVendors,
+    listVendorBills,
+    payableErrorKey,
+    registerFixedExpensePayment,
+    registerVendorPayment,
+    saveVendorPaymentInfo,
+    updateVendor,
+    voidVendorBill,
+    voidVendorPayment,
+    type VendorPaymentInfoInput,
+} from '../services/payables';
+import { formatMoney } from '../utils/personal';
+import { formatTranslation } from '../utils/planilla';
+import { round2 } from '../utils/currency';
+import type {
+    BillState,
+    Currency,
+    FixedExpense,
+    FixedExpensePayment,
+    PayMethod,
+    Vendor,
+    VendorBillRow,
+    VendorCredit,
+    VendorPayment,
+    VendorPaymentInfo,
+} from '../types';
+import type { TranslationKey } from '../i18n/translations';
+
+const { Title, Text } = Typography;
+
+const STATE_TAG_COLORS: Record<BillState, string> = {
+    pagada: 'green',
+    vencida: 'red',
+    vence_pronto: 'orange',
+    por_vencer: 'blue',
+    anulada: 'default',
+};
+
+const METHODS: readonly PayMethod[] = ['transferencia', 'sinpe', 'efectivo', 'tarjeta', 'otro'];
+
+const inputProps = { size: 'large' as const, style: { minHeight: 44 } };
+
+interface StatementTarget {
+    vendorName: string;
+    rows: VendorBillRow[];
+}
+
+interface SharedData {
+    vendors: Vendor[];
+    bills: VendorBillRow[];
+    recentPayments: VendorPayment[];
+    credits: VendorCredit[];
+    expenses: FixedExpense[];
+    expensePayments: FixedExpensePayment[];
+}
+
+const Payables: React.FC = () => {
+    const { can } = useCan();
+    const { activeClient } = useClient();
+    const { t, language } = useLanguage();
+
+    const clientId = activeClient?.id ?? '';
+    const canView = can('payables.view');
+    const canManage = can('payables.manage');
+    const canApprove = can('payables.approve');
+
+    const today = useMemo(() => todayInCostaRica(), []);
+    const [data, setData] = useState<SharedData>({
+        vendors: [], bills: [], recentPayments: [], credits: [], expenses: [], expensePayments: [],
+    });
+    const [loading, setLoading] = useState(true);
+    const [printTarget, setPrintTarget] = useState<StatementTarget | null>(null);
+    const requestRef = useRef(0);
+    const tRef = useRef(t);
+    tRef.current = t;
+
+    const load = useCallback(async (options?: { silent?: boolean }) => {
+        if (!clientId) return;
+        const requestId = ++requestRef.current;
+        if (!options?.silent) setLoading(true);
+        try {
+            const monthStart = `${today.slice(0, 7)}-01`;
+            const [vendors, bills, recentPayments, credits, expenses, expensePayments] = await Promise.all([
+                getVendors(clientId),
+                listVendorBills(clientId, 'all'),
+                getVendorPayments(clientId, addDays(today, -35), today),
+                getVendorCredits(clientId),
+                getFixedExpenses(clientId),
+                getFixedExpensePayments(clientId, monthStart, endOfMonth(monthStart)),
+            ]);
+            if (requestId !== requestRef.current) return;
+            setData({ vendors, bills, recentPayments, credits, expenses, expensePayments });
+        } catch (cause) {
+            if (requestId !== requestRef.current) return;
+            console.error(cause);
+            message.error(tRef.current('payables.loadFail'));
+        } finally {
+            if (requestId === requestRef.current) setLoading(false);
+        }
+    }, [clientId, today]);
+
+    useEffect(() => {
+        void load();
+    }, [load]);
+
+    const refresh = () => load({ silent: true });
+
+    const statementText = (vendorName: string, rows: VendorBillRow[]): string =>
+        formatPayablesStatement({
+            title: formatTranslation(t('payables.statement.title'), { vendor: vendorName }),
+            rows,
+            formatMoney: (value, currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language),
+            totalLabel: t('payables.statement.total'),
+        });
+
+    const copyStatement = async (target: StatementTarget) => {
+        try {
+            await navigator.clipboard.writeText(statementText(target.vendorName, target.rows));
+            message.success(t('payables.statement.copied'));
+        } catch {
+            message.error(t('payables.errors.generic'));
+        }
+    };
+
+    const defaultTab = 'open';
+
+    const tabItems = [
+        ...(canView ? [{
+            key: 'open',
+            label: t('payables.tab.open'),
+            children: (
+                <OpenTab
+                    data={data}
+                    today={today}
+                    canApprove={canApprove}
+                    onChanged={refresh}
+                    onCopyStatement={target => void copyStatement(target)}
+                    onPrintStatement={setPrintTarget}
+                />
+            ),
+        }] : []),
+        ...(canManage ? [{
+            key: 'pay',
+            label: t('payables.tab.pay'),
+            children: <PayTab data={data} today={today} onChanged={refresh} />,
+        }] : []),
+        ...(canManage ? [{
+            key: 'newBill',
+            label: t('payables.tab.newBill'),
+            children: <NewBillTab vendors={data.vendors} today={today} onChanged={refresh} />,
+        }] : []),
+        ...(canManage ? [{
+            key: 'credits',
+            label: t('payables.tab.credits'),
+            children: <CreditsTab data={data} today={today} onChanged={refresh} />,
+        }] : []),
+        ...(canView ? [{
+            key: 'history',
+            label: t('payables.tab.history'),
+            children: <HistoryTab data={data} canManage={canManage} onChanged={refresh} />,
+        }] : []),
+        ...(canManage ? [{
+            key: 'vendors',
+            label: t('payables.tab.vendors'),
+            children: <VendorsTab vendors={data.vendors} onChanged={refresh} />,
+        }] : []),
+        ...(canManage ? [{
+            key: 'expenses',
+            label: t('payables.tab.expenses'),
+            children: <ExpensesTab data={data} today={today} onChanged={refresh} />,
+        }] : []),
+    ];
+
+    return (
+        <div>
+            <Title level={2} style={{ margin: 0 }}>{t('payables.title')}</Title>
+            <Text type="secondary">{t('payables.subtitle')}</Text>
+
+            {loading ? (
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}>
+                    <Spin size="large" />
+                </div>
+            ) : tabItems.length === 0 ? (
+                <Card variant="borderless" style={{ borderRadius: 16, marginTop: 16 }}>
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('payables.loadFail')} />
+                </Card>
+            ) : (
+                <div style={{ marginTop: 8 }}>
+                    <Tabs key={`${defaultTab}-${clientId}`} defaultActiveKey={defaultTab} items={tabItems} />
+                </div>
+            )}
+
+            {createPortal(
+                <div id="print-area">
+                    {printTarget && (
+                        <StatementPrintView
+                            vendorName={printTarget.vendorName}
+                            rows={printTarget.rows}
+                        />
+                    )}
+                </div>,
+                document.body
+            )}
+        </div>
+    );
+};
+
+// ---------------- Por pagar ----------------
+
+interface OpenTabProps {
+    data: SharedData;
+    today: string;
+    canApprove: boolean;
+    onChanged: () => Promise<void>;
+    onCopyStatement: (target: StatementTarget) => void;
+    onPrintStatement: (target: StatementTarget) => void;
+}
+
+const OpenTab: React.FC<OpenTabProps> = ({ data, today, canApprove, onChanged, onCopyStatement, onPrintStatement }) => {
+    const { t, language } = useLanguage();
+    const { session } = useAuth();
+    const userId = session?.user.id ?? '';
+    const [vendorFilter, setVendorFilter] = useState('');
+    const [stateFilter, setStateFilter] = useState<BillState | ''>('');
+    const [selected, setSelected] = useState<string[]>([]);
+    const [acting, setActing] = useState(false);
+
+    const summary = useMemo(() => buildPayablesSummary(data.bills, today), [data.bills, today]);
+
+    const openBills = useMemo(
+        () => data.bills.filter(row =>
+            row.state !== 'anulada' && row.balance > 0.004
+            && (!vendorFilter || row.vendor_id === vendorFilter)
+            && (!stateFilter || row.state === stateFilter)
+        ),
+        [data.bills, vendorFilter, stateFilter]
+    );
+
+    const groups = useMemo(() => groupByVendor(openBills), [openBills]);
+    const money = (value: number, currency: Currency) =>
+        formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
+
+    const run = async (approve: boolean) => {
+        if (selected.length === 0 || acting) return;
+        setActing(true);
+        try {
+            await approveVendorBills(selected, approve);
+            message.success(t('payables.approveDone'));
+            setSelected([]);
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setActing(false);
+        }
+    };
+
+    const ownSelected = openBills.some(row => selected.includes(row.id) && row.created_by === userId && row.approved_at === null);
+
+    const card = (label: string, crc: number, usd: number) => (
+        <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
+            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{label}</Text>
+            <Text strong style={{ display: 'block', fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>
+                {formatMoney(crc, 'crc', language)}
+            </Text>
+            <Text type="secondary" style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+                {formatMoney(usd, 'usd', language)}
+            </Text>
+        </Card>
+    );
+
+    return (
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            <Row gutter={[12, 12]}>
+                <Col xs={12} md={6}>{card(t('payables.card.balance'), summary.CRC.balance, summary.USD.balance)}</Col>
+                <Col xs={12} md={6}>{card(t('payables.card.overdue'), summary.CRC.overdue, summary.USD.overdue)}</Col>
+                <Col xs={12} md={6}>{card(t('payables.card.dueSoon'), summary.CRC.dueSoon, summary.USD.dueSoon)}</Col>
+                <Col xs={12} md={6}>{card(t('payables.card.approved'), summary.CRC.approved, summary.USD.approved)}</Col>
+            </Row>
+
+            <Space wrap>
+                <Select
+                    value={vendorFilter || undefined}
+                    onChange={value => setVendorFilter(value ?? '')}
+                    allowClear
+                    placeholder={t('payables.filter.allVendors')}
+                    style={{ minWidth: 220, minHeight: 44 }}
+                    options={data.vendors.map(vendor => ({ value: vendor.id, label: vendor.name }))}
+                />
+                <Select
+                    value={stateFilter || undefined}
+                    onChange={value => setStateFilter((value ?? '') as BillState | '')}
+                    allowClear
+                    placeholder={t('payables.filter.allStates')}
+                    style={{ minWidth: 180, minHeight: 44 }}
+                    options={(['vencida', 'vence_pronto', 'por_vencer'] as BillState[]).map(state => ({
+                        value: state,
+                        label: t(`payables.state.${state}` as TranslationKey),
+                    }))}
+                />
+            </Space>
+
+            {canApprove && (
+                <Space wrap>
+                    <Button
+                        type="primary"
+                        icon={<CheckOutlined />}
+                        loading={acting}
+                        disabled={selected.length === 0 || acting}
+                        style={{ minHeight: 44 }}
+                        onClick={() => void run(true)}
+                    >
+                        {t('payables.approve')} ({selected.length})
+                    </Button>
+                    <Button
+                        disabled={selected.length === 0 || acting}
+                        style={{ minHeight: 44 }}
+                        onClick={() => void run(false)}
+                    >
+                        {t('payables.unapprove')}
+                    </Button>
+                    {ownSelected && <Text type="warning" style={{ fontSize: 13 }}>{t('payables.ownBillReasons')}</Text>}
+                </Space>
+            )}
+
+            {groups.length === 0 ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} />
+            ) : (
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    {groups.map(group => {
+                        const rows = openBills.filter(row => row.vendor_id === group.vendorId && row.currency === group.currency);
+                        return (
+                            <Card key={`${group.currency}|${group.vendorId}`} size="small" style={{ borderRadius: 12 }}>
+                                <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
+                                    <Text strong style={{ fontSize: 15 }}>
+                                        {group.vendorName} · {group.currency}
+                                    </Text>
+                                    <Space wrap size={[6, 6]}>
+                                        <Text strong>{money(group.balance, group.currency)}</Text>
+                                        <Button
+                                            size="small"
+                                            icon={<WhatsAppOutlined />}
+                                            style={{ minHeight: 36 }}
+                                            onClick={() => onCopyStatement({ vendorName: group.vendorName, rows })}
+                                        >
+                                            {t('payables.statement.whatsapp')}
+                                        </Button>
+                                        <Button
+                                            size="small"
+                                            icon={<PrinterOutlined />}
+                                            style={{ minHeight: 36 }}
+                                            onClick={() => onPrintStatement({ vendorName: group.vendorName, rows })}
+                                        >
+                                            {t('payables.statement.print')}
+                                        </Button>
+                                    </Space>
+                                </Space>
+                                <Space direction="vertical" size={6} style={{ width: '100%', marginTop: 8 }}>
+                                    {rows.map(row => {
+                                        const own = row.created_by === userId && row.approved_at === null;
+                                        return (
+                                            <div key={row.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                                                {canApprove && (
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label={row.invoice_number}
+                                                        checked={selected.includes(row.id)}
+                                                        onChange={event => setSelected(prev =>
+                                                            event.target.checked ? [...prev, row.id] : prev.filter(id => id !== row.id)
+                                                        )}
+                                                        style={{ marginTop: 4 }}
+                                                    />
+                                                )}
+                                                <div style={{ minWidth: 0 }}>
+                                                    <Text style={{ fontSize: 13 }}>
+                                                        {row.invoice_number} · {row.issue_date} → {row.due_date}
+                                                    </Text>
+                                                    <div>
+                                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                                            {t('payables.col.total')}: {money(row.total, row.currency)}
+                                                            {' · '}{t('payables.col.paid')}: {money(row.paid, row.currency)}
+                                                            {' · '}{t('payables.col.balance')}: {money(row.balance, row.currency)}
+                                                        </Text>
+                                                    </div>
+                                                    {row.notes && <Text style={{ fontSize: 12 }}>{row.notes}</Text>}
+                                                </div>
+                                                <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
+                                                    <Tag color={STATE_TAG_COLORS[row.state]}>
+                                                        {t(`payables.state.${row.state}` as TranslationKey)}
+                                                    </Tag>
+                                                    {row.approved_at && (
+                                                        <div>
+                                                            <Text type="success" style={{ fontSize: 12 }}>
+                                                                {formatTranslation(t('payables.approved'), {
+                                                                    name: row.approved_by_name || '—',
+                                                                })}
+                                                            </Text>
+                                                        </div>
+                                                    )}
+                                                    {own && (
+                                                        <div>
+                                                            <Text type="warning" style={{ fontSize: 12 }}>
+                                                                {t('payables.ownBillReasons')}
+                                                            </Text>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </Space>
+                            </Card>
+                        );
+                    })}
+                </Space>
+            )}
+        </Space>
+    );
+};
+
+// ---------------- Pagar ----------------
+
+interface PayTabProps {
+    data: SharedData;
+    today: string;
+    onChanged: () => Promise<void>;
+}
+
+const PayTab: React.FC<PayTabProps> = ({ data, today, onChanged }) => {
+    const { t, language } = useLanguage();
+    const { activeClient } = useClient();
+    const clientId = activeClient?.id ?? '';
+    const [vendorId, setVendorId] = useState('');
+    const [amounts, setAmounts] = useState<Record<string, number | null>>({});
+    const [bulk, setBulk] = useState<number | null>(null);
+    const [date, setDate] = useState(today);
+    const [method, setMethod] = useState<PayMethod>('transferencia');
+    const [reference, setReference] = useState('');
+    const [notes, setNotes] = useState('');
+    const [paymentInfo, setPaymentInfo] = useState<VendorPaymentInfo | null>(null);
+    const [saving, setSaving] = useState(false);
+
+    const money = (value: number, currency: Currency = 'CRC') =>
+        formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
+
+    const vendor = useMemo(() => data.vendors.find(v => v.id === vendorId) ?? null, [data.vendors, vendorId]);
+    const currency: Currency = useMemo(
+        () => data.bills.find(b => b.vendor_id === vendorId && b.state !== 'anulada' && b.balance > 0.004)?.currency ?? 'CRC',
+        [data.bills, vendorId]
+    );
+
+    const openBills = useMemo(
+        () => data.bills
+            .filter(b => b.vendor_id === vendorId && b.state !== 'anulada' && b.balance > 0.004)
+            .sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.due_date.localeCompare(b.due_date)),
+        [data.bills, vendorId]
+    );
+
+    useEffect(() => {
+        setAmounts({});
+        setBulk(null);
+    }, [vendorId]);
+
+    useEffect(() => {
+        let active = true;
+        if (!vendorId) {
+            setPaymentInfo(null);
+            return;
+        }
+        getVendorPaymentInfo(vendorId)
+            .then(info => {
+                if (active) {
+                    setPaymentInfo(info);
+                    if (info) setMethod(info.method);
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, [vendorId]);
+
+    const unapproved = unapprovedOpenBills(openBills);
+    const totalToPay = round2(openBills.reduce((sum, bill) => sum + (amounts[bill.id] ?? 0), 0));
+    const duplicate = vendorId ? checkDuplicatePayment(data.recentPayments, vendorId, totalToPay, date).duplicate : false;
+
+    const distribute = () => {
+        const plan = allocateToOldest(bulk ?? 0, openBills.map(b => ({
+            id: b.id,
+            invoice_number: b.invoice_number,
+            issue_date: b.issue_date,
+            due_date: b.due_date,
+            balance: b.balance,
+        })));
+        const next: Record<string, number | null> = {};
+        for (const bill of openBills) {
+            const allocation = plan.allocations.find(a => a.bill_id === bill.id);
+            next[bill.id] = allocation ? allocation.amount : null;
+        }
+        setAmounts(next);
+    };
+
+    const copyValue = async (value: string) => {
+        try {
+            await navigator.clipboard.writeText(value);
+            message.success(t('payables.pay.copied'));
+        } catch {
+            message.error(t('payables.errors.generic'));
+        }
+    };
+
+    const handlePay = async () => {
+        if (!vendorId || saving) return;
+        const allocations = openBills
+            .map(bill => ({ bill_id: bill.id, amount: round2(amounts[bill.id] ?? 0) }))
+            .filter(item => item.amount > 0);
+        if (allocations.length === 0) {
+            message.warning(t('payables.errors.nothingSelected'));
+            return;
+        }
+        setSaving(true);
+        try {
+            await registerVendorPayment({
+                client_id: clientId,
+                vendor_id: vendorId,
+                date,
+                method,
+                reference: reference.trim(),
+                notes: notes.trim(),
+                allocations,
+            });
+            message.success(t('payables.pay.done'));
+            setAmounts({});
+            setBulk(null);
+            setReference('');
+            setNotes('');
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const paymentRows: { label: string; value: string }[] = paymentInfo
+        ? [
+            ...(paymentInfo.method === 'sinpe' && paymentInfo.sinpe ? [{ label: t('payables.payment.sinpe'), value: paymentInfo.sinpe }] : []),
+            ...(paymentInfo.method === 'sinpe' && paymentInfo.sinpe_name ? [{ label: t('payables.payment.sinpeName'), value: paymentInfo.sinpe_name }] : []),
+            ...(paymentInfo.method === 'transferencia' && paymentInfo.iban_crc ? [{ label: t('payables.payment.ibanCrc'), value: paymentInfo.iban_crc }] : []),
+            ...(paymentInfo.method === 'transferencia' && paymentInfo.iban_usd ? [{ label: t('payables.payment.ibanUsd'), value: paymentInfo.iban_usd }] : []),
+            ...(paymentInfo.bank ? [{ label: t('payables.payment.bank'), value: paymentInfo.bank }] : []),
+            ...(paymentInfo.phone ? [{ label: t('payables.payment.phone'), value: paymentInfo.phone }] : []),
+        ]
+        : [];
+
+    return (
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            <Alert type="info" showIcon message={t('payables.pay.noteOnly')} />
+
+            <Select
+                value={vendorId || undefined}
+                onChange={value => setVendorId(value ?? '')}
+                placeholder={t('payables.filter.vendor')}
+                style={{ minWidth: 260, minHeight: 44 }}
+                options={data.vendors.filter(v => v.active).map(vendor => ({ value: vendor.id, label: vendor.name }))}
+            />
+
+            {vendor && (
+                <>
+                    {paymentInfo ? (
+                        <Card size="small" title={t('payables.vendors.paymentData')}>
+                            <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                                {paymentRows.map(row => (
+                                    <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                                        <Text style={{ fontSize: 13 }}>{row.label}: <Text strong>{row.value}</Text></Text>
+                                        <Button size="small" icon={<CopyOutlined />} style={{ minHeight: 36 }} onClick={() => void copyValue(row.value)}>
+                                            {t('payables.pay.copy')}
+                                        </Button>
+                                    </div>
+                                ))}
+                            </Space>
+                        </Card>
+                    ) : (
+                        <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.vendors.noPaymentData')}</Text>
+                    )}
+
+                    {openBills.length === 0 ? (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('payables.pay.noOpen')} />
+                    ) : (
+                        <>
+                            <Space wrap>
+                                <InputNumber
+                                    min={0}
+                                    precision={2}
+                                    controls={false}
+                                    value={bulk}
+                                    onChange={value => setBulk(value)}
+                                    placeholder={t('payables.pay.amount')}
+                                    style={{ minHeight: 44, width: 200 }}
+                                />
+                                <Button style={{ minHeight: 44 }} onClick={distribute}>
+                                    {t('payables.pay.distribute')}
+                                </Button>
+                                <Text type="secondary" style={{ fontSize: 12 }}>{t('payables.pay.perBill')}</Text>
+                            </Space>
+
+                            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                                {openBills.map(bill => (
+                                    <Row key={bill.id} gutter={[8, 8]} align="middle">
+                                        <Col xs={24} md={14}>
+                                            <Text style={{ fontSize: 13 }}>
+                                                {bill.invoice_number} · {bill.issue_date} → {bill.due_date} · {t('payables.col.balance')}: {money(bill.balance, bill.currency)}
+                                            </Text>
+                                        </Col>
+                                        <Col xs={24} md={10}>
+                                            <InputNumber
+                                                min={0}
+                                                max={bill.balance}
+                                                precision={2}
+                                                controls={false}
+                                                value={amounts[bill.id] ?? null}
+                                                onChange={value => setAmounts(prev => ({ ...prev, [bill.id]: value }))}
+                                                style={{ minHeight: 44, width: '100%' }}
+                                                placeholder="—"
+                                            />
+                                        </Col>
+                                    </Row>
+                                ))}
+                            </Space>
+
+                            <Row gutter={[12, 12]}>
+                                <Col xs={24} md={8}>
+                                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.pay.date')}</Text>
+                                    <Input type="date" value={date} max={today} onChange={e => setDate(e.target.value || today)} {...inputProps} />
+                                </Col>
+                                <Col xs={24} md={8}>
+                                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.pay.method')}</Text>
+                                    <Select
+                                        value={method}
+                                        onChange={value => setMethod(value)}
+                                        style={{ width: '100%', minHeight: 44 }}
+                                        options={METHODS.map(m => ({ value: m, label: t(`payables.method.${m}` as TranslationKey) }))}
+                                    />
+                                </Col>
+                                <Col xs={24} md={8}>
+                                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.pay.reference')}</Text>
+                                    <Input value={reference} onChange={e => setReference(e.target.value)} maxLength={120} {...inputProps} />
+                                </Col>
+                            </Row>
+
+                            <Input.TextArea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={t('payables.pay.notes')} maxLength={1000} />
+
+                            {unapproved.length > 0 && (
+                                <Alert type="warning" showIcon message={formatTranslation(t('payables.warn.unapproved'), { count: unapproved.length })} />
+                            )}
+                            {duplicate && <Alert type="warning" showIcon message={t('payables.warn.duplicate')} />}
+
+                            <Space>
+                                <Text strong>{t('payables.pay.total')}: {money(totalToPay, currency)}</Text>
+                                <Button
+                                    type="primary"
+                                    icon={<CheckOutlined />}
+                                    loading={saving}
+                                    disabled={totalToPay <= 0 || saving}
+                                    style={{ minHeight: 48 }}
+                                    onClick={() => void handlePay()}
+                                >
+                                    {t('payables.pay.confirm')}
+                                </Button>
+                            </Space>
+                        </>
+                    )}
+                </>
+            )}
+        </Space>
+    );
+};
+
+// ---------------- Nueva factura ----------------
+
+interface NewBillTabProps {
+    vendors: Vendor[];
+    today: string;
+    onChanged: () => Promise<void>;
+}
+
+const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) => {
+    const { t } = useLanguage();
+    const { activeClient } = useClient();
+    const clientId = activeClient?.id ?? '';
+    const [vendorId, setVendorId] = useState('');
+    const [invoiceNumber, setInvoiceNumber] = useState('');
+    const [issueDate, setIssueDate] = useState(today);
+    const [term, setTerm] = useState<number | null>(null);
+    const [dueDate, setDueDate] = useState(today);
+    const [currency, setCurrency] = useState<Currency>('CRC');
+    const [total, setTotal] = useState<number | null>(null);
+    const [haciendaKey, setHaciendaKey] = useState('');
+    const [invuPo, setInvuPo] = useState('');
+    const [inFolder, setInFolder] = useState(false);
+    const [notes, setNotes] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const vendor = vendors.find(v => v.id === vendorId) ?? null;
+
+    const applyVendorTerm = (nextVendorId: string) => {
+        setVendorId(nextVendorId);
+        const found = vendors.find(v => v.id === nextVendorId);
+        if (found) {
+            setTerm(found.credit_days);
+            setDueDate(addDays(issueDate, found.credit_days));
+        }
+    };
+
+    const handleSave = async () => {
+        if (!vendorId || !invoiceNumber.trim() || total === null || total <= 0 || saving) return;
+        if (haciendaKey.trim() !== '' && !/^\d{50}$/.test(haciendaKey.trim())) {
+            message.warning(t('payables.newBill.haciendaInvalid'));
+            return;
+        }
+        setSaving(true);
+        try {
+            await createVendorBill({
+                client_id: clientId,
+                vendor_id: vendorId,
+                invoice_number: invoiceNumber,
+                issue_date: issueDate,
+                due_date: dueDate,
+                currency,
+                total,
+                hacienda_key: haciendaKey.trim() || null,
+                invu_po: invuPo,
+                in_folder: inFolder,
+                notes,
+            });
+            message.success(t('payables.newBill.saved'));
+            setInvoiceNumber('');
+            setTotal(null);
+            setHaciendaKey('');
+            setInvuPo('');
+            setInFolder(false);
+            setNotes('');
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            <Row gutter={[12, 12]}>
+                <Col xs={24} md={12}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.vendor')}</Text>
+                    <Select
+                        value={vendorId || undefined}
+                        onChange={applyVendorTerm}
+                        style={{ width: '100%', minHeight: 44 }}
+                        options={vendors.map(v => ({ value: v.id, label: `${v.name} · ${v.credit_days}d` }))}
+                    />
+                </Col>
+                <Col xs={24} md={12}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.number')}</Text>
+                    <Input value={invoiceNumber} onChange={e => setInvoiceNumber(e.target.value)} maxLength={60} {...inputProps} />
+                </Col>
+                <Col xs={12} md={6}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.issue')}</Text>
+                    <Input type="date" value={issueDate} max={today} onChange={e => setIssueDate(e.target.value || today)} {...inputProps} />
+                </Col>
+                <Col xs={12} md={6}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.term')}</Text>
+                    <InputNumber
+                        min={0}
+                        max={365}
+                        controls={false}
+                        value={term}
+                        onChange={value => {
+                            setTerm(value);
+                            if (value !== null) setDueDate(addDays(issueDate, value));
+                        }}
+                        style={{ width: '100%', minHeight: 44 }}
+                        placeholder={vendor ? String(vendor.credit_days) : '—'}
+                    />
+                </Col>
+                <Col xs={12} md={6}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.due')}</Text>
+                    <Input type="date" value={dueDate} min={issueDate} onChange={e => setDueDate(e.target.value || issueDate)} {...inputProps} />
+                </Col>
+                <Col xs={12} md={6}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.currency')}</Text>
+                    <Select
+                        value={currency}
+                        onChange={value => setCurrency(value)}
+                        style={{ width: '100%', minHeight: 44 }}
+                        options={[{ value: 'CRC', label: 'CRC (₡)' }, { value: 'USD', label: 'USD ($)' }]}
+                    />
+                </Col>
+                <Col xs={12} md={6}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.total')}</Text>
+                    <InputNumber min={0} precision={2} controls={false} value={total} onChange={value => setTotal(value)} style={{ width: '100%', minHeight: 44 }} />
+                </Col>
+                <Col xs={24} md={10}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.haciendaKey')}</Text>
+                    <Input value={haciendaKey} onChange={e => setHaciendaKey(e.target.value)} maxLength={50} {...inputProps} />
+                </Col>
+                <Col xs={24} md={8}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.invuPo')}</Text>
+                    <Input value={invuPo} onChange={e => setInvuPo(e.target.value)} maxLength={60} {...inputProps} />
+                </Col>
+                <Col xs={24} md={6}>
+                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.inFolder')}</Text>
+                    <Switch checked={inFolder} onChange={setInFolder} />
+                </Col>
+            </Row>
+            <Input.TextArea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={t('payables.newBill.notes')} maxLength={1000} />
+            <div>
+                <Button
+                    type="primary"
+                    icon={<CheckOutlined />}
+                    loading={saving}
+                    disabled={!vendorId || !invoiceNumber.trim() || total === null || total <= 0 || saving}
+                    style={{ minHeight: 48 }}
+                    onClick={() => void handleSave()}
+                >
+                    {t('payables.newBill.save')}
+                </Button>
+            </div>
+        </Space>
+    );
+};
+
+// ---------------- Notas de crédito ----------------
+
+interface CreditsTabProps {
+    data: SharedData;
+    today: string;
+    onChanged: () => Promise<void>;
+}
+
+const CreditsTab: React.FC<CreditsTabProps> = ({ data, today, onChanged }) => {
+    const { t, language } = useLanguage();
+    const { activeClient } = useClient();
+    const clientId = activeClient?.id ?? '';
+    const [vendorId, setVendorId] = useState('');
+    const [creditNumber, setCreditNumber] = useState('');
+    const [issueDate, setIssueDate] = useState(today);
+    const [amount, setAmount] = useState<number | null>(null);
+    const [notes, setNotes] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [applyTarget, setApplyTarget] = useState<VendorCredit | null>(null);
+
+    const unapplied = data.credits.filter(c => c.bill_id === null);
+    const money = (value: number, currency: Currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
+    const vendorName = (id: string) => data.vendors.find(v => v.id === id)?.name ?? id;
+
+    const handleSave = async () => {
+        if (!vendorId || !creditNumber.trim() || amount === null || amount <= 0 || saving) return;
+        setSaving(true);
+        try {
+            await createVendorCredit({
+                client_id: clientId,
+                vendor_id: vendorId,
+                bill_id: null,
+                credit_number: creditNumber,
+                issue_date: issueDate,
+                amount,
+                hacienda_key: null,
+                notes,
+            });
+            message.success(t('payables.credits.saved'));
+            setCreditNumber('');
+            setAmount(null);
+            setNotes('');
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const applyTo = async (billId: string | null) => {
+        if (!applyTarget) return;
+        try {
+            await applyVendorCredit(applyTarget.id, billId);
+            message.success(t('payables.credits.applyDone'));
+            setApplyTarget(null);
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        }
+    };
+
+    const applyOptions = applyTarget
+        ? data.bills.filter(b => b.vendor_id === applyTarget.vendor_id && b.state !== 'anulada' && b.balance > 0).map(b => ({
+            value: b.id,
+            label: `${b.invoice_number} · ${money(b.balance, b.currency)}`,
+        }))
+        : [];
+
+    return (
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            {unapplied.length > 0 && (
+                <Alert
+                    type="warning"
+                    showIcon
+                    message={formatTranslation(t('payables.credits.unappliedWarning'), { count: unapplied.length })}
+                />
+            )}
+
+            <Card size="small" title={t('payables.credits.new')}>
+                <Row gutter={[12, 12]}>
+                    <Col xs={24} md={8}>
+                        <Select
+                            value={vendorId || undefined}
+                            onChange={value => setVendorId(value ?? '')}
+                            placeholder={t('payables.filter.vendor')}
+                            style={{ width: '100%', minHeight: 44 }}
+                            options={data.vendors.map(v => ({ value: v.id, label: v.name }))}
+                        />
+                    </Col>
+                    <Col xs={24} md={8}>
+                        <Input value={creditNumber} onChange={e => setCreditNumber(e.target.value)} placeholder={t('payables.credits.number')} maxLength={60} {...inputProps} />
+                    </Col>
+                    <Col xs={12} md={4}>
+                        <Input type="date" value={issueDate} max={today} onChange={e => setIssueDate(e.target.value || today)} {...inputProps} />
+                    </Col>
+                    <Col xs={12} md={4}>
+                        <InputNumber min={0} precision={2} controls={false} value={amount} onChange={value => setAmount(value)} placeholder={t('payables.credits.amount')} style={{ width: '100%', minHeight: 44 }} />
+                    </Col>
+                </Row>
+                <Input.TextArea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={t('payables.col.notes')} maxLength={1000} style={{ marginTop: 12 }} />
+                <div style={{ marginTop: 12 }}>
+                    <Button
+                        type="primary"
+                        icon={<CheckOutlined />}
+                        loading={saving}
+                        disabled={!vendorId || !creditNumber.trim() || amount === null || amount <= 0 || saving}
+                        style={{ minHeight: 48 }}
+                        onClick={() => void handleSave()}
+                    >
+                        {t('payables.credits.save')}
+                    </Button>
+                </div>
+            </Card>
+
+            <Table<VendorCredit>
+                rowKey="id"
+                size="small"
+                dataSource={data.credits}
+                pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
+                columns={[
+                    { title: t('payables.col.vendor'), key: 'vendor', render: (_, c) => <Text style={{ fontSize: 13 }}>{vendorName(c.vendor_id)}</Text> },
+                    { title: t('payables.credits.number'), dataIndex: 'credit_number', key: 'number', render: (v: string) => <Text style={{ fontSize: 13 }}>{v}</Text> },
+                    { title: t('payables.credits.date'), dataIndex: 'issue_date', key: 'date', render: (v: string) => <Text style={{ fontSize: 13 }}>{v}</Text> },
+                    { title: t('payables.credits.amount'), key: 'amount', align: 'right', render: (_, c) => <Text strong style={{ fontSize: 13 }}>{money(c.amount, 'CRC')}</Text> },
+                    {
+                        title: t('payables.credits.apply'),
+                        key: 'apply',
+                        render: (_, c) => c.bill_id ? (
+                            <Space>
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                    {formatTranslation(t('payables.credits.applied'), {
+                                        invoice: data.bills.find(b => b.id === c.bill_id)?.invoice_number ?? '—',
+                                    })}
+                                </Text>
+                                <Button size="small" style={{ minHeight: 32 }} onClick={() => void applyVendorCredit(c.id, null).then(onChanged).catch(cause => message.error(t(payableErrorKey(cause))))}>
+                                    {t('payables.credits.remove')}
+                                </Button>
+                            </Space>
+                        ) : (
+                            <Button size="small" style={{ minHeight: 32 }} onClick={() => setApplyTarget(c)}>
+                                {t('payables.credits.apply')}
+                            </Button>
+                        ),
+                    },
+                ]}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} /> }}
+            />
+
+            <Modal
+                open={applyTarget !== null}
+                title={t('payables.credits.pickBill')}
+                onCancel={() => setApplyTarget(null)}
+                footer={null}
+                destroyOnHidden
+            >
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                    {applyOptions.length === 0 ? (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} />
+                    ) : applyOptions.map(option => (
+                        <Button key={option.value} block style={{ minHeight: 44, textAlign: 'left' }} onClick={() => void applyTo(option.value as string)}>
+                            {option.label}
+                        </Button>
+                    ))}
+                </Space>
+            </Modal>
+        </Space>
+    );
+};
+
+// ---------------- Historial ----------------
+
+interface HistoryTabProps {
+    data: SharedData;
+    canManage: boolean;
+    onChanged: () => Promise<void>;
+}
+
+const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) => {
+    const { t, language } = useLanguage();
+    const { activeClient } = useClient();
+    const clientId = activeClient?.id ?? '';
+    const [month, setMonth] = useState(() => todayInCostaRica().slice(0, 7));
+    const [payments, setPayments] = useState<VendorPayment[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [action, setAction] = useState<{ kind: 'bill' | 'payment'; id: string } | null>(null);
+    const [reason, setReason] = useState('');
+    const [acting, setActing] = useState(false);
+
+    const money = (value: number, currency: Currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
+    const vendorName = (id: string) => data.vendors.find(v => v.id === id)?.name ?? id;
+
+    const fromDay = `${month}-01`;
+    const toDay = endOfMonth(fromDay);
+
+    const closedBills = useMemo(
+        () => data.bills.filter(b =>
+            (b.state === 'pagada' || b.state === 'anulada')
+            && b.issue_date >= fromDay && b.issue_date <= toDay
+        ),
+        [data.bills, fromDay, toDay]
+    );
+
+    const loadPayments = useCallback(async () => {
+        if (!clientId) return;
+        setLoading(true);
+        try {
+            setPayments(await getVendorPayments(clientId, fromDay, toDay));
+        } catch (cause) {
+            console.error(cause);
+            message.error(t('payables.loadFail'));
+        } finally {
+            setLoading(false);
+        }
+    }, [clientId, fromDay, toDay, t]);
+
+    useEffect(() => {
+        void loadPayments();
+    }, [loadPayments]);
+
+    const runAction = async () => {
+        if (!action || !reason.trim() || acting) return;
+        setActing(true);
+        try {
+            if (action.kind === 'bill') {
+                await voidVendorBill(action.id, reason.trim());
+                message.success(t('payables.voided'));
+            } else {
+                await voidVendorPayment(action.id, reason.trim());
+                message.success(t('payables.voidPaymentDone'));
+            }
+            setAction(null);
+            setReason('');
+            await onChanged();
+            await loadPayments();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setActing(false);
+        }
+    };
+
+    const billColumns: ColumnsType<VendorBillRow> = [
+        { title: t('payables.col.invoice'), key: 'invoice', render: (_, b) => <Text style={{ fontSize: 13 }}>{vendorName(b.vendor_id)} · {b.invoice_number}</Text> },
+        { title: t('payables.col.issue'), dataIndex: 'issue_date', key: 'issue', render: (v: string) => <Text style={{ fontSize: 13 }}>{v}</Text> },
+        { title: t('payables.col.total'), key: 'total', align: 'right', render: (_, b) => <Text style={{ fontSize: 13 }}>{money(b.total, b.currency)}</Text> },
+        { title: t('payables.col.state'), key: 'state', render: (_, b) => <Tag color={STATE_TAG_COLORS[b.state]}>{t(`payables.state.${b.state}` as TranslationKey)}</Tag> },
+        ...(canManage ? [{
+            title: '', key: 'actions', render: (_: unknown, b: VendorBillRow) => b.state === 'anulada' ? null : (
+                <Button size="small" danger style={{ minHeight: 32 }} onClick={() => { setAction({ kind: 'bill', id: b.id }); setReason(''); }}>
+                    {t('payables.void')}
+                </Button>
+            ),
+        } as ColumnsType<VendorBillRow>[number]] : []),
+    ];
+
+    const paymentColumns: ColumnsType<VendorPayment> = [
+        { title: t('payables.col.vendor'), key: 'vendor', render: (_, p) => <Text style={{ fontSize: 13 }}>{vendorName(p.vendor_id)}</Text> },
+        { title: t('payables.pay.date'), key: 'date', render: (_, p) => <Text style={{ fontSize: 13 }}>{p.paid_date ?? '—'}</Text> },
+        { title: t('payables.pay.method'), key: 'method', render: (_, p) => <Text style={{ fontSize: 13 }}>{t(`payables.method.${p.method}` as TranslationKey)}</Text> },
+        { title: t('payables.col.total'), key: 'amount', align: 'right', render: (_, p) => <Text strong style={{ fontSize: 13 }}>{money(p.amount, 'CRC')}</Text> },
+        ...(canManage ? [{
+            title: '', key: 'actions', render: (_: unknown, p: VendorPayment) => p.voided_at ? (
+                <Tag color="default">{t('payables.state.anulada')}</Tag>
+            ) : (
+                <Button size="small" danger style={{ minHeight: 32 }} onClick={() => { setAction({ kind: 'payment', id: p.id }); setReason(''); }}>
+                    {t('payables.voidPayment')}
+                </Button>
+            ),
+        } as ColumnsType<VendorPayment>[number]] : []),
+    ];
+
+    return (
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            <Input
+                type="date"
+                value={`${month}-01`}
+                onChange={e => { if (e.target.value) setMonth(e.target.value.slice(0, 7)); }}
+                aria-label={t('payables.history.month')}
+                style={{ width: 170, minHeight: 44 }}
+            />
+
+            <Card size="small" title={t('payables.history.bills')}>
+                <Table<VendorBillRow>
+                    rowKey="id"
+                    size="small"
+                    columns={billColumns}
+                    dataSource={closedBills}
+                    pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
+                    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} /> }}
+                />
+            </Card>
+
+            <Card size="small" title={t('payables.history.payments')}>
+                <Table<VendorPayment>
+                    rowKey="id"
+                    size="small"
+                    loading={loading}
+                    columns={paymentColumns}
+                    dataSource={payments}
+                    pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
+                    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} /> }}
+                />
+            </Card>
+
+            <Modal
+                open={action !== null}
+                title={action?.kind === 'bill' ? t('payables.void') : t('payables.voidPayment')}
+                onOk={() => void runAction()}
+                onCancel={() => setAction(null)}
+                okText={t('payables.void')}
+                okButtonProps={{ danger: true, loading: acting, disabled: !reason.trim() }}
+                cancelText={t('sales.history.close')}
+            >
+                <Text strong style={{ display: 'block', marginBottom: 6 }}>{t('payables.voidReason')} *</Text>
+                <Input.TextArea rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={400} autoFocus />
+            </Modal>
+        </Space>
+    );
+};
+
+// ---------------- Proveedores ----------------
+
+interface VendorsTabProps {
+    vendors: Vendor[];
+    onChanged: () => Promise<void>;
+}
+
+const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
+    const { t } = useLanguage();
+    const { activeClient } = useClient();
+    const clientId = activeClient?.id ?? '';
+    const [editing, setEditing] = useState<Vendor | null>(null);
+    const [draft, setDraft] = useState<Partial<Vendor>>({});
+    const [payment, setPayment] = useState<VendorPaymentInfoInput | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [creating, setCreating] = useState(false);
+    const [newVendor, setNewVendor] = useState({ name: '', credit_days: 0 });
+
+    const openEdit = async (vendor: Vendor) => {
+        setEditing(vendor);
+        setDraft({ ...vendor });
+        const info = await getVendorPaymentInfo(vendor.id).catch(() => null);
+        setPayment(info ? { ...info } : {
+            vendor_id: vendor.id, method: 'transferencia', phone: '', email: '', sinpe: '', sinpe_name: '',
+            bank: '', iban_crc: '', iban_usd: '', account_name: '', holder_id: '', notes: '',
+        });
+    };
+
+    const handleCreate = async () => {
+        if (!newVendor.name.trim() || creating) return;
+        setCreating(true);
+        try {
+            await createVendor(clientId, { name: newVendor.name, credit_days: newVendor.credit_days });
+            message.success(t('payables.vendors.saved'));
+            setNewVendor({ name: '', credit_days: 0 });
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    const handleSave = async () => {
+        if (!editing || saving) return;
+        setSaving(true);
+        try {
+            await updateVendor(editing.id, {
+                name: draft.name ?? editing.name,
+                legal_name: draft.legal_name ?? '',
+                tax_id: draft.tax_id ?? '',
+                credit_days: draft.credit_days ?? 0,
+                supplies: draft.supplies ?? '',
+                contact: draft.contact ?? '',
+                active: draft.active ?? true,
+                notes: draft.notes ?? '',
+            });
+            if (payment) await saveVendorPaymentInfo(payment);
+            message.success(t('payables.vendors.saved'));
+            setEditing(null);
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const missing = (() => {
+        if (!payment) return [];
+        const list: string[] = [];
+        if (payment.method === 'transferencia' && !payment.iban_crc.trim() && !payment.iban_usd.trim()) list.push(t('payables.vendors.missingIban'));
+        if (payment.method === 'sinpe' && !payment.sinpe.trim()) list.push(t('payables.vendors.missingSinpe'));
+        return list;
+    })();
+
+    const field = (label: string, key: keyof Vendor) => (
+        <Col xs={24} md={12}>
+            <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{label}</Text>
+            <Input
+                value={String(draft[key] ?? '')}
+                onChange={e => setDraft(prev => ({ ...prev, [key]: e.target.value }))}
+                maxLength={160}
+                {...inputProps}
+            />
+        </Col>
+    );
+
+    const paymentField = (label: string, key: keyof VendorPaymentInfoInput) => (
+        <Col xs={24} md={12}>
+            <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{label}</Text>
+            <Input
+                value={String(payment?.[key] ?? '')}
+                onChange={e => setPayment(prev => prev ? { ...prev, [key]: e.target.value } : prev)}
+                maxLength={200}
+                {...inputProps}
+            />
+        </Col>
+    );
+
+    return (
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            <Card size="small" title={t('payables.vendors.add')}>
+                <Space wrap>
+                    <Input
+                        value={newVendor.name}
+                        onChange={e => setNewVendor(prev => ({ ...prev, name: e.target.value }))}
+                        placeholder={t('payables.vendors.name')}
+                        style={{ minWidth: 220, minHeight: 44 }}
+                        maxLength={160}
+                    />
+                    <InputNumber
+                        min={0}
+                        max={365}
+                        controls={false}
+                        value={newVendor.credit_days}
+                        onChange={value => setNewVendor(prev => ({ ...prev, credit_days: value ?? 0 }))}
+                        style={{ minHeight: 44, width: 140 }}
+                        placeholder={t('payables.vendors.creditDays')}
+                    />
+                    <Button type="primary" loading={creating} disabled={!newVendor.name.trim() || creating} style={{ minHeight: 44 }} onClick={() => void handleCreate()}>
+                        {t('payables.vendors.add')}
+                    </Button>
+                </Space>
+            </Card>
+
+            <Table<Vendor>
+                rowKey="id"
+                size="small"
+                dataSource={vendors}
+                pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
+                columns={[
+                    { title: t('payables.vendors.name'), key: 'name', render: (_, v) => <Text style={{ fontSize: 13 }}>{v.name}</Text> },
+                    { title: t('payables.vendors.creditDays'), dataIndex: 'credit_days', key: 'credit', width: 110, render: (v: number) => <Text style={{ fontSize: 13 }}>{v}</Text> },
+                    { title: t('payables.vendors.contact'), dataIndex: 'contact', key: 'contact', render: (v: string) => <Text style={{ fontSize: 13 }}>{v || '—'}</Text> },
+                    {
+                        title: t('payables.vendors.active'), key: 'active', width: 90,
+                        render: (_, v) => <Tag color={v.active ? 'green' : 'default'}>{v.active ? t('payables.vendors.active') : t('payables.vendors.inactive')}</Tag>,
+                    },
+                    {
+                        title: '', key: 'actions', width: 90,
+                        render: (_, v) => <Button size="small" style={{ minHeight: 32 }} onClick={() => void openEdit(v)}>{t('waste.edit')}</Button>,
+                    },
+                ]}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} /> }}
+            />
+
+            <Modal
+                open={editing !== null}
+                title={editing?.name}
+                onOk={() => void handleSave()}
+                onCancel={() => setEditing(null)}
+                okText={t('payables.vendors.save')}
+                okButtonProps={{ loading: saving }}
+                cancelText={t('sales.history.close')}
+                width={720}
+            >
+                <Row gutter={[12, 12]}>
+                    {field(t('payables.vendors.name'), 'name')}
+                    {field(t('payables.vendors.legalName'), 'legal_name')}
+                    {field(t('payables.vendors.taxId'), 'tax_id')}
+                    {field(t('payables.vendors.supplies'), 'supplies')}
+                    {field(t('payables.vendors.contact'), 'contact')}
+                    <Col xs={24} md={12}>
+                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.vendors.creditDays')}</Text>
+                        <InputNumber
+                            min={0}
+                            max={365}
+                            controls={false}
+                            value={draft.credit_days ?? 0}
+                            onChange={value => setDraft(prev => ({ ...prev, credit_days: value ?? 0 }))}
+                            style={{ width: '100%', minHeight: 44 }}
+                        />
+                    </Col>
+                </Row>
+                <Space style={{ marginTop: 8 }}>
+                    <Switch checked={draft.active ?? true} onChange={value => setDraft(prev => ({ ...prev, active: value }))} />
+                    <Text style={{ fontSize: 13 }}>{t('payables.vendors.active')}</Text>
+                </Space>
+
+                <Title level={5} style={{ marginTop: 16, marginBottom: 8 }}>{t('payables.vendors.paymentData')}</Title>
+                {missing.length > 0 && (
+                    <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 8 }}
+                        message={formatTranslation(t('payables.vendors.missingData'), { fields: missing.join(', ') })}
+                    />
+                )}
+                {payment && (
+                    <Row gutter={[12, 12]}>
+                        <Col xs={24} md={12}>
+                            <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.payment.method')}</Text>
+                            <Select
+                                value={payment.method}
+                                onChange={value => setPayment(prev => prev ? { ...prev, method: value } : prev)}
+                                style={{ width: '100%', minHeight: 44 }}
+                                options={METHODS.map(m => ({ value: m, label: t(`payables.method.${m}` as TranslationKey) }))}
+                            />
+                        </Col>
+                        {paymentField(t('payables.payment.phone'), 'phone')}
+                        {paymentField(t('payables.payment.email'), 'email')}
+                        {paymentField(t('payables.payment.sinpe'), 'sinpe')}
+                        {paymentField(t('payables.payment.sinpeName'), 'sinpe_name')}
+                        {paymentField(t('payables.payment.bank'), 'bank')}
+                        {paymentField(t('payables.payment.ibanCrc'), 'iban_crc')}
+                        {paymentField(t('payables.payment.ibanUsd'), 'iban_usd')}
+                        {paymentField(t('payables.payment.accountName'), 'account_name')}
+                        {paymentField(t('payables.payment.holderId'), 'holder_id')}
+                    </Row>
+                )}
+            </Modal>
+        </Space>
+    );
+};
+
+// ---------------- Gastos fijos ----------------
+
+interface ExpensesTabProps {
+    data: SharedData;
+    today: string;
+    onChanged: () => Promise<void>;
+}
+
+const ExpensesTab: React.FC<ExpensesTabProps> = ({ data, today, onChanged }) => {
+    const { t, language } = useLanguage();
+    const { activeClient } = useClient();
+    const clientId = activeClient?.id ?? '';
+    const [payTarget, setPayTarget] = useState<FixedExpense | null>(null);
+    const [payAmount, setPayAmount] = useState<number | null>(null);
+    const [payDate, setPayDate] = useState(today);
+    const [payMethod, setPayMethod] = useState<PayMethod>('transferencia');
+    const [reference, setReference] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [adding, setAdding] = useState(false);
+    const [draft, setDraft] = useState<{ concept: string; payee: string; currency: Currency; amount: number | null; frequency: FixedExpense['frequency'] }>({
+        concept: '', payee: '', currency: 'CRC', amount: null, frequency: 'mensual',
+    });
+
+    const period = `${today.slice(0, 7)}-01`;
+    const paidByExpense = useMemo(() => {
+        const map = new Map<string, FixedExpensePayment>();
+        data.expensePayments.forEach(payment => map.set(payment.expense_id, payment));
+        return map;
+    }, [data.expensePayments]);
+
+    const handleAdd = async () => {
+        if (!draft.concept.trim() || adding) return;
+        setAdding(true);
+        try {
+            await createFixedExpense(clientId, {
+                concept: draft.concept,
+                payee: draft.payee,
+                currency: draft.currency,
+                amount: draft.amount,
+                frequency: draft.frequency,
+                pay_day: '',
+                active: true,
+                notes: '',
+            });
+            message.success(t('payables.expenses.saved'));
+            setDraft({ concept: '', payee: '', currency: 'CRC', amount: null, frequency: 'mensual' });
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setAdding(false);
+        }
+    };
+
+    const handlePay = async () => {
+        if (!payTarget || saving) return;
+        const amount = payAmount ?? payTarget.amount ?? 0;
+        if (amount <= 0) return;
+        setSaving(true);
+        try {
+            await registerFixedExpensePayment({
+                client_id: clientId,
+                expense_id: payTarget.id,
+                period,
+                paid_date: payDate,
+                amount,
+                method: payMethod,
+                reference: reference.trim(),
+                notes: '',
+            });
+            message.success(t('payables.expenses.paidDone'));
+            setPayTarget(null);
+            setPayAmount(null);
+            setReference('');
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDeletePayment = async (id: string) => {
+        try {
+            await deleteFixedExpensePayment(id);
+            await onChanged();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(payableErrorKey(cause)));
+        }
+    };
+
+    const money = (value: number, currency: Currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
+
+    return (
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            <Card size="small" title={t('payables.expenses.add')}>
+                <Row gutter={[12, 12]}>
+                    <Col xs={24} md={8}>
+                        <Input value={draft.concept} onChange={e => setDraft(p => ({ ...p, concept: e.target.value }))} placeholder={t('payables.expenses.concept')} maxLength={160} {...inputProps} />
+                    </Col>
+                    <Col xs={24} md={6}>
+                        <Input value={draft.payee} onChange={e => setDraft(p => ({ ...p, payee: e.target.value }))} placeholder={t('payables.expenses.payee')} maxLength={160} {...inputProps} />
+                    </Col>
+                    <Col xs={12} md={4}>
+                        <Select
+                            value={draft.currency}
+                            onChange={value => setDraft(p => ({ ...p, currency: value }))}
+                            style={{ width: '100%', minHeight: 44 }}
+                            options={[{ value: 'CRC', label: 'CRC' }, { value: 'USD', label: 'USD' }]}
+                        />
+                    </Col>
+                    <Col xs={12} md={4}>
+                        <InputNumber min={0} precision={2} controls={false} value={draft.amount} onChange={value => setDraft(p => ({ ...p, amount: value }))} placeholder={t('payables.expenses.variable')} style={{ width: '100%', minHeight: 44 }} />
+                    </Col>
+                    <Col xs={24} md={2}>
+                        <Button type="primary" loading={adding} disabled={!draft.concept.trim() || adding} style={{ minHeight: 44, width: '100%' }} onClick={() => void handleAdd()}>
+                            +
+                        </Button>
+                    </Col>
+                </Row>
+            </Card>
+
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                {data.expenses.length === 0 ? (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} />
+                ) : data.expenses.map(expense => {
+                    const paid = paidByExpense.get(expense.id);
+                    return (
+                        <Card key={expense.id} size="small" style={{ borderRadius: 10 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                                <div>
+                                    <Text strong style={{ fontSize: 14 }}>{expense.concept}</Text>
+                                    {expense.payee && <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>{expense.payee}</Text>}
+                                    <div>
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            {expense.amount === null ? t('payables.expenses.variable') : money(expense.amount, expense.currency)}
+                                            {' · '}{t(`payables.expenses.freq.${expense.frequency}` as TranslationKey)}
+                                        </Text>
+                                    </div>
+                                </div>
+                                <Space wrap size={[6, 6]}>
+                                    {paid ? (
+                                        <>
+                                            <Tag color="green">{t('payables.expenses.paid')} · {paid.paid_date}</Tag>
+                                            <Button size="small" danger style={{ minHeight: 36 }} onClick={() => void handleDeletePayment(paid.id)}>
+                                                {t('payables.expenses.deletePayment')}
+                                            </Button>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Tag>{t('payables.expenses.pending')}</Tag>
+                                            <Button
+                                                size="small"
+                                                type="primary"
+                                                style={{ minHeight: 36 }}
+                                                onClick={() => {
+                                                    setPayTarget(expense);
+                                                    setPayAmount(expense.amount);
+                                                    setPayDate(today);
+                                                }}
+                                            >
+                                                {t('payables.expenses.registerPayment')}
+                                            </Button>
+                                        </>
+                                    )}
+                                </Space>
+                            </div>
+                        </Card>
+                    );
+                })}
+            </Space>
+
+            <Modal
+                open={payTarget !== null}
+                title={payTarget?.concept}
+                onOk={() => void handlePay()}
+                onCancel={() => setPayTarget(null)}
+                okText={t('payables.expenses.registerPayment')}
+                okButtonProps={{ loading: saving }}
+                cancelText={t('sales.history.close')}
+            >
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    <div>
+                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.expenses.payAmount')}</Text>
+                        <InputNumber min={0} precision={2} controls={false} value={payAmount} onChange={value => setPayAmount(value)} style={{ width: '100%', minHeight: 44 }} />
+                    </div>
+                    <Row gutter={[12, 12]}>
+                        <Col xs={24} md={8}>
+                            <Input type="date" value={payDate} max={today} onChange={e => setPayDate(e.target.value || today)} aria-label={t('payables.pay.date')} {...inputProps} />
+                        </Col>
+                        <Col xs={24} md={8}>
+                            <Select
+                                value={payMethod}
+                                onChange={value => setPayMethod(value)}
+                                style={{ width: '100%', minHeight: 44 }}
+                                options={METHODS.map(m => ({ value: m, label: t(`payables.method.${m}` as TranslationKey) }))}
+                            />
+                        </Col>
+                        <Col xs={24} md={8}>
+                            <Input value={reference} onChange={e => setReference(e.target.value)} placeholder={t('payables.pay.reference')} maxLength={120} {...inputProps} />
+                        </Col>
+                    </Row>
+                </Space>
+            </Modal>
+        </Space>
+    );
+};
+
+// ---------------- Impresión del estado de cuenta ----------------
+
+interface StatementPrintViewProps {
+    vendorName: string;
+    rows: VendorBillRow[];
+}
+
+const StatementPrintView: React.FC<StatementPrintViewProps> = ({ vendorName, rows }) => {
+    const { t, language } = useLanguage();
+    const money = (value: number, currency: Currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
+
+    return (
+        <div className="print-only" style={{ fontFamily: 'Arial, sans-serif', color: '#000', padding: 20 }}>
+            <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>
+                {formatTranslation(t('payables.statement.title'), { vendor: vendorName })}
+            </div>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                <thead>
+                    <tr>
+                        {[t('payables.col.invoice'), t('payables.col.issue'), t('payables.col.due'), t('payables.col.total'), t('payables.col.paid'), t('payables.col.balance'), t('payables.col.state')].map(header => (
+                            <th key={header} style={{ border: '1px solid #000', padding: '6px 8px', textAlign: 'left' }}>{header}</th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map(row => (
+                        <tr key={row.id}>
+                            <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{row.invoice_number}</td>
+                            <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{row.issue_date}</td>
+                            <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{row.due_date}</td>
+                            <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{money(row.total, row.currency)}</td>
+                            <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{money(row.paid, row.currency)}</td>
+                            <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{money(row.balance, row.currency)}</td>
+                            <td style={{ border: '1px solid #000', padding: '6px 8px' }}>
+                                {t(`payables.state.${row.state}` as TranslationKey)}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+};
+
+export default Payables;
