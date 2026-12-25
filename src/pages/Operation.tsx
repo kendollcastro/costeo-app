@@ -40,6 +40,7 @@ import {
     buildSalesMetrics,
     isSyncStale,
     latestSyncedAt,
+    sumSales,
 } from '../domain/ventas/metrics';
 import { buildPaymentBreakdown } from '../domain/ventas/breakdowns';
 import { getSalesRangeData, syncInvuSales, type SalesRangeData } from '../services/invuSales';
@@ -147,7 +148,10 @@ const Operation: React.FC = () => {
         try {
             const [current, previous] = await Promise.all([
                 getSalesRangeData(clientId, range.startDay, range.endDay),
-                getSalesRangeData(clientId, range.comparisonStartDay, range.comparisonEndDay),
+                // Sin días completos no hay comparación (lunes, día 1, "Hoy").
+                range.completeDays > 0
+                    ? getSalesRangeData(clientId, range.comparisonStartDay, range.comparisonEndDay)
+                    : Promise.resolve(EMPTY_RANGE),
             ]);
             if (requestId !== requestRef.current) return;
             setData({ current, previous });
@@ -159,16 +163,25 @@ const Operation: React.FC = () => {
         } finally {
             if (requestId === requestRef.current) setLoading(false);
         }
-    }, [clientId, range.startDay, range.endDay, range.comparisonStartDay, range.comparisonEndDay]);
+    }, [clientId, range.startDay, range.endDay, range.comparisonStartDay, range.comparisonEndDay, range.completeDays]);
 
     useEffect(() => {
         void load();
     }, [load]);
 
-    const metrics = useMemo(
-        () => buildSalesMetrics(data?.current.sales ?? [], data?.previous.sales ?? []),
+    // Los totales incluyen hoy; la comparación usa solo días completos
+    // (hasta ayer) en ambos periodos.
+    const totals = useMemo(
+        () => sumSales(data?.current.sales ?? []),
         [data]
     );
+    const changes = useMemo(() => {
+        if (range.completeDays === 0) return buildSalesMetrics([], []).changes;
+        const completeCurrent = (data?.current.sales ?? []).filter(
+            row => row.day <= range.currentComparisonEndDay
+        );
+        return buildSalesMetrics(completeCurrent, data?.previous.sales ?? []).changes;
+    }, [data, range.completeDays, range.currentComparisonEndDay]);
     const daily = useMemo(
         () => buildDailyNetSeries(data?.current.sales ?? [], range.startDay, range.endDay),
         [data, range.startDay, range.endDay]
@@ -194,10 +207,10 @@ const Operation: React.FC = () => {
         locale
     );
 
-    const hasCurrentData = metrics.current.daysWithData > 0;
+    const hasCurrentData = totals.daysWithData > 0;
 
     const kpiCards = useMemo<KpiCardSpec[]>(() => {
-        const { current, changes } = metrics;
+        const current = totals;
         const money = (value: number) => formatMoney(value, currency, language);
         return [
             {
@@ -239,7 +252,7 @@ const Operation: React.FC = () => {
                 change: changes.creditNotesNet,
             },
         ];
-    }, [metrics, currency, language, locale, hasCurrentData, t]);
+    }, [totals, changes, currency, language, locale, hasCurrentData, t]);
 
     const handleSync = async () => {
         if (!clientId || syncing || !canSync) return;
@@ -373,7 +386,7 @@ const Operation: React.FC = () => {
                     </Text>
                 </div>
 
-                {stale && (
+                {syncedAt && stale && (
                     <Alert type="warning" showIcon message={t('sales.staleWarning')} />
                 )}
             </div>
@@ -403,7 +416,12 @@ const Operation: React.FC = () => {
                                             <Text
                                                 style={{
                                                     fontSize: 12,
-                                                    color: card.change >= 0 ? '#16A34A' : '#DC2626',
+                                                    // En notas de crédito bajar es bueno (verde).
+                                                    color: (card.key === 'creditNotes'
+                                                        ? card.change <= 0
+                                                        : card.change >= 0)
+                                                        ? '#16A34A'
+                                                        : '#DC2626',
                                                 }}
                                             >
                                                 {`${card.change >= 0 ? '+' : ''}${card.change}% `}

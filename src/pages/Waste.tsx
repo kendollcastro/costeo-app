@@ -41,6 +41,7 @@ import { resolveSalesPeriod, todayInCostaRica, type SalesPeriodKey } from '../do
 import { sumSales } from '../domain/ventas/metrics';
 import { getDailySales } from '../services/invuSales';
 import {
+    displayPrice,
     estimateCost,
     formatQuantity,
     inputUnitsForBase,
@@ -112,7 +113,7 @@ const emptyForm = (today: string, kind: WasteKind = 'ingredient'): EntryFormStat
     kind,
     item: null,
     quantity: null,
-    unit: 'g',
+    unit: kind === 'menu_item' ? 'u' : 'g',
     reason: null,
     notes: '',
     day: today,
@@ -505,12 +506,21 @@ const RegisterTab: React.FC<WasteProps> = ({
                     value={form.kind}
                     onChange={value => {
                         const kind = value as WasteKind;
-                        setForm(prev => ({
-                            ...prev,
-                            kind,
-                            item: prev.item && prev.item.kind === kind ? prev.item : null,
-                            unit: 'g',
-                        }));
+                        setForm(prev => {
+                            const keptItem = prev.item && prev.item.kind === kind ? prev.item : null;
+                            return {
+                                ...prev,
+                                kind,
+                                item: keptItem,
+                                // Sin producto elegido: "u" para platos y "g" para ingredientes;
+                                // con producto (si se conserva) manda su unidad base.
+                                unit: keptItem
+                                    ? keptItem.unit
+                                    : kind === 'menu_item'
+                                        ? 'u'
+                                        : 'g',
+                            };
+                        });
                     }}
                     options={[
                         { label: t('waste.kind.ingredient'), value: 'ingredient' },
@@ -556,8 +566,8 @@ const RegisterTab: React.FC<WasteProps> = ({
                                         </span>
                                         <span style={{ fontSize: 12, flexShrink: 0 }}>
                                             {formatTranslation(t('waste.item.unitCost'), {
-                                                cost: formatMoney(item.unit_cost, currency, language),
-                                                unit: formatQuantity(1000, item.unit, language).replace(/^[\d.,\s]+/, ''),
+                                                cost: formatMoney(displayPrice(item.unit_cost, item.unit).amount, currency, language),
+                                                unit: t(displayPrice(item.unit_cost, item.unit).unitLabelKey),
                                             })}
                                         </span>
                                     </span>
@@ -594,8 +604,8 @@ const RegisterTab: React.FC<WasteProps> = ({
                     <div>
                         <Text type="secondary" style={{ fontSize: 12 }}>
                             {formatTranslation(t('waste.item.unitCost'), {
-                                cost: formatMoney(form.item.unit_cost, currency, language),
-                                unit: formatQuantity(1000, form.item.unit, language).replace(/^[\d.,\s]+/, ''),
+                                cost: formatMoney(displayPrice(form.item.unit_cost, form.item.unit).amount, currency, language),
+                                unit: t(displayPrice(form.item.unit_cost, form.item.unit).unitLabelKey),
                             })}
                             {form.item.code ? ` · ${form.item.code}` : ''}
                         </Text>
@@ -627,7 +637,7 @@ const RegisterTab: React.FC<WasteProps> = ({
                         value={form.unit}
                         onChange={value => setForm(prev => ({ ...prev, unit: value }))}
                         style={{ width: '100%', minHeight: 44 }}
-                        options={inputUnitsForBase(form.item?.unit ?? 'g').map(unit => ({
+                        options={inputUnitsForBase(form.item?.unit ?? (form.kind === 'menu_item' ? 'u' : 'g')).map(unit => ({
                             label: unit,
                             value: unit,
                         }))}

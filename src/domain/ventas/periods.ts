@@ -20,6 +20,15 @@ export interface SalesPeriodRange {
     inProgress: boolean;
     totalDays: number;
     elapsedDays: number;
+    /**
+     * Días completos del periodo (hasta ayer si está en curso). La comparación
+     * usa solo estos días en ambos periodos; el total mostrado incluye hoy.
+     * 0 = sin comparación (p. ej. lunes en "Esta semana" o el día 1 en "Este
+     * mes"); el periodo "Hoy" tampoco lleva porcentaje.
+     */
+    completeDays: number;
+    /** Hasta qué día del periodo actual entra en la comparación (ayer si está en curso). */
+    currentComparisonEndDay: string;
     comparisonStartDay: string;
     comparisonEndDay: string;
     includesToday: boolean;
@@ -90,7 +99,18 @@ const buildRange = (
             : daysBetweenInclusive(startDay, todayISO < endDay ? todayISO : endDay))
         : totalDays;
 
-    const comparisonDays = inProgress && elapsedDays > 0 ? elapsedDays : totalDays;
+    // La comparación usa solo días completos (hasta ayer) en ambos periodos;
+    // el total del periodo sigue incluyendo hoy. "Hoy" no tiene días
+    // completos propios: nunca lleva porcentaje.
+    const completeDays = key === 'today'
+        ? 0
+        : inProgress
+            ? Math.max(0, elapsedDays - 1)
+            : totalDays;
+    const currentComparisonEndDay = inProgress && completeDays < totalDays
+        ? addDays(startDay, completeDays - 1)
+        : endDay;
+    const windowDays = Math.max(1, completeDays);
 
     let comparisonStartDay: string;
     let comparisonEndDay: string;
@@ -100,17 +120,23 @@ const buildRange = (
         comparisonEndDay = prevEnd;
         comparisonStartDay = startOfMonth(prevEnd);
     } else if (key === 'this_week') {
-        // Misma cantidad de días transcurridos de la semana anterior (lunes a domingo).
+        // Mismos días completos de la semana anterior (lunes a domingo).
         comparisonStartDay = addDays(startDay, -7);
-        comparisonEndDay = addDays(comparisonStartDay, Math.max(0, comparisonDays - 1));
+        comparisonEndDay = addDays(comparisonStartDay, windowDays - 1);
     } else if (key === 'this_month') {
         const prevEnd = previousMonthEnd(startDay);
         comparisonStartDay = startOfMonth(prevEnd);
-        const candidateEnd = addDays(comparisonStartDay, Math.max(0, comparisonDays - 1));
+        const candidateEnd = addDays(comparisonStartDay, windowDays - 1);
         comparisonEndDay = candidateEnd < prevEnd ? candidateEnd : prevEnd;
     } else {
         comparisonEndDay = addDays(startDay, -1);
-        comparisonStartDay = addDays(comparisonEndDay, -(Math.max(1, comparisonDays) - 1));
+        comparisonStartDay = addDays(comparisonEndDay, -(windowDays - 1));
+    }
+
+    if (completeDays === 0) {
+        // Sin días completos no hay comparación: ventana de un día solo de
+        // referencia (no se consulta ni se muestra porcentaje).
+        comparisonEndDay = comparisonStartDay;
     }
 
     return {
@@ -120,6 +146,8 @@ const buildRange = (
         inProgress,
         totalDays,
         elapsedDays,
+        completeDays,
+        currentComparisonEndDay,
         comparisonStartDay,
         comparisonEndDay,
         includesToday,

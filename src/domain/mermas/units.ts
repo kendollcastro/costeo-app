@@ -1,4 +1,5 @@
 import type { WasteBaseUnit } from '../../types';
+import type { TranslationKey } from '../../i18n/translations';
 import { round2 } from '../../utils/currency';
 
 /**
@@ -81,6 +82,23 @@ export const formatQuantity = (
     return `${formatNumber(value, language)} ${baseUnit}`;
 };
 
-/** Unidades para mostrar junto a un costo: kg si el precio es por gramo, etc. */
-export const displayUnitLabel = (baseUnit: WasteBaseUnit, language: 'en' | 'es' = 'es'): string =>
-    formatQuantity(1000, baseUnit, language).replace(/^[\d.,\s]+/, '') || baseUnit;
+/**
+ * Precio para mostrar por producto. El catálogo guarda el costo por unidad
+ * base (g, ml o u): por gramo se muestra por kg (×1000), por mililitro por
+ * litro (×1000) y por unidad tal cual. Solo afecta el texto: el costo que se
+ * estima y se guarda sigue usando estimateCost con la unidad base.
+ */
+export const displayPrice = (
+    unitCost: number,
+    baseUnit: WasteBaseUnit
+): { amount: number; unitLabelKey: TranslationKey } => {
+    const cost = Number.isFinite(unitCost) ? unitCost : 0;
+    switch (baseUnit) {
+        case 'g':
+            return { amount: round2(cost * 1000), unitLabelKey: 'waste.unitPrint.kg' };
+        case 'ml':
+            return { amount: round2(cost * 1000), unitLabelKey: 'waste.unitPrint.L' };
+        case 'u':
+            return { amount: round2(cost), unitLabelKey: 'waste.unitPrint.u' };
+    }
+};

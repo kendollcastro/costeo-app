@@ -12,10 +12,13 @@ describe('sales periods', () => {
     it('resolves preset periods in Costa Rica calendar', () => {
         const today = '2026-12-23'; // miércoles
 
+        // "Hoy" no lleva porcentaje: sin días completos propios.
         expect(resolveSalesPeriod('today', today)).toMatchObject({
             startDay: '2026-12-23',
             endDay: '2026-12-23',
             inProgress: true,
+            completeDays: 0,
+            currentComparisonEndDay: '2026-12-22',
             includesToday: true,
             comparisonStartDay: '2026-12-22',
             comparisonEndDay: '2026-12-22',
@@ -29,6 +32,8 @@ describe('sales periods', () => {
             comparisonEndDay: '2026-12-21',
         });
 
+        // Miércoles: la comparación usa solo días completos (lunes y martes)
+        // en ambos periodos; el total sigue incluyendo hoy.
         const thisWeek = resolveSalesPeriod('this_week', today);
         expect(thisWeek).toMatchObject({
             startDay: '2026-12-21',
@@ -36,9 +41,11 @@ describe('sales periods', () => {
             inProgress: true,
             totalDays: 7,
             elapsedDays: 3,
+            completeDays: 2,
+            currentComparisonEndDay: '2026-12-22',
             includesToday: true,
             comparisonStartDay: '2026-12-14',
-            comparisonEndDay: '2026-12-16',
+            comparisonEndDay: '2026-12-15',
         });
 
         expect(resolveSalesPeriod('last_week', today)).toMatchObject({
@@ -54,8 +61,10 @@ describe('sales periods', () => {
             endDay: '2026-12-31',
             inProgress: true,
             elapsedDays: 23,
+            completeDays: 22,
+            currentComparisonEndDay: '2026-12-22',
             comparisonStartDay: '2026-11-01',
-            comparisonEndDay: '2026-11-23',
+            comparisonEndDay: '2026-11-22',
         });
 
         expect(resolveSalesPeriod('last_month', today)).toMatchObject({
@@ -67,13 +76,46 @@ describe('sales periods', () => {
         });
     });
 
-    it('compares an in-progress custom period only for elapsed days', () => {
+    it('compares an in-progress custom period only for complete days (up to yesterday)', () => {
         const range = resolveSalesPeriod('custom', '2026-12-23', '2026-12-10', '2026-12-25');
         expect(range.inProgress).toBe(true);
         expect(range.elapsedDays).toBe(14);
-        expect(range.comparisonStartDay).toBe('2026-11-26');
+        expect(range.completeDays).toBe(13);
+        expect(range.currentComparisonEndDay).toBe('2026-12-22');
+        expect(range.comparisonStartDay).toBe('2026-11-27');
         expect(range.comparisonEndDay).toBe('2026-12-09');
         expect(range.includesToday).toBe(true);
+    });
+
+    it('has no complete days on Monday (this_week) or on day 1 (this_month)', () => {
+        // Lunes 2026-12-21: la semana recién empezó, todavía no hay día completo.
+        const mondayWeek = resolveSalesPeriod('this_week', '2026-12-21');
+        expect(mondayWeek.startDay).toBe('2026-12-21');
+        expect(mondayWeek.elapsedDays).toBe(1);
+        expect(mondayWeek.completeDays).toBe(0);
+        expect(mondayWeek.currentComparisonEndDay).toBe('2026-12-20');
+        expect(mondayWeek.comparisonStartDay <= mondayWeek.comparisonEndDay).toBe(true);
+
+        // Domingo 2026-12-27: seis días completos (lunes a sábado).
+        const sundayWeek = resolveSalesPeriod('this_week', '2026-12-27');
+        expect(sundayWeek.completeDays).toBe(6);
+        expect(sundayWeek.currentComparisonEndDay).toBe('2026-12-26');
+        expect(sundayWeek.comparisonStartDay).toBe('2026-12-14');
+        expect(sundayWeek.comparisonEndDay).toBe('2026-12-19');
+
+        // Día 1 del mes: todavía no hay día completo en "Este mes".
+        const firstOfMonth = resolveSalesPeriod('this_month', '2027-01-01');
+        expect(firstOfMonth.startDay).toBe('2027-01-01');
+        expect(firstOfMonth.elapsedDays).toBe(1);
+        expect(firstOfMonth.completeDays).toBe(0);
+        expect(firstOfMonth.currentComparisonEndDay).toBe('2026-12-31');
+
+        // Día 2: un solo día completo (el 1.º) contra el 1.º del mes anterior.
+        const secondOfMonth = resolveSalesPeriod('this_month', '2027-01-02');
+        expect(secondOfMonth.completeDays).toBe(1);
+        expect(secondOfMonth.currentComparisonEndDay).toBe('2027-01-01');
+        expect(secondOfMonth.comparisonStartDay).toBe('2026-12-01');
+        expect(secondOfMonth.comparisonEndDay).toBe('2026-12-01');
     });
 
     it('uses a complete custom period with the same number of previous days', () => {

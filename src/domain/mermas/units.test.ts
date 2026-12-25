@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     baseUnitOf,
+    displayPrice,
     estimateCost,
     formatQuantity,
     inputUnitsForBase,
@@ -43,6 +44,14 @@ describe('waste units', () => {
         expect(formatQuantity(750, 'ml')).toBe('750 ml');
         expect(formatQuantity(2, 'u')).toBe('2');
         expect(formatQuantity(1500, 'g', 'en')).toBe('1.5 kg');
+    });
+
+    it('converts the displayed price: per gram to per kg, per ml to per L, per unit as is', () => {
+        expect(displayPrice(2.5, 'g')).toEqual({ amount: 2500, unitLabelKey: 'waste.unitPrint.kg' });
+        expect(displayPrice(0.8, 'ml')).toEqual({ amount: 800, unitLabelKey: 'waste.unitPrint.L' });
+        expect(displayPrice(1200, 'u')).toEqual({ amount: 1200, unitLabelKey: 'waste.unitPrint.u' });
+        expect(displayPrice(0, 'g')).toEqual({ amount: 0, unitLabelKey: 'waste.unitPrint.kg' });
+        expect(displayPrice(Number.NaN, 'ml')).toEqual({ amount: 0, unitLabelKey: 'waste.unitPrint.L' });
     });
 
     it('estimates the cost with round2', () => {
