@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { translations } from '../i18n/translations';
 import type { Language, TranslationKey } from '../i18n/translations';
 
@@ -15,6 +15,10 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const stored = localStorage.getItem('horizon_hill_lang') as Language;
         return stored === 'en' || stored === 'es' ? stored : 'en';
     });
+
+    useEffect(() => {
+        document.documentElement.lang = language;
+    }, [language]);
 
     const setLanguage = (lang: Language) => {
         setLanguageState(lang);

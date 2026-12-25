@@ -17,6 +17,7 @@ const Profitability = lazy(() => import('./pages/Profitability'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Clients = lazy(() => import('./pages/Clients'));
 const Login = lazy(() => import('./pages/Login'));
+const NewPassword = lazy(() => import('./pages/NewPassword'));
 const Pos = lazy(() => import('./pages/Pos'));
 const Operation = lazy(() => import('./pages/Operation'));
 const Personal = lazy(() => import('./pages/Personal'));
@@ -153,6 +154,7 @@ const App: React.FC = () => {
                 <Suspense fallback={<PageLoading />}>
                   <Routes>
                     <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
+                    <Route path="/nueva-contrasena" element={<NewPassword />} />
                     <Route path="/" element={<RequireAuth><MainLayout /></RequireAuth>}>
                       <Route index element={<HomeRedirect />} />
                       <Route path="clients" element={<NavGuard navPath="/clients"><Clients /></NavGuard>} />

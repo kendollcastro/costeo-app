@@ -4,6 +4,7 @@ import { MailOutlined, LockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { requestPasswordReset } from '../services/auth';
 
 const { Title, Text } = Typography;
 
@@ -11,7 +12,27 @@ const Login: React.FC = () => {
     const { t } = useLanguage();
     const { signIn } = useAuth();
     const navigate = useNavigate();
+    const [form] = Form.useForm();
     const [loading, setLoading] = useState(false);
+    const [resetting, setResetting] = useState(false);
+
+    const handleForgot = async () => {
+        const email = String(form.getFieldValue('email') ?? '').trim();
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            form.setFields([{ name: 'email', errors: [t('auth.required')] }]);
+            return;
+        }
+        setResetting(true);
+        try {
+            await requestPasswordReset(email);
+        } catch (cause) {
+            // Mismo mensaje exista o no la cuenta: no se revela si el correo tiene cuenta.
+            console.error('[Login] reset error:', cause);
+        } finally {
+            setResetting(false);
+        }
+        message.success(t('auth.forgotSent'));
+    };
 
     const onFinish = async (values: { email: string; password: string }) => {
         setLoading(true);
@@ -73,7 +94,7 @@ const Login: React.FC = () => {
                 <Title level={3} style={{ margin: '24px 0 4px', letterSpacing: '-0.02em' }}>{t('auth.welcome')}</Title>
                 <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>{t('auth.subtitle')}</Text>
 
-                <Form layout="vertical" onFinish={onFinish} requiredMark={false}>
+                <Form form={form} layout="vertical" onFinish={onFinish} requiredMark={false}>
                     <Form.Item
                         name="email"
                         label={t('auth.email')}
@@ -110,6 +131,16 @@ const Login: React.FC = () => {
                     >
                         {t('auth.signIn')}
                     </Button>
+
+                    <div style={{ textAlign: 'center', marginTop: 12 }}>
+                        <Button
+                            type="link"
+                            loading={resetting}
+                            onClick={() => void handleForgot()}
+                        >
+                            {t('auth.forgot')}
+                        </Button>
+                    </div>
                 </Form>
             </div>
         </div>

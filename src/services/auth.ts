@@ -92,6 +92,31 @@ export const signOut = async (): Promise<void> => {
     await supabase.auth.signOut();
 };
 
+/** Envía el correo de recuperación. La pantalla siempre muestra el mismo mensaje. */
+export const requestPasswordReset = async (email: string): Promise<void> => {
+    if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase is not configured');
+    }
+    const redirectTo = `${window.location.origin}/nueva-contrasena`;
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    if (error) throw new Error(error.message);
+};
+
+/** Verifica la contraseña actual reautenticando (sin cambiar la sesión si sale bien). */
+export const verifyCurrentPassword = async (email: string, currentPassword: string): Promise<boolean> => {
+    if (!isSupabaseConfigured || !supabase) return false;
+    const { error } = await supabase.auth.signInWithPassword({ email, password: currentPassword });
+    return !error;
+};
+
+export const updateMyPassword = async (newPassword: string): Promise<void> => {
+    if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase is not configured');
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw new Error(error.message);
+};
+
 export const onAuthStateChange = (callback: (session: AuthSession | null) => void): (() => void) => {
     if (!isSupabaseConfigured || !supabase) {
         return () => undefined;

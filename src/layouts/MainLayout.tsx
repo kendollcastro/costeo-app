@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Layout, Menu, Button, Avatar, Typography, theme as antTheme, Grid, Dropdown, List, Badge, Spin } from 'antd';
 import MobileNav from '../components/mobile/MobileNav';
+import ChangePasswordModal from '../components/auth/ChangePasswordModal';
+import AccountNoAccess from '../components/auth/AccountNoAccess';
 import type { MenuProps } from 'antd';
 import {
     MenuFoldOutlined,
@@ -9,6 +11,7 @@ import {
     BellOutlined,
     SearchOutlined,
     BankOutlined,
+    LockOutlined,
     LogoutOutlined,
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
@@ -99,11 +102,25 @@ const MainLayout: React.FC = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeClient?.language]);
 
+    const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+
     if (clientLoading || accessLoading) {
         return (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
                 <Spin size="large" />
             </div>
+        );
+    }
+
+    // Cuenta sin rol válido o sin restaurante asignado (no consultor).
+    if (session && (!session.user.role || (session.user.role !== 'consultant' && !activeClient))) {
+        return (
+            <AccountNoAccess
+                onSignOut={async () => {
+                    await signOut();
+                    navigate('/login');
+                }}
+            />
         );
     }
 
@@ -153,6 +170,12 @@ const MainLayout: React.FC = () => {
             disabled: true,
         },
         { type: 'divider' },
+        {
+            key: 'changePassword',
+            icon: <LockOutlined />,
+            label: t('auth.password.changeTitle'),
+            onClick: () => setChangePasswordOpen(true),
+        },
         {
             key: 'logout',
             icon: <LogoutOutlined />,
@@ -420,6 +443,11 @@ const MainLayout: React.FC = () => {
             </Layout>
 
             {isMobile && <MobileNav />}
+
+            <ChangePasswordModal
+                open={changePasswordOpen}
+                onClose={() => setChangePasswordOpen(false)}
+            />
 
 
         </Layout>

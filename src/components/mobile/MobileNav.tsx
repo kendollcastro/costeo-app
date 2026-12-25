@@ -4,8 +4,10 @@ import { Button, Drawer, Select, theme } from 'antd';
 import {
     AppstoreOutlined,
     CloseOutlined,
+    LockOutlined,
     LogoutOutlined,
 } from '@ant-design/icons';
+import ChangePasswordModal from '../auth/ChangePasswordModal';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClient } from '../../contexts/ClientContext';
@@ -29,6 +31,7 @@ const MobileNav: React.FC = () => {
     const { signOut } = useAuth();
     const { clients, activeClient, selectClient, loading: clientLoading } = useClient();
     const [moreOpen, setMoreOpen] = useState(false);
+    const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
     const shortcuts = useMemo(
         () => getMobileShortcuts(visibleOptions, role),
@@ -161,15 +164,29 @@ const MobileNav: React.FC = () => {
                 destroyOnHidden
                 styles={{ body: { padding: 16, display: 'flex', flexDirection: 'column', gap: 16 } }}
                 footer={(
-                    <Button
-                        block
-                        size="large"
-                        icon={<LogoutOutlined />}
-                        onClick={() => void handleSignOut()}
-                        style={{ minHeight: 44, height: 44, fontSize: 14 }}
-                    >
-                        {t('auth.signOut')}
-                    </Button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <Button
+                            block
+                            size="large"
+                            icon={<LockOutlined />}
+                            onClick={() => {
+                                closeDrawer();
+                                setChangePasswordOpen(true);
+                            }}
+                            style={{ minHeight: 44, height: 44, fontSize: 14 }}
+                        >
+                            {t('auth.password.changeTitle')}
+                        </Button>
+                        <Button
+                            block
+                            size="large"
+                            icon={<LogoutOutlined />}
+                            onClick={() => void handleSignOut()}
+                            style={{ minHeight: 44, height: 44, fontSize: 14 }}
+                        >
+                            {t('auth.signOut')}
+                        </Button>
+                    </div>
                 )}
             >
                 {role === 'consultant' && clients.length > 0 && (
@@ -244,6 +261,10 @@ const MobileNav: React.FC = () => {
                     ))}
                 </div>
             </Drawer>
+            <ChangePasswordModal
+                open={changePasswordOpen}
+                onClose={() => setChangePasswordOpen(false)}
+            />
         </>
     );
 };
