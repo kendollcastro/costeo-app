@@ -38,8 +38,30 @@ export const SCHEDULE_STATUSES: readonly ScheduleStatus[] = ['draft', 'published
 /** Texto reservado para día libre en la grilla. */
 export const LIBRE = 'LIBRE';
 
+/**
+ * Día libre explícito. Una casilla vacía es otra cosa: se muestra "—" y no
+ * se guarda (no es LIBRE).
+ */
 export const isLibre = (label: string | null | undefined): boolean =>
-    !label || label.trim().toUpperCase() === LIBRE;
+    label?.trim().toUpperCase() === LIBRE;
+
+/** Estados fijos de la grilla, además de los turnos del catálogo. */
+export const FIXED_SHIFT_LABELS = ['LIBRE', 'VACACIONES', 'INCAPACIDAD', 'SG'] as const;
+
+/** Colores distintos y legibles para cada estado fijo. */
+export const FIXED_SHIFT_COLORS: Record<string, { bg: string; fg: string }> = {
+    LIBRE: { bg: '#EFF6FF', fg: '#1D4ED8' },
+    VACACIONES: { bg: '#ECFDF5', fg: '#065F46' },
+    INCAPACIDAD: { bg: '#FEF3C7', fg: '#92400E' },
+    SG: { bg: '#FEE2E2', fg: '#991B1B' },
+};
+
+export const fixedShiftColor = (
+    label: string | null | undefined
+): { bg: string; fg: string } | null => {
+    if (!label) return null;
+    return FIXED_SHIFT_COLORS[label.trim().toUpperCase()] ?? null;
+};
 
 /**
  * Catálogo inicial de turnos por área (Origen).

@@ -39,6 +39,8 @@ import type {
     ServicePeriod,
 } from '../types';
 import { getEmployees } from '../services/personal';
+import { getSgScheduleDays } from '../services/schedules';
+import { formatTranslation } from '../utils/planilla';
 import {
     approveServicePeriod,
     getServiceAttendance,
@@ -167,6 +169,7 @@ const ServiceBoard: React.FC = () => {
     const [employees, setEmployees] = useState<Employee[]>([]);
     const [daily, setDaily] = useState<ServiceChargeDaily[]>([]);
     const [attendance, setAttendance] = useState<AttendanceMap>({});
+    const [sgKeys, setSgKeys] = useState<Set<string>>(new Set());
     const [period, setPeriod] = useState<ServicePeriod | null>(null);
     const [payouts, setPayouts] = useState<ServicePayout[]>([]);
     const [loading, setLoading] = useState(true);
@@ -198,12 +201,13 @@ const ServiceBoard: React.FC = () => {
             const start = startDay;
             const end = servicePeriodEnd(start);
             const dayList = servicePeriodDates(start);
-            const [cfg, allEmployees, dailyRows, attendanceRows, periodRow] = await Promise.all([
+            const [cfg, allEmployees, dailyRows, attendanceRows, periodRow, sgRows] = await Promise.all([
                 getServiceConfig(clientId),
                 getEmployees(clientId),
                 getServiceDaily(clientId, start, end),
                 getServiceAttendance(clientId, start, end),
                 getServicePeriod(clientId, start, end),
+                getSgScheduleDays(clientId, start, end).catch(() => []),
             ]);
 
             let payoutRows: ServicePayout[] = [];
@@ -217,6 +221,7 @@ const ServiceBoard: React.FC = () => {
             setDaily(dailyRows);
             setPeriod(periodRow);
             setPayouts(payoutRows);
+            setSgKeys(new Set(sgRows.map(row => attendanceKey(row.employee_id, row.day))));
 
             const payoutEmployeeIds = new Set(payoutRows.map(row => row.employee_id));
             const eligible = allEmployees.filter(
@@ -285,6 +290,23 @@ const ServiceBoard: React.FC = () => {
 
     const periodStatus = period?.status ?? 'draft';
     const periodLocked = periodStatus === 'approved' || periodStatus === 'paid';
+
+    // SG en el horario publicado pero marcado en la asistencia: solo se avisa
+    // (nunca se cambia solo; "Desmarcar" deja el cambio listo para guardar).
+    const sgWarnings = useMemo(() => {
+        if (!canManage || periodLocked) return [];
+        const out: { employeeId: string; name: string; day: string }[] = [];
+        for (const employee of roster) {
+            for (const day of days) {
+                const key = attendanceKey(employee.id, day);
+                if (!sgKeys.has(key)) continue;
+                const cell = attendance[key] ?? DEFAULT_ATTENDANCE_CELL;
+                if (cell.outside || !cell.counts) continue;
+                out.push({ employeeId: employee.id, name: employeeDisplayName(employee), day });
+            }
+        }
+        return out;
+    }, [canManage, periodLocked, roster, days, sgKeys, attendance]);
 
     const reparto = useMemo(() => {
         const diasInput = days.map(day => ({
@@ -982,6 +1004,30 @@ const ServiceBoard: React.FC = () => {
                             )}
                         </Space>
                     </div>
+                    {sgWarnings.length > 0 && (
+                        <Space direction="vertical" size={8} style={{ width: '100%', marginBottom: 12 }}>
+                            {sgWarnings.map(warning => (
+                                <Alert
+                                    key={attendanceKey(warning.employeeId, warning.day)}
+                                    type="warning"
+                                    showIcon
+                                    message={formatTranslation(t('service.sgWarning'), {
+                                        name: warning.name,
+                                        day: formatServicePeriodDay(warning.day, locale),
+                                    })}
+                                    action={
+                                        <Button
+                                            size="small"
+                                            style={{ minHeight: 36 }}
+                                            onClick={() => updateAttendance(warning.employeeId, warning.day, { counts: false })}
+                                        >
+                                            {t('service.sgUnmark')}
+                                        </Button>
+                                    }
+                                />
+                            ))}
+                        </Space>
+                    )}
                     {roster.length === 0 ? (
                         <Empty
                             image={Empty.PRESENTED_IMAGE_SIMPLE}

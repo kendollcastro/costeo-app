@@ -1,7 +1,8 @@
 import React from 'react';
 import type { Employee } from '../../types';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { isLibre, LIBRE } from '../../domain/personal/constants';
+import { isLibre } from '../../domain/personal/constants';
+import { isEmptyShift, isFixedShiftState } from '../../domain/personal/hours';
 import { formatDayShort, formatWeekRange, weekDates } from '../../domain/personal/week';
 import { areaLabel, employeeDisplayName } from '../../utils/personal';
 
@@ -105,7 +106,23 @@ const SchedulePrintView: React.FC<Props> = ({
                                 )}
                             </td>
                             {days.map(day => {
-                                const label = entries[`${employee.id}|${day}`] || LIBRE;
+                                const rawLabel = entries[`${employee.id}|${day}`] ?? '';
+                                const empty = isEmptyShift(rawLabel);
+                                const fixed = !empty && isFixedShiftState(rawLabel)
+                                    ? rawLabel.trim().toUpperCase()
+                                    : null;
+                                const muted = empty || isLibre(rawLabel);
+                                const display = empty
+                                    ? '—'
+                                    : fixed === 'LIBRE'
+                                        ? t('schedules.libre')
+                                        : fixed === 'VACACIONES'
+                                            ? t('schedules.state.vacaciones')
+                                            : fixed === 'INCAPACIDAD'
+                                                ? t('schedules.state.incapacidad')
+                                                : fixed === 'SG'
+                                                    ? t('schedules.state.sg')
+                                                    : rawLabel;
                                 return (
                                     <td
                                         key={day}
@@ -113,11 +130,11 @@ const SchedulePrintView: React.FC<Props> = ({
                                             border: '1px solid #000',
                                             padding: '6px 4px',
                                             textAlign: 'center',
-                                            color: isLibre(label) ? '#555' : '#000',
-                                            fontWeight: isLibre(label) ? 400 : 600,
+                                            color: muted ? '#555' : '#000',
+                                            fontWeight: muted ? 400 : 600,
                                         }}
                                     >
-                                        {isLibre(label) ? t('schedules.libre') : label}
+                                        {display}
                                     </td>
                                 );
                             })}

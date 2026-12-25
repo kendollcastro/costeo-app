@@ -31,7 +31,8 @@ export const mapScheduleEntryRow = (row: Row): ScheduleEntry => ({
     schedule_id: asString(row.schedule_id),
     employee_id: asString(row.employee_id),
     day: asString(row.day).slice(0, 10),
-    shift_label: asString(row.shift_label, 'LIBRE'),
+    // Vacío es vacío ("—"): nunca se rellena con LIBRE.
+    shift_label: asString(row.shift_label),
 });
 
 export interface PublishedEntry extends ScheduleEntry {
@@ -109,16 +110,35 @@ export const getScheduleEntries = async (scheduleId: string): Promise<ScheduleEn
 
 export type EntryInput = Pick<ScheduleEntry, 'employee_id' | 'day' | 'shift_label'>;
 
+/**
+ * Guarda las casillas con turno y borra las que quedaron vacías.
+ * Una casilla vacía no se guarda como LIBRE: si ya existía, se elimina.
+ */
 export const saveScheduleEntries = async (
     scheduleId: string,
     entries: EntryInput[]
 ): Promise<ScheduleEntry[]> => {
-    if (entries.length === 0) return [];
-    const rows = entries.map(entry => ({
+    const toSave = entries.filter(entry => entry.shift_label.trim() !== '');
+    const toDelete = entries.filter(entry => entry.shift_label.trim() === '');
+
+    if (toDelete.length > 0) {
+        for (const entry of toDelete) {
+            const { error } = await db()
+                .from('schedule_entries')
+                .delete()
+                .eq('schedule_id', scheduleId)
+                .eq('employee_id', entry.employee_id)
+                .eq('day', entry.day);
+            if (error) throw new Error(error.message);
+        }
+    }
+
+    if (toSave.length === 0) return [];
+    const rows = toSave.map(entry => ({
         schedule_id: scheduleId,
         employee_id: entry.employee_id,
         day: entry.day,
-        shift_label: entry.shift_label || 'LIBRE',
+        shift_label: entry.shift_label.trim(),
     }));
 
     const { data, error } = await db()
@@ -159,6 +179,36 @@ export const publishSchedule = async (scheduleId: string): Promise<Schedule> => 
         .single();
     if (error) throw new Error(error.message);
     return mapScheduleRow(data as Row);
+};
+
+export interface SgScheduleDay {
+    employee_id: string;
+    day: string;
+}
+
+/**
+ * Días con SG (sin goce) en horarios publicados del rango, para cruzar con la
+ * asistencia del 10% de servicio sin tocarla automáticamente.
+ */
+export const getSgScheduleDays = async (
+    clientId: string,
+    fromDay: string,
+    toDay: string
+): Promise<SgScheduleDay[]> => {
+    const { data, error } = await db()
+        .from('schedule_entries')
+        .select('employee_id, day, shift_label, schedules!inner(client_id, status)')
+        .eq('schedules.client_id', clientId)
+        .eq('schedules.status', 'published')
+        .eq('shift_label', 'SG')
+        .gte('day', fromDay)
+        .lte('day', toDay)
+        .order('day', { ascending: true });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(row => ({
+        employee_id: asString(row.employee_id),
+        day: asString(row.day).slice(0, 10),
+    }));
 };
 
 export const getPublishedEmployeeEntries = async (

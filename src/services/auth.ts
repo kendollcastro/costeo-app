@@ -241,6 +241,19 @@ export const listClientProfiles = async (clientId: string): Promise<AssignUserPr
     }));
 };
 
+/** Nombre visible de un perfil (para "quién publicó"); null si no se puede leer. */
+export const getProfileDisplayName = async (userId: string): Promise<string | null> => {
+    if (!isSupabaseConfigured || !supabase || !userId) return null;
+    const { data, error } = await supabase
+        .from('profiles')
+        .select('id, email, full_name')
+        .eq('id', userId)
+        .maybeSingle();
+    if (error || !data) return null;
+    const name = String(data.full_name ?? '').trim();
+    return name || String(data.email ?? '') || null;
+};
+
 export const listRestaurantAdmins = async (): Promise<AssignUserProfile[]> => {
     if (!isSupabaseConfigured || !supabase) return [];
 

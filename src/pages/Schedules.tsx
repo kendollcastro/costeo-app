@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+    Alert,
     Button,
     Card,
+    Checkbox,
     Grid,
     Input,
+    Modal,
     Popconfirm,
     Select,
     Space,
@@ -22,6 +25,8 @@ import {
     SaveOutlined,
     SendOutlined,
     SettingOutlined,
+    WarningOutlined,
+    WhatsAppOutlined,
 } from '@ant-design/icons';
 import { useClient } from '../contexts/ClientContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -29,9 +34,11 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import type { Employee, Schedule, ShiftCatalogItem } from '../types';
 import {
+    createShift,
     getEmployees,
     getShiftCatalog,
 } from '../services/personal';
+import { getProfileDisplayName } from '../services/auth';
 import {
     getOrCreateSchedule,
     getPreviousWeekEntries,
@@ -41,7 +48,9 @@ import {
     saveScheduleEntries,
     type EntryInput,
 } from '../services/schedules';
-import { LIBRE, SCHEDULE_AREAS } from '../domain/personal/constants';
+import { SCHEDULE_AREAS, fixedShiftColor } from '../domain/personal/constants';
+import { FIXED_SHIFT_STATES, hasUnrecognizedHours, isEmptyShift, shiftHours } from '../domain/personal/hours';
+import { buildScheduleWarnings, formatScheduleWhatsApp } from '../domain/personal/warnings';
 import {
     addDays,
     currentWeekStart,
@@ -51,6 +60,7 @@ import {
     nextWeekStart,
     previousWeekStart,
     startOfWeekMonday,
+    toISODate,
     weekDates,
 } from '../domain/personal/week';
 import {
@@ -58,6 +68,7 @@ import {
     employeeDisplayName,
     formatDateTimeLabel,
 } from '../utils/personal';
+import { formatTranslation } from '../utils/planilla';
 import SchedulePrintView from '../components/schedules/SchedulePrintView';
 import ShiftCatalogModal from '../components/schedules/ShiftCatalogModal';
 
@@ -96,6 +107,13 @@ const Schedules: React.FC = () => {
     const [copying, setCopying] = useState(false);
     const [catalogOpen, setCatalogOpen] = useState(false);
     const [dirty, setDirty] = useState(false);
+    const [selectedDay, setSelectedDay] = useState<string>(() => currentWeekStart());
+    const [otherTarget, setOtherTarget] = useState<{ employeeId: string; day: string } | null>(null);
+    const [otherLabel, setOtherLabel] = useState('');
+    const [otherSaveToCatalog, setOtherSaveToCatalog] = useState(false);
+    const [publisherName, setPublisherName] = useState<string | null>(null);
+
+    const isDayView = !screens.lg;
 
     useEffect(() => {
         if (!allowedAreas.includes(area)) {
@@ -157,6 +175,30 @@ const Schedules: React.FC = () => {
 
     const weekDays = useMemo(() => weekDates(weekStart), [weekStart]);
 
+    useEffect(() => {
+        if (!weekDays.includes(selectedDay)) {
+            const todayISO = toISODate(new Date());
+            setSelectedDay(weekDays.includes(todayISO) ? todayISO : weekStart);
+        }
+    }, [weekDays, weekStart, selectedDay]);
+
+    useEffect(() => {
+        let active = true;
+        const publisherId = schedule?.published_by;
+        if (!publisherId) {
+            setPublisherName(null);
+            return;
+        }
+        getProfileDisplayName(publisherId)
+            .then(name => {
+                if (active) setPublisherName(name);
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, [schedule?.published_by]);
+
     const gridEmployees = useMemo(
         () =>
             employees
@@ -176,14 +218,122 @@ const Schedules: React.FC = () => {
         const rows: EntryInput[] = [];
         for (const employee of gridEmployees) {
             for (const day of weekDays) {
+                // Vacío se envía vacío: el servicio borra esa casilla si existía.
                 rows.push({
                     employee_id: employee.id,
                     day,
-                    shift_label: entries[cellKey(employee.id, day)] || LIBRE,
+                    shift_label: entries[cellKey(employee.id, day)] ?? '',
                 });
             }
         }
         return rows;
+    };
+
+    const emptyCellCount = useMemo(
+        () => gridEmployees.reduce(
+            (total, employee) => total + weekDays.filter(day => isEmptyShift(entries[cellKey(employee.id, day)])).length,
+            0
+        ),
+        [gridEmployees, weekDays, entries]
+    );
+
+    const scheduleWarnings = useMemo(
+        () => buildScheduleWarnings(
+            gridEmployees.map(employee => ({ id: employee.id, payType: employee.pay_type })),
+            entries,
+            weekStart,
+            area
+        ),
+        [gridEmployees, entries, weekStart, area]
+    );
+
+    const warningText = (warning: (typeof scheduleWarnings)[number]): string => {
+        const nameOf = (employeeId: string) => {
+            const found = gridEmployees.find(employee => employee.id === employeeId);
+            return found ? employeeDisplayName(found) : employeeId;
+        };
+        switch (warning.type) {
+            case 'no_day_off':
+                return formatTranslation(t('schedules.warn.noDayOff'), { name: nameOf(warning.employeeId) });
+            case 'many_days_off':
+                return formatTranslation(t('schedules.warn.manyDaysOff'), {
+                    name: nameOf(warning.employeeId),
+                    count: warning.count,
+                });
+            case 'empty_cells':
+                return formatTranslation(t('schedules.warn.emptyCells'), {
+                    name: nameOf(warning.employeeId),
+                    count: warning.count,
+                });
+            case 'day_without_staff':
+                return formatTranslation(t('schedules.warn.dayWithoutStaff'), {
+                    day: `${formatDayName(warning.day, locale)} ${formatDayShort(warning.day, locale)}`,
+                    area: areaLabel(area, t),
+                });
+        }
+    };
+
+    const handleCopyWhatsApp = async () => {
+        const text = formatScheduleWhatsApp({
+            employees: gridEmployees.map(employee => ({
+                id: employee.id,
+                name: employeeDisplayName(employee),
+            })),
+            entries,
+            weekStart,
+            dayLabel: day => `${formatDayName(day, locale)} ${formatDayShort(day, locale)}`,
+            emptyLabel: '—',
+        });
+        try {
+            await navigator.clipboard.writeText(text);
+            message.success(t('schedules.whatsappCopied'));
+        } catch {
+            message.error(t('schedules.whatsappFail'));
+        }
+    };
+
+    const fixedStateLabel = useCallback((state: string): string => {
+        switch (state) {
+            case 'LIBRE':
+                return t('schedules.libre');
+            case 'VACACIONES':
+                return t('schedules.state.vacaciones');
+            case 'INCAPACIDAD':
+                return t('schedules.state.incapacidad');
+            case 'SG':
+                return t('schedules.state.sg');
+            default:
+                return state;
+        }
+    }, [t]);
+
+    const handleCellChange = (employeeId: string, day: string, next: string | undefined) => {
+        if (next === '__otro__') {
+            setOtherTarget({ employeeId, day });
+            setOtherLabel(entries[cellKey(employeeId, day)] ?? '');
+            setOtherSaveToCatalog(false);
+            return;
+        }
+        setCell(employeeId, day, next ?? '');
+    };
+
+    const applyOtherShift = async () => {
+        if (!otherTarget) return;
+        const label = otherLabel.trim();
+        if (!label) return;
+        setCell(otherTarget.employeeId, otherTarget.day, label);
+        if (otherSaveToCatalog && !catalog.some(item => item.label.toUpperCase() === label.toUpperCase())) {
+            try {
+                await createShift(clientId, { area, label, active: true });
+                await loadCatalog();
+            } catch (error) {
+                console.error(error);
+                message.error(t('schedules.catalog.addFail'));
+            }
+        }
+        setOtherTarget(null);
+        setOtherLabel('');
+        setOtherSaveToCatalog(false);
     };
 
     const persist = async (): Promise<Schedule | null> => {
@@ -238,17 +388,14 @@ const Schedules: React.FC = () => {
                 return;
             }
             const activeIds = new Set(gridEmployees.map(employee => employee.id));
+            // Sin relleno: lo que no venga de la semana anterior queda vacío ("—").
             const nextEntries: Record<string, string> = {};
-            for (const employee of gridEmployees) {
-                for (const day of weekDays) {
-                    nextEntries[cellKey(employee.id, day)] = LIBRE;
-                }
-            }
             previousEntries.forEach(entry => {
                 if (!activeIds.has(entry.employee_id)) return;
+                if (isEmptyShift(entry.shift_label)) return;
                 const newDay = addDays(entry.day, 7);
                 if (!weekDays.includes(newDay)) return;
-                nextEntries[cellKey(entry.employee_id, newDay)] = entry.shift_label || LIBRE;
+                nextEntries[cellKey(entry.employee_id, newDay)] = entry.shift_label;
             });
             setEntries(nextEntries);
             setDirty(true);
@@ -263,10 +410,11 @@ const Schedules: React.FC = () => {
 
     const shiftOptions = useMemo(
         () => [
-            { value: LIBRE, label: t('schedules.libre') },
+            ...FIXED_SHIFT_STATES.map(state => ({ value: state, label: fixedStateLabel(state) })),
             ...catalog.map(item => ({ value: item.label, label: item.label })),
+            { value: '__otro__', label: t('schedules.otherShift') },
         ],
-        [catalog, t]
+        [catalog, t, fixedStateLabel]
     );
 
     const columns: ColumnsType<Employee> = [
@@ -303,20 +451,53 @@ const Schedules: React.FC = () => {
             width: 108,
             align: 'center' as const,
             render: (_: unknown, employee: Employee) => {
-                const value = entries[cellKey(employee.id, day)] || LIBRE;
-                const options = shiftOptions.some(option => option.value === value)
+                const rawValue = entries[cellKey(employee.id, day)] ?? '';
+                const value = rawValue === '' ? undefined : rawValue;
+                const color = fixedShiftColor(rawValue);
+                const options = rawValue === '' || shiftOptions.some(option => option.value === rawValue)
                     ? shiftOptions
-                    : [...shiftOptions, { value, label: value }];
+                    : [...shiftOptions, { value: rawValue, label: rawValue }];
+                const unrecognized = hasUnrecognizedHours(rawValue, area);
                 return (
-                    <Select
-                        size="small"
-                        value={value}
-                        disabled={!canEdit}
-                        options={options}
-                        onChange={next => setCell(employee.id, day, next)}
-                        style={{ width: '100%' }}
-                        aria-label={`${employeeDisplayName(employee)} ${day}`}
-                    />
+                    <div style={{ background: color?.bg ?? 'transparent', borderRadius: 8, padding: 2 }}>
+                        <Select
+                            size="small"
+                            variant="borderless"
+                            value={value}
+                            disabled={!canEdit}
+                            allowClear
+                            placeholder="—"
+                            options={options}
+                            onChange={next => handleCellChange(employee.id, day, next)}
+                            optionRender={option => {
+                                const optionColor = fixedShiftColor(option.value as string);
+                                return (
+                                    <span>
+                                        {optionColor && (
+                                            <span
+                                                style={{
+                                                    display: 'inline-block',
+                                                    width: 8,
+                                                    height: 8,
+                                                    borderRadius: 4,
+                                                    background: optionColor.fg,
+                                                    marginRight: 6,
+                                                }}
+                                            />
+                                        )}
+                                        {option.label}
+                                    </span>
+                                );
+                            }}
+                            style={{ width: '100%', color: color?.fg }}
+                            aria-label={`${employeeDisplayName(employee)} ${day}`}
+                        />
+                        {unrecognized && (
+                            <div style={{ fontSize: 11, color: '#92400E', padding: '0 6px 3px' }}>
+                                <WarningOutlined /> {t('schedules.hoursWarning')}
+                            </div>
+                        )}
+                    </div>
                 );
             },
         })),
@@ -356,6 +537,9 @@ const Schedules: React.FC = () => {
                             {t('schedules.catalog')}
                         </Button>
                     )}
+                    <Button icon={<WhatsAppOutlined />} onClick={() => void handleCopyWhatsApp()}>
+                        {t('schedules.whatsapp')}
+                    </Button>
                     <Button icon={<PrinterOutlined />} onClick={() => window.print()}>
                         {t('schedules.print')}
                     </Button>
@@ -422,27 +606,161 @@ const Schedules: React.FC = () => {
 
                 {schedule?.status === 'published' && schedule.published_at && (
                     <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 12 }}>
+                        {publisherName
+                            ? `${t('schedules.publishedBy')} ${publisherName} · `
+                            : ''}
                         {t('schedules.publishedAt')}: {formatDateTimeLabel(schedule.published_at, language)}
                     </Text>
                 )}
 
-                <Table<Employee>
-                    rowKey="id"
-                    size="small"
-                    bordered
-                    loading={loading}
-                    columns={columns}
-                    dataSource={gridEmployees}
-                    pagination={false}
-                    scroll={{ x: 190 + 7 * 108 }}
-                    locale={{
-                        emptyText: (
-                            <div style={{ padding: 24 }}>
-                                <Text type="secondary">{t('schedules.empty')}</Text>
+                {scheduleWarnings.length > 0 && (
+                    <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message={(
+                            <div>
+                                {scheduleWarnings.map((warning, index) => (
+                                    <div key={index} style={{ fontSize: 13 }}>{warningText(warning)}</div>
+                                ))}
                             </div>
-                        ),
-                    }}
-                />
+                        )}
+                    />
+                )}
+
+                {isDayView ? (
+                    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                        <Space wrap size={[6, 6]}>
+                            {weekDays.map(day => (
+                                <Button
+                                    key={day}
+                                    type={selectedDay === day ? 'primary' : 'default'}
+                                    style={{ minHeight: 48, minWidth: 52, fontSize: 13 }}
+                                    onClick={() => setSelectedDay(day)}
+                                >
+                                    {formatDayShort(day, locale)}
+                                </Button>
+                            ))}
+                        </Space>
+
+                        {gridEmployees.length === 0 ? (
+                            <Text type="secondary">{t('schedules.empty')}</Text>
+                        ) : (
+                            gridEmployees.map(employee => {
+                                const value = entries[cellKey(employee.id, selectedDay)] ?? '';
+                                const color = fixedShiftColor(value);
+                                const unrecognized = hasUnrecognizedHours(value, area);
+                                return (
+                                    <Card key={employee.id} size="small" style={{ borderRadius: 12 }}>
+                                        <div style={{ marginBottom: 8 }}>
+                                            <Text strong style={{ fontSize: 15 }}>{employeeDisplayName(employee)}</Text>
+                                            {employee.position && (
+                                                <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+                                                    {employee.position}
+                                                </Text>
+                                            )}
+                                        </div>
+                                        <Space wrap size={[6, 6]}>
+                                            {catalog.map(item => (
+                                                <Button
+                                                    key={item.id}
+                                                    type={value === item.label ? 'primary' : 'default'}
+                                                    disabled={!canEdit}
+                                                    style={{ minHeight: 48, minWidth: 64, fontSize: 14 }}
+                                                    onClick={() => setCell(employee.id, selectedDay, item.label)}
+                                                >
+                                                    {item.label}
+                                                </Button>
+                                            ))}
+                                            {FIXED_SHIFT_STATES.map(state => {
+                                                const stateColor = fixedShiftColor(state)!;
+                                                const selected = value.toUpperCase() === state;
+                                                return (
+                                                    <Button
+                                                        key={state}
+                                                        disabled={!canEdit}
+                                                        style={{
+                                                            minHeight: 48,
+                                                            fontSize: 14,
+                                                            ...(selected
+                                                                ? {
+                                                                    background: stateColor.bg,
+                                                                    borderColor: stateColor.fg,
+                                                                    color: stateColor.fg,
+                                                                    fontWeight: 700,
+                                                                }
+                                                                : {}),
+                                                        }}
+                                                        onClick={() => setCell(employee.id, selectedDay, state)}
+                                                    >
+                                                        {fixedStateLabel(state)}
+                                                    </Button>
+                                                );
+                                            })}
+                                            <Button
+                                                disabled={!canEdit}
+                                                style={{
+                                                    minHeight: 48,
+                                                    fontSize: 14,
+                                                    ...(value === ''
+                                                        ? { borderColor: '#9CA3AF', fontWeight: 700 }
+                                                        : {}),
+                                                }}
+                                                onClick={() => setCell(employee.id, selectedDay, '')}
+                                            >
+                                                {t('schedules.emptyCell')}
+                                            </Button>
+                                            <Button
+                                                disabled={!canEdit}
+                                                style={{ minHeight: 48, fontSize: 14 }}
+                                                onClick={() => handleCellChange(employee.id, selectedDay, '__otro__')}
+                                            >
+                                                {t('schedules.otherShift')}
+                                            </Button>
+                                        </Space>
+                                        {color && (
+                                            <div style={{ marginTop: 6 }}>
+                                                <Tag
+                                                    style={{
+                                                        background: color.bg,
+                                                        color: color.fg,
+                                                        borderColor: color.fg,
+                                                        fontSize: 13,
+                                                    }}
+                                                >
+                                                    {fixedStateLabel(value.toUpperCase())}
+                                                </Tag>
+                                            </div>
+                                        )}
+                                        {unrecognized && (
+                                            <div style={{ marginTop: 4, fontSize: 12, color: '#92400E' }}>
+                                                <WarningOutlined /> {t('schedules.hoursWarning')}
+                                            </div>
+                                        )}
+                                    </Card>
+                                );
+                            })
+                        )}
+                    </Space>
+                ) : (
+                    <Table<Employee>
+                        rowKey="id"
+                        size="small"
+                        bordered
+                        loading={loading}
+                        columns={columns}
+                        dataSource={gridEmployees}
+                        pagination={false}
+                        scroll={{ x: 190 + 7 * 108 }}
+                        locale={{
+                            emptyText: (
+                                <div style={{ padding: 24 }}>
+                                    <Text type="secondary">{t('schedules.empty')}</Text>
+                                </div>
+                            ),
+                        }}
+                    />
+                )}
 
                 {canEdit && (
                     <div
@@ -475,7 +793,9 @@ const Schedules: React.FC = () => {
                                 {t('schedules.saveDraft')}
                             </Button>
                             <Popconfirm
-                                title={t('schedules.publishConfirm')}
+                                title={emptyCellCount > 0
+                                    ? t('schedules.publishConfirmEmpty')
+                                    : t('schedules.publishConfirm')}
                                 okText={t('schedules.publish')}
                                 cancelText={t('personal.cancel')}
                                 onConfirm={handlePublish}
@@ -500,6 +820,51 @@ const Schedules: React.FC = () => {
                 onCancel={() => setCatalogOpen(false)}
                 onChanged={loadCatalog}
             />
+
+            <Modal
+                open={otherTarget !== null}
+                title={t('schedules.otherShift.title')}
+                onOk={() => void applyOtherShift()}
+                onCancel={() => setOtherTarget(null)}
+                okText={t('schedules.otherShift.apply')}
+                cancelText={t('personal.cancel')}
+                okButtonProps={{ disabled: otherLabel.trim() === '' }}
+            >
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    <Input
+                        size="large"
+                        value={otherLabel}
+                        onChange={event => setOtherLabel(event.target.value)}
+                        placeholder={t('schedules.otherShift.placeholder')}
+                        maxLength={30}
+                        autoFocus
+                        onPressEnter={() => void applyOtherShift()}
+                    />
+                    {otherLabel.trim() !== '' && (
+                        hasUnrecognizedHours(otherLabel, area) ? (
+                            <Alert
+                                type="warning"
+                                showIcon
+                                message={formatTranslation(t('schedules.otherShift.hoursWarning'), {
+                                    label: otherLabel.trim(),
+                                })}
+                            />
+                        ) : (
+                            <Text type="secondary" style={{ fontSize: 13 }}>
+                                {formatTranslation(t('schedules.otherShift.hours'), {
+                                    hours: shiftHours(otherLabel, area).hours,
+                                })}
+                            </Text>
+                        )
+                    )}
+                    <Checkbox
+                        checked={otherSaveToCatalog}
+                        onChange={event => setOtherSaveToCatalog(event.target.checked)}
+                    >
+                        {t('schedules.otherShift.saveToCatalog')}
+                    </Checkbox>
+                </Space>
+            </Modal>
 
             {createPortal(
                 <div id="print-area">
