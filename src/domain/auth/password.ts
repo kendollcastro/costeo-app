@@ -27,3 +27,30 @@ export const validateNewPassword = ({
     if (next !== repeat) return 'mismatch';
     return null;
 };
+
+/** El hash trae un enlace de recuperación (`type=recovery`). */
+export const isRecoveryHash = (hash: string): boolean => /type=recovery/i.test(hash);
+
+/** El hash trae un error de enlace vencido o inválido. */
+export const hasRecoveryError = (hash: string): boolean =>
+    /error_code=/i.test(hash) || /otp_expired/i.test(hash);
+
+/**
+ * Qué mostrar en /nueva-contrasena:
+ * - 'form': se llegó por un enlace de recuperación con sesión válida.
+ * - 'redirectChange': hay sesión normal (no de recuperación): mandar a
+ *   "Cambiar mi contraseña", que pide la actual.
+ * - 'expired': sin sesión o enlace vencido.
+ */
+export type NewPasswordMode = 'form' | 'redirectChange' | 'expired';
+
+export const resolveNewPasswordMode = (input: {
+    hasSession: boolean;
+    recovery: boolean;
+    expired: boolean;
+}): NewPasswordMode => {
+    if (!input.hasSession) return 'expired';
+    if (input.expired && !input.recovery) return 'expired';
+    if (input.recovery) return 'form';
+    return 'redirectChange';
+};

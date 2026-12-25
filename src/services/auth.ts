@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from './supabase';
+import { supabase, isSupabaseConfigured, initialUrlHash } from './supabase';
 import {
     CONSULTANT_REASSIGN_ERROR,
     assignUserBlockedReason,
@@ -115,6 +115,26 @@ export const updateMyPassword = async (newPassword: string): Promise<void> => {
     }
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw new Error(error.message);
+};
+
+/**
+ * ¿La app se abrió desde un enlace de recuperación? Se mira el hash capturado
+ * al cargar y, si aún está, el actual.
+ */
+export const startedFromRecoveryLink = (): boolean => {
+    const hash = initialUrlHash || (typeof window !== 'undefined' ? window.location.hash : '');
+    return /type=recovery/i.test(hash);
+};
+
+/** Avisa cuando supabase-js processa un enlace de recuperación. */
+export const onPasswordRecovery = (callback: () => void): (() => void) => {
+    if (!isSupabaseConfigured || !supabase) {
+        return () => undefined;
+    }
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') callback();
+    });
+    return () => data.subscription.unsubscribe();
 };
 
 export const onAuthStateChange = (callback: (session: AuthSession | null) => void): (() => void) => {

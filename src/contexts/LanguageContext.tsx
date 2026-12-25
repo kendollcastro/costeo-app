@@ -13,7 +13,8 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [language, setLanguageState] = useState<Language>(() => {
         const stored = localStorage.getItem('horizon_hill_lang') as Language;
-        return stored === 'en' || stored === 'es' ? stored : 'en';
+        // Si no hay idioma guardado, la app abre en español.
+        return stored === 'en' || stored === 'es' ? stored : 'es';
     });
 
     useEffect(() => {

@@ -3,8 +3,20 @@ import { Alert, Button, Form, Input, Spin, Typography, message } from 'antd';
 import { LockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
-import { getCurrentSession, updateMyPassword } from '../services/auth';
-import { validateNewPassword, type PasswordValidationError } from '../domain/auth/password';
+import {
+    getCurrentSession,
+    onPasswordRecovery,
+    startedFromRecoveryLink,
+    updateMyPassword,
+} from '../services/auth';
+import { initialUrlHash } from '../services/supabase';
+import {
+    hasRecoveryError,
+    isRecoveryHash,
+    resolveNewPasswordMode,
+    validateNewPassword,
+    type PasswordValidationError,
+} from '../domain/auth/password';
 import type { TranslationKey } from '../i18n/translations';
 
 const { Title, Text } = Typography;
@@ -23,36 +35,52 @@ const NewPassword: React.FC = () => {
     const { t } = useLanguage();
     const navigate = useNavigate();
     const [form] = Form.useForm();
-    const [checking, setChecking] = useState(true);
-    const [hasSession, setHasSession] = useState(false);
-    const [expired, setExpired] = useState(false);
+    const [mode, setMode] = useState<'checking' | 'form' | 'redirectChange' | 'expired'>('checking');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         let active = true;
-        const hash = window.location.hash;
-        if (/otp_expired|error_code=/i.test(hash)) {
-            setExpired(true);
-            setChecking(false);
-            return;
-        }
+        const hash = initialUrlHash || window.location.hash;
+        const recoveryFromUrl = isRecoveryHash(hash) || startedFromRecoveryLink();
+        let sawRecovery = recoveryFromUrl;
+
+        // supabase-js puede procesar el enlace después de montar.
+        const unsubscribe = onPasswordRecovery(() => {
+            sawRecovery = true;
+            if (active) setMode('form');
+        });
+
         void (async () => {
-            // Supabase procesa el token del enlace de forma asíncrona.
-            for (let attempt = 0; attempt < 10 && active; attempt += 1) {
-                const session = await getCurrentSession().catch(() => null);
-                if (session) {
-                    if (active) setHasSession(true);
-                    break;
+            const expired = hasRecoveryError(hash);
+            let session = await getCurrentSession().catch(() => null);
+            // Solo se espera si venimos de un enlace de recuperación (supabase
+            // tarda un instante en fijar la sesión).
+            if (!session && recoveryFromUrl) {
+                for (let attempt = 0; attempt < 10 && active && !session; attempt += 1) {
+                    await new Promise(resolve => setTimeout(resolve, 200));
+                    session = await getCurrentSession().catch(() => null);
                 }
-                await new Promise(resolve => setTimeout(resolve, 200));
             }
-            if (active) setChecking(false);
+            if (!active) return;
+            const resolved = resolveNewPasswordMode({
+                hasSession: Boolean(session),
+                recovery: sawRecovery,
+                expired,
+            });
+            if (resolved === 'redirectChange') {
+                // Sesión normal: mandar a "Cambiar mi contraseña" (pide la actual).
+                navigate('/', { replace: true, state: { openChangePassword: true } });
+                return;
+            }
+            setMode(resolved);
         })();
+
         return () => {
             active = false;
+            unsubscribe();
         };
-    }, []);
+    }, [navigate]);
 
     const onFinish = async (values: { next: string; repeat: string }) => {
         const validationError = validateNewPassword({ next: values.next, repeat: values.repeat });
@@ -98,11 +126,11 @@ const NewPassword: React.FC = () => {
                     {t('auth.password.hint')}
                 </Text>
 
-                {checking ? (
+                {mode === 'checking' ? (
                     <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}>
                         <Spin size="large" />
                     </div>
-                ) : expired || !hasSession ? (
+                ) : mode === 'expired' ? (
                     <div>
                         <Alert type="error" showIcon message={t('auth.newPassword.expired')} style={{ marginBottom: 20 }} />
                         <Button

@@ -104,6 +104,15 @@ const MainLayout: React.FC = () => {
 
     const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
+    // /nueva-contrasena con una sesión normal manda acá pidiendo la actual.
+    React.useEffect(() => {
+        const state = location.state as { openChangePassword?: boolean } | null;
+        if (state?.openChangePassword) {
+            setChangePasswordOpen(true);
+            navigate(location.pathname, { replace: true, state: {} });
+        }
+    }, [location, navigate]);
+
     if (clientLoading || accessLoading) {
         return (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
