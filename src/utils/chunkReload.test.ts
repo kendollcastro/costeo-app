@@ -25,6 +25,20 @@ describe('chunk load errors', () => {
         expect(isChunkLoadError(new Error('ChunkLoadError: Loading chunk 5 failed'))).toBe(true);
     });
 
+    it('recognizes HTML-instead-of-JavaScript MIME errors across browsers', () => {
+        // Chrome / Edge
+        expect(isChunkLoadError(new Error(
+            'Failed to load module script: Expected a JavaScript module script but the server responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts per HTML spec.'
+        ))).toBe(true);
+        // Firefox
+        expect(isChunkLoadError(new Error(
+            'Loading module from “https://app.example/assets/index-abc.js” was blocked because of a disallowed MIME type (“text/html”).'
+        ))).toBe(true);
+        expect(isChunkLoadError(new Error('not a valid JavaScript MIME type'))).toBe(true);
+        // Safari suele fallar al parsear el HTML como JS.
+        expect(isChunkLoadError(new Error("SyntaxError: Unexpected token '<'"))).toBe(true);
+    });
+
     it('ignores unrelated errors', () => {
         expect(isChunkLoadError(new Error('Network request failed'))).toBe(false);
         expect(isChunkLoadError(new Error('CLOSING_FORBIDDEN'))).toBe(false);

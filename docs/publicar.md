@@ -6,8 +6,9 @@ al repo.
 
 ## Requisitos
 
-- Node 20 LTS (o superior; el proyecto usa Vite 7, que requiere Node 20.19+ / 22.12+).
-  Fijá la versión en Cloudflare Pages con la variable de entorno `NODE_VERSION=20`.
+- Node 22 (el proyecto declara `engines.node >= 22.12.0` en `package.json` y `.nvmrc`
+  tiene `22`). Fijá la versión en Cloudflare Pages con la variable de entorno
+  `NODE_VERSION=22`.
 - Repositorio conectado (GitHub) o build local y subir `dist/`.
 
 ## Variables de entorno (las dos obligatorias)
@@ -19,19 +20,21 @@ en `docs/`; se cargan en el panel del hosting.
 ## Cloudflare Pages
 
 1. Crear un proyecto: **Workers & Pages → Create → Pages → Connect to Git**.
-2. Elegir el repositorio y la rama de producción.
-3. Build settings:
+2. Elegir el repositorio y la **rama de producción: `main`**.
+3. Dejar **las vistas previas desactivadas** ("Preview deployments" en Off): solo se
+   publica `main`.
+4. Build settings:
    - **Framework preset:** None (o Vite).
    - **Build command:** `npm run build`
    - **Build output directory:** `dist`
    - **Root directory:** la raíz del repo.
-4. Environment variables (Production y Preview):
+5. Environment variables (Production):
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
-   - `NODE_VERSION` = `20`
-5. Deploy. La SPA usa `public/_redirects` (`/* /index.html 200`), que Cloudflare Pages
-   respeta automáticamente; `public/_headers` aplica los encabezados de seguridad y
-   caché.
+   - `NODE_VERSION` = `22`
+6. Deploy. No hace falta `_redirects` ni `404.html`: Cloudflare Pages devuelve
+   `index.html` para las rutas de la SPA. `public/_headers` aplica los encabezados de
+   seguridad.
 
 ## Vercel (alternativa)
 
@@ -47,7 +50,6 @@ En **Authentication → URL Configuration**:
 - **Site URL:** la URL de producción (por ejemplo, `https://<tu-dominio>`).
 - **Redirect URLs:** agregar
   - `https://<tu-dominio>/nueva-contrasena`
-  - `https://<dominio-de-preview>/nueva-contrasena` (si usás previews)
   - `http://localhost:5173/nueva-contrasena` (desarrollo)
 
 El enlace de recuperación usa el `redirectTo` que arma la app con
@@ -60,8 +62,10 @@ Supabase, el enlace de correo no vuelve a la app.
   `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin` y
   `X-Robots-Tag: noindex, nofollow` (no queremos indexar la app).
-- `index.html` sin caché; `/assets/*` con caché larga e inmutable (los archivos
-  llevan hash en el nombre).
+- En Cloudflare, `index.html` sin caché y `/assets/*` con la caché normal de
+  Cloudflare (no un año): si se pide un asset viejo, Cloudflare responde `index.html`
+  y no conviene que quede guardado por mucho tiempo. En Vercel, `vercel.json` mantiene
+  `/assets/*` con caché larga e inmutable (los archivos llevan hash en el nombre).
 - No hay service worker a propósito: si se publica una versión nueva, la app recarga
   una sola vez y, si sigue fallando, muestra "Hay una versión nueva" con Recargar.
 

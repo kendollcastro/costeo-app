@@ -26,6 +26,13 @@ const CHUNK_ERROR_PATTERNS: readonly RegExp[] = [
     /Failed to load module script/i,
     /ChunkLoadError/i,
     /Loading chunk \d+ failed/i,
+    // El servidor devolvió HTML (index.html) en lugar de JavaScript: un asset
+    // viejo ya no existe tras publicar una versión nueva.
+    /MIME type of ["']?text\/html/i, // Chrome / Edge
+    /disallowed MIME type/i, // Firefox
+    /Expected a JavaScript( module)? script/i, // Chrome
+    /Unexpected token ['"]?</i, // Safari y otros: el parser recibe "<!doctype html>"
+    /not a valid JavaScript MIME type/i, // Firefox/otros
 ];
 
 export const isChunkLoadError = (error: unknown): boolean => {
