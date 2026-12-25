@@ -690,6 +690,82 @@ export interface CashDayOrder {
     payments: CashDayOrderPayment[];
 }
 
+// ---------- Comisiones (012) ----------
+
+export type CommissionStatus = 'pendiente' | 'pagada' | 'anulada';
+export type CommissionPayMethod = 'sinpe' | 'transferencia' | 'efectivo';
+
+export interface CommissionProvider {
+    id: string;
+    client_id: string;
+    name: string;
+    company: string;
+    pct: number;
+    active: boolean;
+    created_at?: string;
+}
+
+/** Datos bancarios del proveedor: solo se consultan con commissions.pay. */
+export interface CommissionPaymentData {
+    provider_id: string;
+    method: CommissionPayMethod;
+    phone: string;
+    email: string;
+    sinpe: string;
+    sinpe_name: string;
+    bank: string;
+    iban: string;
+    account_name: string;
+    holder_id: string;
+    notes: string;
+    updated_at?: string;
+}
+
+export interface Commission {
+    id: string;
+    client_id: string;
+    provider_id: string;
+    order_id: string;
+    num_cita: string;
+    invoice: string;
+    day: string;
+    closed_time: string;
+    table_name: string;
+    waiter: string;
+    group_name: string;
+    guests: number;
+    total: number;
+    base: number;
+    pct: number;
+    amount: number;
+    due_date: string;
+    status: CommissionStatus;
+    paid_date: string | null;
+    paid_method: CommissionPayMethod | null;
+    paid_reference: string;
+    paid_by: string | null;
+    paid_by_name: string;
+    void_reason: string;
+    notes: string;
+    created_by: string | null;
+    created_by_name: string;
+    created_at?: string;
+}
+
+/** Renglón de find_commission_orders(). */
+export interface CommissionOrderCandidate {
+    order_id: string;
+    num_cita: string;
+    closed_time: string;
+    invoice: string;
+    table_name: string;
+    waiter: string;
+    guests: number;
+    total: number;
+    base: number;
+    registered_provider: string | null;
+}
+
 export interface Settlement {
     id: string;
     client_id: string;

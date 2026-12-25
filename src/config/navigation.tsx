@@ -6,6 +6,7 @@ import {
     ClockCircleOutlined,
     ContainerOutlined,
     DashboardOutlined,
+    DollarOutlined,
     DeleteOutlined,
     ExperimentOutlined,
     FileDoneOutlined,
@@ -232,6 +233,15 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         module: 'operation',
         group: 'payments',
         section: 'closings',
+    },
+    {
+        path: '/comisiones',
+        labelKey: 'nav.commissions',
+        icon: <DollarOutlined />,
+        permission: 'commissions.view',
+        module: 'operation',
+        group: 'payments',
+        section: 'commissions',
     },
     {
         path: '/settings',
