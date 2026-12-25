@@ -68,6 +68,12 @@ export const shiftHours = (
     return { hours: total, recognized: true };
 };
 
+/** Total de horas de una semana (suma de las etiquetas de los 7 días). */
+export const sumShiftHours = (
+    labels: readonly (string | null | undefined)[],
+    area: EmployeeArea | string
+): number => labels.reduce((sum, label) => sum + shiftHours(label, area).hours, 0);
+
 /** ¿La etiqueta debería mostrar aviso de horas no reconocidas? */
 export const hasUnrecognizedHours = (
     label: string | null | undefined,

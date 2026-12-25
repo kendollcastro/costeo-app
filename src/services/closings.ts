@@ -36,6 +36,7 @@ export const mapCashSettingsRow = (row: Row): CashSettings => ({
     tolerance_crc: asNumber(row.tolerance_crc),
     tolerance_usd: asNumber(row.tolerance_usd),
     usd_factor: asNumber(row.usd_factor),
+    start_day: asNullableString(row.start_day)?.slice(0, 10) ?? null,
     updated_at: asNullableString(row.updated_at) ?? undefined,
 });
 
@@ -136,6 +137,7 @@ export interface CashSettingsInput {
     opening_float: number;
     tolerance_crc: number;
     tolerance_usd: number;
+    start_day: string | null;
 }
 
 /** Inserta o actualiza la fila de configuración (conserva usd_factor si existe). */
@@ -149,6 +151,7 @@ export const saveCashSettings = async (
         opening_float: input.opening_float,
         tolerance_crc: input.tolerance_crc,
         tolerance_usd: input.tolerance_usd,
+        start_day: input.start_day,
     };
     if (current) payload.usd_factor = current.usd_factor;
     const { data, error } = await db()

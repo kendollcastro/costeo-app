@@ -32,8 +32,10 @@ import { useClient } from '../contexts/ClientContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import { todayInCostaRica, endOfMonth } from '../domain/ventas/periods';
+import { parseISODate } from '../domain/personal/week';
 import {
     compareClosing,
+    filterDaysFromStart,
     findBatchShiftHints,
     type BatchMethod,
     type ClosingComparison,
@@ -178,10 +180,11 @@ const Closings: React.FC = () => {
     const [events, setEvents] = useState<CashClosingEvent[]>([]);
     const [reopenOpen, setReopenOpen] = useState(false);
     const [reopenReason, setReopenReason] = useState('');
-    const [settingsForm, setSettingsForm] = useState<{ opening_float: number | null; tolerance_crc: number | null; tolerance_usd: number | null }>({
+    const [settingsForm, setSettingsForm] = useState<{ opening_float: number | null; tolerance_crc: number | null; tolerance_usd: number | null; start_day: string | null }>({
         opening_float: null,
         tolerance_crc: DEFAULT_TOLERANCE_CRC,
         tolerance_usd: DEFAULT_TOLERANCE_USD,
+        start_day: null,
     });
     const [savingSettings, setSavingSettings] = useState(false);
 
@@ -216,6 +219,7 @@ const Closings: React.FC = () => {
                     opening_float: cfg.opening_float,
                     tolerance_crc: cfg.tolerance_crc,
                     tolerance_usd: cfg.tolerance_usd,
+                    start_day: cfg.start_day,
                 });
             }
         } catch (cause) {
@@ -231,22 +235,28 @@ const Closings: React.FC = () => {
         void loadAll();
     }, [loadAll]);
 
+    // Días anteriores a start_day sin cierre no se listan ni se cuentan.
+    const visibleDays = useMemo(
+        () => filterDaysFromStart(days, settings?.start_day ?? null),
+        [days, settings]
+    );
+
     const sortedDays = useMemo(
-        () => [...days].sort((a, b) =>
+        () => [...visibleDays].sort((a, b) =>
             STATE_PRIORITY[a.state] - STATE_PRIORITY[b.state]
             || b.day.localeCompare(a.day)
         ),
-        [days]
+        [visibleDays]
     );
 
     const counts = useMemo(() => ({
-        squared: days.filter(day => day.state === 'cuadra').length,
-        review: days.filter(day => day.state === 'revisar').length,
-        missing: days.filter(day => day.state === 'falta' || day.state === 'sin_actualizar').length,
-    }), [days]);
+        squared: visibleDays.filter(day => day.state === 'cuadra').length,
+        review: visibleDays.filter(day => day.state === 'revisar').length,
+        missing: visibleDays.filter(day => day.state === 'falta' || day.state === 'sin_actualizar').length,
+    }), [visibleDays]);
 
     const batchHints = useMemo(() => findBatchShiftHints(
-        days.map(row => {
+        visibleDays.map(row => {
             const comparison = dayComparison(row, settings);
             return {
                 day: row.day,
@@ -265,7 +275,15 @@ const Closings: React.FC = () => {
             toleranceCrc: settings?.tolerance_crc ?? DEFAULT_TOLERANCE_CRC,
             toleranceUsd: settings?.tolerance_usd ?? DEFAULT_TOLERANCE_USD,
         }
-    ), [days, settings]);
+    ), [visibleDays, settings]);
+
+    const monthLabel = useMemo(() => {
+        const formatted = new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'es-CR', {
+            month: 'long',
+            year: 'numeric',
+        }).format(parseISODate(fromDay));
+        return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+    }, [fromDay, language]);
 
     const shiftMonth = (delta: number) => {
         const [yearText, monthText] = month.split('-');
@@ -273,6 +291,15 @@ const Closings: React.FC = () => {
         const y = date.getFullYear();
         const m = String(date.getMonth() + 1).padStart(2, '0');
         setMonth(`${y}-${m}`);
+    };
+
+    const loadOrders = async (day: string) => {
+        setOrdersLoading(true);
+        try {
+            setOrders(await getDayOrders(clientId, day).catch(() => [] as CashDayOrder[]));
+        } finally {
+            setOrdersLoading(false);
+        }
     };
 
     const openDay = async (row: CashClosingDay) => {
@@ -285,16 +312,19 @@ const Closings: React.FC = () => {
         setMethodFilter('');
         setOrders([]);
         setEvents([]);
+        // Conteo a ciegas: sin cierre guardado no se piden ni se muestran las
+        // órdenes de Invu (aparecen al guardar el borrador).
+        if (!row.closing) return;
         setOrdersLoading(true);
         try {
             const [orderRows, eventRows] = await Promise.all([
                 getDayOrders(clientId, row.day).catch(() => [] as CashDayOrder[]),
-                row.closing
-                    ? getClosingEvents(row.closing.id).catch(() => [] as CashClosingEvent[])
-                    : Promise.resolve([] as CashClosingEvent[]),
+                getClosingEvents(row.closing.id).catch(() => [] as CashClosingEvent[]),
             ]);
             setOrders(orderRows);
             setEvents(eventRows);
+        } catch {
+            // Órdenes/eventos son informativos: la lista ya cargó bien.
         } finally {
             setOrdersLoading(false);
         }
@@ -356,6 +386,24 @@ const Closings: React.FC = () => {
         };
     };
 
+    // Si cambia un monto, la comparación deja de valer: hay que volver a comparar.
+    const setAmountField = (patch: Partial<ClosingFormState>) => {
+        setForm(prev => ({ ...prev, ...patch }));
+        setComparison(null);
+    };
+
+    const missingReasons = useMemo(() => {
+        const reasons: string[] = [];
+        if (!settings) reasons.push(t('closings.settings.title'));
+        if (form.cashCounted === null) reasons.push(t('closings.form.cashCounted'));
+        if (form.cardCrc === null) reasons.push(t('closings.form.cardCrc'));
+        if (form.cardUsd === null) reasons.push(t('closings.form.cardUsd'));
+        if ((form.withdrawals ?? 0) > 0 && !form.withdrawalsNote.trim()) {
+            reasons.push(t('closings.form.withdrawalsNote'));
+        }
+        return reasons;
+    }, [settings, form, t]);
+
     const handleSaveCompare = async () => {
         if (!selected || saving) return;
         const problem = validateForm();
@@ -370,6 +418,8 @@ const Closings: React.FC = () => {
             const saved = await saveCashClosing(input);
             setSavedClosing(saved);
             await loadAll({ silent: true });
+            // Recién con el borrador guardado aparecen las órdenes de Invu.
+            void loadOrders(selected.day);
             // Comparación en vivo contra los totales de Invu del día.
             setComparison(compareClosing({
                 cashCounted: saved.cash_counted,
@@ -452,6 +502,7 @@ const Closings: React.FC = () => {
                 opening_float: settingsForm.opening_float,
                 tolerance_crc: settingsForm.tolerance_crc,
                 tolerance_usd: settingsForm.tolerance_usd,
+                start_day: settingsForm.start_day,
             });
             setSettings(saved);
             message.success(t('closings.settings.saved'));
@@ -593,17 +644,11 @@ const Closings: React.FC = () => {
                 <Col xs={24} lg={16}>
                     <Space direction="vertical" size={12} style={{ width: '100%' }}>
                         <Space wrap>
-                            <Button icon={<LeftOutlined />} style={{ minHeight: 44 }} onClick={() => shiftMonth(-1)} />
-                            <Input
-                                type="month"
-                                value={month}
-                                onChange={event => {
-                                    if (event.target.value) setMonth(event.target.value);
-                                }}
-                                aria-label={t('closings.month')}
-                                style={{ width: 170, minHeight: 44 }}
-                            />
-                            <Button icon={<RightOutlined />} style={{ minHeight: 44 }} onClick={() => shiftMonth(1)} />
+                            <Button icon={<LeftOutlined />} style={{ minHeight: 44 }} onClick={() => shiftMonth(-1)} aria-label={t('closings.prevMonth')} />
+                            <Text strong style={{ fontSize: 16, minWidth: 170, textAlign: 'center', display: 'inline-block' }}>
+                                {monthLabel}
+                            </Text>
+                            <Button icon={<RightOutlined />} style={{ minHeight: 44 }} onClick={() => shiftMonth(1)} aria-label={t('closings.nextMonth')} />
                         </Space>
 
                         <Row gutter={[12, 12]}>
@@ -678,11 +723,17 @@ const Closings: React.FC = () => {
                                                     )}
                                                     <Button
                                                         size="small"
-                                                        type="primary"
+                                                        type={row.state === 'borrador' || row.state === 'falta' || row.state === 'sin_actualizar'
+                                                            ? 'primary'
+                                                            : 'default'}
                                                         style={{ minHeight: 36 }}
                                                         onClick={() => void openDay(row)}
                                                     >
-                                                        {hasClosing ? t('closings.detail.orders') : t('closings.form.saveCompare')}
+                                                        {row.state === 'borrador'
+                                                            ? t('closings.continueButton')
+                                                            : row.state === 'cuadra' || row.state === 'revisar' || row.state === 'sin_ventas'
+                                                                ? t('closings.viewButton')
+                                                                : t('closings.registerButton')}
                                                     </Button>
                                                 </Space>
                                             </div>
@@ -772,6 +823,29 @@ const Closings: React.FC = () => {
                                             onChange={value => setSettingsForm(prev => ({ ...prev, opening_float: value }))}
                                             placeholder="0"
                                         />
+                                        <Text style={{ fontSize: 13 }}>{t('closings.settings.toleranceCrc')}</Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={settingsForm.tolerance_crc}
+                                            onChange={value => setSettingsForm(prev => ({ ...prev, tolerance_crc: value }))}
+                                        />
+                                        <Text style={{ fontSize: 13 }}>{t('closings.settings.toleranceUsd')}</Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={settingsForm.tolerance_usd}
+                                            onChange={value => setSettingsForm(prev => ({ ...prev, tolerance_usd: value }))}
+                                        />
+                                        <Text style={{ fontSize: 13 }}>{t('closings.settings.startDay')}</Text>
+                                        <Input
+                                            type="date"
+                                            size="large"
+                                            value={settingsForm.start_day ?? ''}
+                                            onChange={event => setSettingsForm(prev => ({
+                                                ...prev,
+                                                start_day: event.target.value || null,
+                                            }))}
+                                            style={{ minHeight: 44 }}
+                                        />
                                         <Button
                                             type="primary"
                                             icon={<SaveOutlined />}
@@ -828,6 +902,29 @@ const Closings: React.FC = () => {
                                         />
                                     ) : (
                                         <Text strong>{money(settings.tolerance_usd, true)}</Text>
+                                    )}
+                                </div>
+                                <div>
+                                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                        {t('closings.settings.startDay')}
+                                    </Text>
+                                    {canManage ? (
+                                        <Input
+                                            type="date"
+                                            size="large"
+                                            value={settingsForm.start_day ?? ''}
+                                            onChange={event => setSettingsForm(prev => ({
+                                                ...prev,
+                                                start_day: event.target.value || null,
+                                            }))}
+                                            style={{ minHeight: 44 }}
+                                        />
+                                    ) : (
+                                        <Text strong>
+                                            {settings.start_day
+                                                ? formatDateLabel(settings.start_day, language)
+                                                : '—'}
+                                        </Text>
                                     )}
                                 </div>
                                 {canManage && (
@@ -951,52 +1048,17 @@ const Closings: React.FC = () => {
                                     />
                                 </div>
 
-                                <Row gutter={[12, 12]}>
-                                    <Col xs={24} md={12}>
-                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.cashCounted')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.cashCounted}
-                                            onChange={value => setForm(prev => ({ ...prev, cashCounted: value }))}
-                                            placeholder="—"
-                                        />
-                                    </Col>
-                                    <Col xs={24} md={12}>
-                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.cardCrc')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.cardCrc}
-                                            onChange={value => setForm(prev => ({ ...prev, cardCrc: value }))}
-                                            placeholder="—"
-                                        />
-                                    </Col>
-                                    <Col xs={24} md={12}>
-                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.cardUsd')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.cardUsd}
-                                            onChange={value => setForm(prev => ({ ...prev, cardUsd: value }))}
-                                            placeholder="—"
-                                        />
-                                    </Col>
-                                    <Col xs={24} md={12}>
-                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.transfers')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.transfers}
-                                            onChange={value => setForm(prev => ({ ...prev, transfers: value }))}
-                                            placeholder="—"
-                                        />
-                                    </Col>
-                                </Row>
+                                <div>
+                                    <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                        {t('closings.form.cashCounted')}
+                                    </Text>
+                                    <InputNumber
+                                        {...numberInputProps}
+                                        value={form.cashCounted}
+                                        onChange={value => setAmountField({ cashCounted: value })}
+                                        placeholder="—"
+                                    />
+                                </div>
 
                                 <div>
                                     <Button
@@ -1035,7 +1097,7 @@ const Closings: React.FC = () => {
                                                     type="primary"
                                                     size="small"
                                                     style={{ minHeight: 36 }}
-                                                    onClick={() => setForm(prev => ({ ...prev, cashCounted: counterTotal }))}
+                                                    onClick={() => setAmountField({ cashCounted: counterTotal })}
                                                 >
                                                     {t('closings.counter.apply')}
                                                 </Button>
@@ -1046,9 +1108,11 @@ const Closings: React.FC = () => {
 
                                 <Checkbox
                                     checked={form.includesFloat}
-                                    onChange={event => setForm(prev => ({ ...prev, includesFloat: event.target.checked }))}
+                                    onChange={event => setAmountField({ includesFloat: event.target.checked })}
                                 >
-                                    {t('closings.form.includesFloat')}
+                                    {formatTranslation(t('closings.form.includesFloat'), {
+                                        amount: money(settings?.opening_float ?? 0),
+                                    })}
                                 </Checkbox>
 
                                 <Row gutter={[12, 12]}>
@@ -1059,7 +1123,7 @@ const Closings: React.FC = () => {
                                         <InputNumber
                                             {...numberInputProps}
                                             value={form.withdrawals}
-                                            onChange={value => setForm(prev => ({ ...prev, withdrawals: value }))}
+                                            onChange={value => setAmountField({ withdrawals: value })}
                                             placeholder="—"
                                         />
                                     </Col>
@@ -1074,6 +1138,48 @@ const Closings: React.FC = () => {
                                             onChange={event => setForm(prev => ({ ...prev, withdrawalsNote: event.target.value }))}
                                             maxLength={500}
                                             style={{ minHeight: 44 }}
+                                        />
+                                    </Col>
+                                </Row>
+
+                                <Row gutter={[12, 12]}>
+                                    <Col xs={24} md={8}>
+                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                            {t('closings.form.cardCrc')}
+                                        </Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={form.cardCrc}
+                                            onChange={value => setAmountField({ cardCrc: value })}
+                                            placeholder="—"
+                                        />
+                                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                            {t('closings.form.dataphoneHelp')}
+                                        </Text>
+                                    </Col>
+                                    <Col xs={24} md={8}>
+                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                            {t('closings.form.cardUsd')}
+                                        </Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={form.cardUsd}
+                                            onChange={value => setAmountField({ cardUsd: value })}
+                                            placeholder="—"
+                                        />
+                                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                            {t('closings.form.dataphoneHelp')}
+                                        </Text>
+                                    </Col>
+                                    <Col xs={24} md={8}>
+                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                                            {t('closings.form.transfers')}
+                                        </Text>
+                                        <InputNumber
+                                            {...numberInputProps}
+                                            value={form.transfers}
+                                            onChange={value => setAmountField({ transfers: value })}
+                                            placeholder="—"
                                         />
                                     </Col>
                                 </Row>
@@ -1139,24 +1245,38 @@ const Closings: React.FC = () => {
                                     <Button
                                         icon={<SaveOutlined />}
                                         loading={saving}
-                                        disabled={!canEditForm || !settings}
+                                        disabled={!canEditForm || !settings || missingReasons.length > 0}
                                         style={{ minHeight: 48 }}
                                         onClick={() => void handleSaveCompare()}
                                     >
                                         {t('closings.form.saveCompare')}
                                     </Button>
-                                    <Button
-                                        type="primary"
-                                        icon={<CheckOutlined />}
-                                        loading={saving}
-                                        disabled={!canEditForm || !settings || !comparison
-                                            || (comparison.result === 'revisar' && !form.explanation.trim())}
-                                        style={{ minHeight: 48 }}
-                                        onClick={() => void handleConfirm()}
-                                    >
-                                        {t('closings.form.confirm')}
-                                    </Button>
+                                    {comparison && (
+                                        <Button
+                                            type="primary"
+                                            icon={<CheckOutlined />}
+                                            loading={saving}
+                                            disabled={!canEditForm || !settings
+                                                || (comparison.result === 'revisar' && !form.explanation.trim())}
+                                            style={{ minHeight: 48 }}
+                                            onClick={() => void handleConfirm()}
+                                        >
+                                            {t('closings.form.confirm')}
+                                        </Button>
+                                    )}
                                 </Space>
+                                {missingReasons.length > 0 && (
+                                    <Text type="warning" style={{ fontSize: 13 }}>
+                                        {formatTranslation(t('closings.form.missing'), {
+                                            items: missingReasons.join(', '),
+                                        })}
+                                    </Text>
+                                )}
+                                {comparison?.result === 'revisar' && !form.explanation.trim() && (
+                                    <Text type="warning" style={{ fontSize: 13 }}>
+                                        {t('closings.errors.explanationRequired')}
+                                    </Text>
+                                )}
                             </Space>
                         ) : selected.closing ? (
                             <Space direction="vertical" size={8} style={{ width: '100%' }}>
@@ -1173,7 +1293,7 @@ const Closings: React.FC = () => {
                             <Text type="secondary">{t('closings.missingRegister')}</Text>
                         )}
 
-                        {(selected.invu_internal !== 0 || selected.invu_other !== 0) && (
+                        {savedClosing && (selected.invu_internal !== 0 || selected.invu_other !== 0) && (
                             <Space direction="vertical" size={4}>
                                 {selected.invu_internal !== 0 && (
                                     <Text style={{ fontSize: 13 }}>
@@ -1192,30 +1312,38 @@ const Closings: React.FC = () => {
                         <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                                 <Title level={5} style={{ margin: 0 }}>{t('closings.detail.orders')}</Title>
-                                <Select
-                                    value={methodFilter || undefined}
-                                    onChange={value => setMethodFilter(value ?? '')}
-                                    allowClear
-                                    placeholder={t('closings.detail.allMethods')}
-                                    style={{ minWidth: 200, minHeight: 40 }}
-                                    options={methodNames.map(name => ({ value: name, label: name }))}
-                                />
+                                {savedClosing && (
+                                    <Select
+                                        value={methodFilter || undefined}
+                                        onChange={value => setMethodFilter(value ?? '')}
+                                        allowClear
+                                        placeholder={t('closings.detail.allMethods')}
+                                        style={{ minWidth: 200, minHeight: 40 }}
+                                        options={methodNames.map(name => ({ value: name, label: name }))}
+                                    />
+                                )}
                             </div>
-                            <Table<CashDayOrder>
-                                rowKey="order_id"
-                                size="small"
-                                loading={ordersLoading}
-                                columns={orderColumns}
-                                dataSource={filteredOrders}
-                                pagination={filteredOrders.length > 10
-                                    ? { pageSize: 10, size: 'small', hideOnSinglePage: true }
-                                    : false}
-                                locale={{
-                                    emptyText: (
-                                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} />
-                                    ),
-                                }}
-                            />
+                            {savedClosing ? (
+                                <Table<CashDayOrder>
+                                    rowKey="order_id"
+                                    size="small"
+                                    loading={ordersLoading}
+                                    columns={orderColumns}
+                                    dataSource={filteredOrders}
+                                    pagination={filteredOrders.length > 10
+                                        ? { pageSize: 10, size: 'small', hideOnSinglePage: true }
+                                        : false}
+                                    locale={{
+                                        emptyText: (
+                                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} />
+                                        ),
+                                    }}
+                                />
+                            ) : (
+                                <Text type="secondary" style={{ fontSize: 13 }}>
+                                    {t('closings.ordersLocked')}
+                                </Text>
+                            )}
                         </div>
 
                         {events.length > 0 && (

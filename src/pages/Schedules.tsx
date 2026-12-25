@@ -49,7 +49,7 @@ import {
     type EntryInput,
 } from '../services/schedules';
 import { SCHEDULE_AREAS, fixedShiftColor } from '../domain/personal/constants';
-import { FIXED_SHIFT_STATES, hasUnrecognizedHours, isEmptyShift, shiftHours } from '../domain/personal/hours';
+import { FIXED_SHIFT_STATES, hasUnrecognizedHours, isEmptyShift, shiftHours, sumShiftHours } from '../domain/personal/hours';
 import { buildScheduleWarnings, formatScheduleWhatsApp } from '../domain/personal/warnings';
 import {
     addDays,
@@ -247,31 +247,56 @@ const Schedules: React.FC = () => {
         [gridEmployees, entries, weekStart, area]
     );
 
-    const warningText = (warning: (typeof scheduleWarnings)[number]): string => {
-        const nameOf = (employeeId: string) => {
-            const found = gridEmployees.find(employee => employee.id === employeeId);
-            return found ? employeeDisplayName(found) : employeeId;
-        };
+    const [showWarnings, setShowWarnings] = useState(false);
+
+    const employeeNameOf = useCallback((employeeId: string): string => {
+        const found = gridEmployees.find(employee => employee.id === employeeId);
+        return found ? employeeDisplayName(found) : employeeId;
+    }, [gridEmployees]);
+
+    /** Texto corto por aviso (sin el nombre; la fila lo antepone). */
+    const warningDetailText = useCallback((warning: (typeof scheduleWarnings)[number]): string => {
         switch (warning.type) {
             case 'no_day_off':
-                return formatTranslation(t('schedules.warn.noDayOff'), { name: nameOf(warning.employeeId) });
+                return t('schedules.warn.noDayOff');
             case 'many_days_off':
-                return formatTranslation(t('schedules.warn.manyDaysOff'), {
-                    name: nameOf(warning.employeeId),
-                    count: warning.count,
-                });
+                return formatTranslation(t('schedules.warn.manyDaysOff'), { count: warning.count });
             case 'empty_cells':
-                return formatTranslation(t('schedules.warn.emptyCells'), {
-                    name: nameOf(warning.employeeId),
-                    count: warning.count,
-                });
+                return formatTranslation(t('schedules.warn.emptyCells'), { count: warning.count });
+            case 'week_empty':
+                return t('schedules.warn.weekEmpty');
             case 'day_without_staff':
                 return formatTranslation(t('schedules.warn.dayWithoutStaff'), {
                     day: `${formatDayName(warning.day, locale)} ${formatDayShort(warning.day, locale)}`,
                     area: areaLabel(area, t),
                 });
         }
-    };
+    }, [t, locale, area]);
+
+    /** Líneas visibles: una por persona (sus avisos juntos) + días sin nadie. */
+    const warningLines = useMemo(() => {
+        const byEmployee = new Map<string, string[]>();
+        const lines: string[] = [];
+        for (const warning of scheduleWarnings) {
+            if (warning.type === 'week_empty') {
+                lines.push(t('schedules.warn.weekEmpty'));
+            } else if ('employeeId' in warning) {
+                const list = byEmployee.get(warning.employeeId) ?? [];
+                list.push(warningDetailText(warning));
+                byEmployee.set(warning.employeeId, list);
+            } else {
+                lines.push(warningDetailText(warning));
+            }
+        }
+        byEmployee.forEach((texts, employeeId) => {
+            lines.push(`${employeeNameOf(employeeId)}: ${texts.join(' · ')}`);
+        });
+        return lines;
+    }, [scheduleWarnings, employeeNameOf, t, warningDetailText]);
+
+    const weekHoursOf = useCallback((employeeId: string): number =>
+        sumShiftHours(weekDays.map(day => entries[cellKey(employeeId, day)]), area),
+    [weekDays, entries, area]);
 
     const handleCopyWhatsApp = async () => {
         const text = formatScheduleWhatsApp({
@@ -501,6 +526,17 @@ const Schedules: React.FC = () => {
                 );
             },
         })),
+        {
+            title: t('schedules.hours'),
+            key: 'hours',
+            width: 68,
+            align: 'right' as const,
+            render: (_: unknown, employee: Employee) => (
+                <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTranslation(t('schedules.otherShift.hours'), { hours: weekHoursOf(employee.id) })}
+                </Text>
+            ),
+        },
     ];
 
     const areaOptions = allowedAreas.map(value => ({
@@ -614,18 +650,33 @@ const Schedules: React.FC = () => {
                 )}
 
                 {scheduleWarnings.length > 0 && (
-                    <Alert
-                        type="warning"
-                        showIcon
-                        style={{ marginBottom: 12 }}
-                        message={(
-                            <div>
-                                {scheduleWarnings.map((warning, index) => (
-                                    <div key={index} style={{ fontSize: 13 }}>{warningText(warning)}</div>
-                                ))}
-                            </div>
+                    <div style={{ marginBottom: 12 }}>
+                        <Button
+                            type="link"
+                            size="small"
+                            style={{ minHeight: 36, fontSize: 13, paddingLeft: 0 }}
+                            onClick={() => setShowWarnings(prev => !prev)}
+                        >
+                            <WarningOutlined style={{ color: '#D97706', marginRight: 6 }} />
+                            {scheduleWarnings.length === 1
+                                ? t('schedules.warn.countOne')
+                                : formatTranslation(t('schedules.warn.count'), { count: scheduleWarnings.length })}
+                            {' '}{showWarnings ? '▲' : '▼'}
+                        </Button>
+                        {showWarnings && (
+                            <Alert
+                                type="warning"
+                                showIcon
+                                message={(
+                                    <div>
+                                        {warningLines.map((line, index) => (
+                                            <div key={index} style={{ fontSize: 13 }}>{line}</div>
+                                        ))}
+                                    </div>
+                                )}
+                            />
                         )}
-                    />
+                    </div>
                 )}
 
                 {isDayView ? (
@@ -654,6 +705,9 @@ const Schedules: React.FC = () => {
                                     <Card key={employee.id} size="small" style={{ borderRadius: 12 }}>
                                         <div style={{ marginBottom: 8 }}>
                                             <Text strong style={{ fontSize: 15 }}>{employeeDisplayName(employee)}</Text>
+                                            <Text type="secondary" style={{ fontSize: 13, marginLeft: 8 }}>
+                                                {formatTranslation(t('schedules.otherShift.hours'), { hours: weekHoursOf(employee.id) })}
+                                            </Text>
                                             {employee.position && (
                                                 <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
                                                     {employee.position}
@@ -751,7 +805,7 @@ const Schedules: React.FC = () => {
                         columns={columns}
                         dataSource={gridEmployees}
                         pagination={false}
-                        scroll={{ x: 190 + 7 * 108 }}
+                        scroll={{ x: 190 + 7 * 108 + 68 }}
                         locale={{
                             emptyText: (
                                 <div style={{ padding: 24 }}>

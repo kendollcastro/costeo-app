@@ -594,6 +594,8 @@ export interface CashSettings {
     tolerance_crc: number;
     tolerance_usd: number;
     usd_factor: number;
+    /** "Llevar cierres desde": los días anteriores sin cierre no se listan. */
+    start_day: string | null;
     updated_at?: string;
 }
 

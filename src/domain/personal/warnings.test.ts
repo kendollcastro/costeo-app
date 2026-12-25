@@ -79,6 +79,35 @@ describe('schedule warnings', () => {
         expect(warnings).not.toContainEqual({ type: 'day_without_staff', day: FRI });
     });
 
+    it('only flags no day off when the week is complete (no empty cells)', () => {
+        const entries = fullWeek({
+            [key('a', WED)]: '12-8',
+        });
+        delete entries[key('a', MON)];
+        const warnings = buildScheduleWarnings(employees, entries, WEEK, 'Cocina');
+        expect(warnings).not.toContainEqual(
+            expect.objectContaining({ type: 'no_day_off', employeeId: 'a' })
+        );
+        expect(warnings).toContainEqual({ type: 'empty_cells', employeeId: 'a', count: 1 });
+    });
+
+    it('returns a single week_empty warning when the whole area is empty', () => {
+        const warnings = buildScheduleWarnings(employees, {}, WEEK, 'Cocina');
+        expect(warnings).toEqual([{ type: 'week_empty' }]);
+    });
+
+    it('does not flag days without staff when nobody works anywhere', () => {
+        const allLibre: Record<string, string> = {};
+        for (const employee of employees) {
+            for (const day of [MON, TUE, WED, THU, FRI, SAT, SUN]) {
+                allLibre[key(employee.id, day)] = 'LIBRE';
+            }
+        }
+        const warnings = buildScheduleWarnings(employees, allLibre, WEEK, 'Cocina');
+        expect(warnings.some(warning => warning.type === 'day_without_staff')).toBe(false);
+        expect(warnings).toContainEqual({ type: 'many_days_off', employeeId: 'a', count: 7 });
+    });
+
     it('stays quiet for a balanced week', () => {
         const warnings = buildScheduleWarnings(employees, fullWeek({
             [key('a', WED)]: 'LIBRE',

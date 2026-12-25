@@ -2,7 +2,7 @@ import React from 'react';
 import type { Employee } from '../../types';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { isLibre } from '../../domain/personal/constants';
-import { isEmptyShift, isFixedShiftState } from '../../domain/personal/hours';
+import { isEmptyShift, isFixedShiftState, sumShiftHours } from '../../domain/personal/hours';
 import { formatDayShort, formatWeekRange, weekDates } from '../../domain/personal/week';
 import { areaLabel, employeeDisplayName } from '../../utils/personal';
 
@@ -94,6 +94,15 @@ const SchedulePrintView: React.FC<Props> = ({
                                 {formatDayShort(day, locale)}
                             </th>
                         ))}
+                        <th
+                            style={{
+                                border: '1px solid #000',
+                                padding: '6px 4px',
+                                textAlign: 'center',
+                            }}
+                        >
+                            {t('schedules.hours')}
+                        </th>
                     </tr>
                 </thead>
                 <tbody>
@@ -138,6 +147,16 @@ const SchedulePrintView: React.FC<Props> = ({
                                     </td>
                                 );
                             })}
+                            <td
+                                style={{
+                                    border: '1px solid #000',
+                                    padding: '6px 4px',
+                                    textAlign: 'center',
+                                    fontWeight: 700,
+                                }}
+                            >
+                                {sumShiftHours(days.map(day => entries[`${employee.id}|${day}`]), area)} h
+                            </td>
                         </tr>
                     ))}
                     {employees.length === 0 && (

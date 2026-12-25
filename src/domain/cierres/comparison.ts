@@ -1,6 +1,19 @@
 import { round2 } from '../../utils/currency';
 
 /**
+ * Días anteriores a start_day sin cierre no se listan ni se cuentan
+ * ("llevar cierres desde" en cash_settings). Los que sí tienen cierre
+ * guardado se quedan aunque sean anteriores.
+ */
+export const filterDaysFromStart = <T extends { day: string; closing: unknown }>(
+    days: readonly T[],
+    startDay: string | null | undefined
+): T[] => {
+    if (!startDay) return [...days];
+    return days.filter(day => day.day >= startDay || day.closing !== null && day.closing !== undefined);
+};
+
+/**
  * Comparación de un cierre contra Invu. Espejo exacto de save_cash_closing()
  * en la migración 012:
  * - diff_cash = contado − fondo (solo si el conteo lo incluye) + retiros − Invu

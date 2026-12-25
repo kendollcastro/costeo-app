@@ -3,6 +3,7 @@ import { FIXED_SHIFT_STATES, isEmptyShift, shiftHours } from './hours';
 import { weekDates } from './week';
 
 export type ScheduleWarning =
+    | { type: 'week_empty' }
     | { type: 'no_day_off'; employeeId: string }
     | { type: 'many_days_off'; employeeId: string; count: number }
     | { type: 'empty_cells'; employeeId: string; count: number }
@@ -17,9 +18,11 @@ const cellKeyOf = (employeeId: string, day: string): string => `${employeeId}|${
 
 /**
  * Avisos que no bloquean (semana visible):
- * - persona sin día libre y persona con dos o más libres (LIBRE);
+ * - persona sin día libre (solo si tiene la semana completa, sin vacías) y
+ *   persona con dos o más libres (LIBRE);
  * - persona con casillas vacías (sin guardar);
- * - día sin nadie trabajando en el área.
+ * - día sin nadie trabajando en el área (solo si ya hay turnos en otros días);
+ * - si toda el área está vacía, un único aviso: semana sin llenar.
  * Quien trabaja por horas (pay_type hourly) no genera avisos de libres ni
  * de casillas vacías.
  */
@@ -29,8 +32,28 @@ export const buildScheduleWarnings = (
     weekStart: string,
     area: EmployeeArea | string
 ): ScheduleWarning[] => {
-    const warnings: ScheduleWarning[] = [];
     const days = weekDates(weekStart);
+    if (employees.length === 0) return [];
+
+    const isWorking = (employeeId: string, day: string): boolean => {
+        const label = entries[cellKeyOf(employeeId, day)];
+        if (isEmptyShift(label)) return false;
+        if ((FIXED_SHIFT_STATES as readonly string[]).includes(label?.trim().toUpperCase() ?? '')) {
+            return false;
+        }
+        return shiftHours(label, area).hours > 0;
+    };
+
+    const allEmpty = employees.every(employee =>
+        days.every(day => isEmptyShift(entries[cellKeyOf(employee.id, day)]))
+    );
+    if (allEmpty) {
+        // Nada llenado en toda el área: un solo aviso, sin repetir por día/persona.
+        return [{ type: 'week_empty' }];
+    }
+    const anyWorks = days.some(day => employees.some(employee => isWorking(employee.id, day)));
+
+    const warnings: ScheduleWarning[] = [];
 
     for (const employee of employees) {
         if (employee.payType === 'hourly') continue;
@@ -44,7 +67,8 @@ export const buildScheduleWarnings = (
                 libreCount += 1;
             }
         }
-        if (libreCount === 0) {
+        // "Sin día libre" solo con la semana completa (sin casillas vacías).
+        if (emptyCount === 0 && libreCount === 0) {
             warnings.push({ type: 'no_day_off', employeeId: employee.id });
         } else if (libreCount >= 2) {
             warnings.push({ type: 'many_days_off', employeeId: employee.id, count: libreCount });
@@ -54,17 +78,12 @@ export const buildScheduleWarnings = (
         }
     }
 
-    for (const day of days) {
-        const someoneWorks = employees.some(employee => {
-            const label = entries[cellKeyOf(employee.id, day)];
-            if (isEmptyShift(label)) return false;
-            if ((FIXED_SHIFT_STATES as readonly string[]).includes(label?.trim().toUpperCase() ?? '')) {
-                return false;
+    // "Día sin nadie" solo si ya hay turnos en otros días.
+    if (anyWorks) {
+        for (const day of days) {
+            if (!employees.some(employee => isWorking(employee.id, day))) {
+                warnings.push({ type: 'day_without_staff', day });
             }
-            return shiftHours(label, area).hours > 0;
-        });
-        if (!someoneWorks) {
-            warnings.push({ type: 'day_without_staff', day });
         }
     }
 

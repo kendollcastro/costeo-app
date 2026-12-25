@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compareClosing, findBatchShiftHints, type BatchHintDay, type ClosingComparisonInput } from './comparison';
+import { compareClosing, filterDaysFromStart, findBatchShiftHints, type BatchHintDay, type ClosingComparisonInput } from './comparison';
 
 const base: ClosingComparisonInput = {
     cashCounted: 102000,
@@ -52,6 +52,26 @@ describe('closing comparison (mirror of save_cash_closing)', () => {
         const result = compareClosing({ ...base, transfers: null, invuTransfers: 1500 });
         expect(result.diffTransfers).toBeNull();
         expect(result.result).toBe('cuadra');
+    });
+});
+
+describe('days listed from start_day', () => {
+    const rows = [
+        { day: '2026-12-01', closing: null },
+        { day: '2026-12-05', closing: { id: 'x' } },
+        { day: '2026-12-10', closing: null },
+        { day: '2026-12-20', closing: null },
+    ];
+
+    it('hides closing-less days before start_day but keeps saved ones', () => {
+        expect(filterDaysFromStart(rows, '2026-12-10').map(row => row.day)).toEqual([
+            '2026-12-05',
+            '2026-12-10',
+            '2026-12-20',
+        ]);
+        expect(filterDaysFromStart(rows, null)).toHaveLength(4);
+        expect(filterDaysFromStart(rows, undefined)).toHaveLength(4);
+        expect(filterDaysFromStart(rows, '')).toHaveLength(4);
     });
 });
 
