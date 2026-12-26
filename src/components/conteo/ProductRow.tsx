@@ -48,9 +48,13 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
                 <div style={{ color: '#5B6472', fontSize: 14 }}>
                     {product.count_unit}
                     {product.note ? ` · ${product.note}` : ''}
-                    {range && <div>{range}</div>}
-                    {state === 'low' && <Tag color="error" style={{ fontSize: 14, marginLeft: 6 }}>{t('stock.row.needOrder')}</Tag>}
-                    {state === 'high' && <Tag color="warning" style={{ fontSize: 14, marginLeft: 6 }}>{t('stock.row.overMax')}</Tag>}
+                    {range && (
+                        <div>
+                            {range}
+                            {state === 'low' && <Tag style={{ fontSize: 14, fontWeight: 600, margin: '0 0 0 6px', color: '#C81E1E', background: '#FDECEC', borderColor: '#FDECEC' }}>{t('stock.row.needOrder')}</Tag>}
+                            {state === 'high' && <Tag style={{ fontSize: 14, fontWeight: 600, margin: '0 0 0 6px', color: '#A84B00', background: '#FFF3E2', borderColor: '#FFF3E2' }}>{t('stock.row.overMax')}</Tag>}
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -65,7 +69,8 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
                         −
                     </Button>
                     <Button
-                        style={{ width: 104, minHeight: 56, fontSize: 24, fontWeight: 700, color, fontVariantNumeric: 'tabular-nums' }}
+                        style={{ width: 104, minHeight: 56, padding: 0, fontSize: qty === null ? 16 : 24, fontWeight: qty === null ? 500 : 700, color, fontVariantNumeric: 'tabular-nums' }}
+                        aria-label={`${product.name}: ${qty === null ? t('stock.uncounted') : formatQtyNumber(qty, language)}`}
                         onClick={onOpenPad}
                     >
                         {qty === null ? t('stock.uncounted') : formatQtyNumber(qty, language)}

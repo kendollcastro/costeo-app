@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Empty, Input, Modal, Popconfirm, Select, Space, Spin, Switch, Typography, message } from 'antd';
+import { Alert, Button, Empty, Grid, Input, Modal, Popconfirm, Select, Space, Spin, Switch, Typography, message } from 'antd';
 import { PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClient } from '../../contexts/ClientContext';
@@ -111,6 +111,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
     const [wide, setWide] = useState(false);
     const [narrow, setNarrow] = useState(false);
+    const mobileNav = Grid.useBreakpoint().lg === false;
 
     const queueRef = useRef<SaveQueue | null>(null);
     const loadRequestRef = useRef(0);
@@ -118,6 +119,8 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     onlyUncountedRef.current = onlyUncounted;
     const keptVisibleRef = useRef<Set<string>>(new Set());
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const boardRef = useRef<HTMLDivElement | null>(null);
+    const railRef = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
         const onOnline = () => setOnline(true);
@@ -135,7 +138,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
         if (!element || typeof ResizeObserver === 'undefined') return;
         const update = () => {
             const width = element.clientWidth;
-            setWide(width >= 1000);
+            setWide(width >= 860);
             setNarrow(width < 640);
         };
         update();
@@ -297,6 +300,18 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
             : [];
     }, [isSearching, categoryCards, currentCard]);
 
+    // Cambiar de categoría vuelve al inicio de la lista y centra su botón.
+    const selectCategory = (key: string) => {
+        keptVisibleRef.current.clear();
+        setCurrentKey(key);
+        setQuery('');
+        window.requestAnimationFrame(() => {
+            const board = boardRef.current;
+            if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
+            railRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+        });
+    };
+
     const handleStart = async () => {
         if (!clientId) return;
         try {
@@ -429,11 +444,12 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
         }
         await adjustCountProduct(buildAdjustInput(optionsProduct, { active: false, reason }));
         setProducts(prev => prev.map(product => (product.id === optionsProduct.id ? { ...product, active: false } : product)));
-        setValues(prev => {
-            const next = new Map(prev);
-            next.delete(optionsProduct.id);
-            return next;
-        });
+        // La base quita la línea solo si el conteo está abierto. En una corrección
+        // hay que borrarla aquí: algo que no se ve no puede quedar sumando.
+        if (values.has(optionsProduct.id)) {
+            setProductQty(optionsProduct.id, null);
+            await queueRef.current?.flush();
+        }
         return true;
     };
 
@@ -469,25 +485,27 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
 
     const rail = (
         <nav
+            ref={railRef}
             aria-label={t('stock.cats')}
             style={wide
-                ? { background: '#fff', borderRight: '1px solid #E3E7ED', overflowY: 'auto', padding: 10 }
-                : { display: 'flex', gap: 8, overflowX: 'auto', background: '#fff', borderBottom: '1px solid #E3E7ED', padding: 8 }}
+                ? { position: 'sticky', top: 0, alignSelf: 'start', maxHeight: 'calc(100dvh - 75px)', background: '#fff', border: '1px solid #E3E7ED', borderRadius: 12, overflowY: 'auto', padding: 6 }
+                : { position: 'sticky', top: 0, zIndex: 5, display: 'flex', gap: 4, overflowX: 'auto', background: '#fff', borderBottom: '1px solid #E3E7ED', padding: 6 }}
         >
             {categoryCards.map(card => (
                 <button
                     key={card.key}
                     type="button"
-                    onClick={() => { setCurrentKey(card.key); setQuery(''); }}
+                    aria-current={card.key === currentCard?.key && !isSearching}
+                    onClick={() => selectCategory(card.key)}
                     style={{
-                        minWidth: 200, minHeight: 54, textAlign: 'left', cursor: 'pointer',
+                        flex: '0 0 auto', width: wide ? '100%' : undefined, minHeight: 52, whiteSpace: wide ? 'normal' : 'nowrap', textAlign: 'left', cursor: 'pointer',
                         background: card.key === currentCard?.key && !isSearching ? '#EFF4FF' : 'none',
                         border: '1px solid transparent', borderColor: card.key === currentCard?.key && !isSearching ? '#2563EB' : 'transparent',
-                        borderRadius: 10, padding: '9px 12px', color: 'inherit', fontWeight: 500,
+                        borderRadius: 10, padding: '7px 10px', color: 'inherit', fontWeight: 500,
                     }}
                 >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                        <span style={{ fontWeight: 600, fontSize: 16 }}>{card.section}</span>
+                        <span style={{ fontWeight: 600, fontSize: wide ? 15 : 16, lineHeight: 1.25 }}>{card.section}</span>
                         <span style={{ color: card.complete ? '#0F7A43' : '#5B6472', fontSize: 14, fontWeight: 700 }}>
                             {card.complete ? '✓ ' : ''}{card.counted}/{card.total}
                         </span>
@@ -501,7 +519,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     );
 
     const list = (
-        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px 24px' }}>
+        <div style={{ padding: wide ? '0 0 12px 12px' : '10px 0 12px' }}>
             {visibleRows.length === 0 ? (
                 <Text type="secondary">{isSearching ? t('stock.searchEmpty') : t('stock.categoryEmpty')}</Text>
             ) : visibleRows.map(row => (
@@ -530,68 +548,76 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     return (
         <div ref={containerRef} style={{ width: '100%' }}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                <Space wrap>
-                    <Select
-                        value={area}
-                        onChange={value => setArea(value)}
-                        disabled={areaLocked}
-                        style={{ minWidth: 160, minHeight: 48 }}
-                        aria-label={t('stock.area.label')}
-                        options={AREAS.map(a => ({ value: a, label: a }))}
-                    />
-                    <Input
-                        value={query}
-                        onChange={e => { keptVisibleRef.current.clear(); setQuery(e.target.value); }}
-                        placeholder={t('stock.search')}
-                        allowClear
-                        style={{ minWidth: 180, minHeight: 48 }}
-                    />
-                    <Space>
-                        <Switch
-                            checked={onlyUncounted}
-                            onChange={value => { keptVisibleRef.current.clear(); setOnlyUncounted(value); }}
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {count && (
+                        <div style={{ flex: '1 0 auto' }}>
+                            <Text strong style={{ display: 'block', fontSize: 16, lineHeight: 1.3 }}>
+                                {formatTranslation(t('stock.countHeader'), {
+                                    date: formatDateLabel(count.count_day, language),
+                                    area: count.area,
+                                })}
+                            </Text>
+                            <Text type="secondary" style={{ fontSize: 14 }}>
+                                {`${progress.counted}/${progress.total} · ${STATUS_LABEL(status, t)}`}
+                            </Text>
+                        </div>
+                    )}
+                    {!areaLocked && (
+                        <Select
+                            value={area}
+                            onChange={value => setArea(value)}
+                            style={{ minWidth: 120, minHeight: 48 }}
+                            aria-label={t('stock.area.label')}
+                            options={AREAS.map(a => ({ value: a, label: a }))}
                         />
-                        <Text style={{ fontSize: 14 }}>{t('stock.onlyUncounted')}</Text>
-                    </Space>
+                    )}
+                    {count && (
+                        <>
+                            <Input
+                                value={query}
+                                onChange={e => { keptVisibleRef.current.clear(); setQuery(e.target.value); }}
+                                placeholder={t('stock.search')}
+                                aria-label={t('stock.search')}
+                                allowClear
+                                style={{ flex: '1 1 160px', width: 160, minHeight: 48 }}
+                            />
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 48, cursor: 'pointer', fontSize: 14 }}>
+                                <Switch
+                                    checked={onlyUncounted}
+                                    onChange={value => { keptVisibleRef.current.clear(); setOnlyUncounted(value); }}
+                                />
+                                {t('stock.onlyUncounted')}
+                            </label>
+                        </>
+                    )}
                     {!count && (
                         <Button type="primary" icon={<PlusOutlined />} style={{ minHeight: 48 }} onClick={() => void handleStart()}>
                             {t('stock.start')}
                         </Button>
                     )}
+                    {/* Se guarda solo: el botón aparece cuando algo quedó sin guardar. */}
+                    {count && !isEditing && status !== 'saved' && (
+                        <Button icon={<SaveOutlined />} style={{ minHeight: 48 }} loading={status === 'saving'} onClick={() => void queueRef.current?.flush()}>
+                            {t('stock.saveNow')}
+                        </Button>
+                    )}
                     {count && !isEditing && (
-                        <>
-                            <Button icon={<SaveOutlined />} style={{ minHeight: 48 }} loading={status === 'saving'} onClick={() => void queueRef.current?.flush()}>
-                                {t('stock.saveNow')}
-                            </Button>
-                            <Button type="primary" style={{ minHeight: 48 }} loading={submitting} onClick={() => void handleSubmit()}>
-                                {t('stock.submit')}
-                            </Button>
-                        </>
+                        <Button type="primary" style={{ minHeight: 48 }} loading={submitting} onClick={() => void handleSubmit()}>
+                            {t('stock.submit')}
+                        </Button>
                     )}
                     {count && isEditing && (
                         <Button type="primary" icon={<SaveOutlined />} style={{ minHeight: 48 }} onClick={() => void handleFinishCorrection()}>
                             {t('stock.counts.finishEdit')}
                         </Button>
                     )}
-                    {count && <Text type="secondary" style={{ fontSize: 14 }}>{STATUS_LABEL(status, t)}</Text>}
-                </Space>
+                </div>
 
-                {count && (
-                    <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                        <Text strong style={{ fontSize: 16 }}>
-                            {formatTranslation(t('stock.countHeader'), {
-                                date: formatDateLabel(count.count_day, language),
-                                area: count.area,
-                            })}
-                            {` · ${progress.counted}/${progress.total}`}
-                        </Text>
-                        {isEditing && <Text type="warning" style={{ fontSize: 14 }}>{t('stock.counts.correcting')}</Text>}
-                        {count.count_day !== todayInCostaRica() && (
-                            <Alert type="warning" showIcon message={formatTranslation(t('stock.oldCount'), {
-                                date: formatDateLabel(count.count_day, language),
-                            })} />
-                        )}
-                    </Space>
+                {count && isEditing && <Text type="warning" style={{ fontSize: 14 }}>{t('stock.counts.correcting')}</Text>}
+                {count && count.count_day !== todayInCostaRica() && (
+                    <Alert type="warning" showIcon message={formatTranslation(t('stock.oldCount'), {
+                        date: formatDateLabel(count.count_day, language),
+                    })} />
                 )}
 
                 {saveError && (
@@ -602,6 +628,14 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                         description={(
                             <div>
                                 <div>{t('stock.closed.message')}</div>
+                                {saveError.pending.map(change => (
+                                    <div key={change.product_id}>
+                                        <Text style={{ fontSize: 14 }}>
+                                            {products.find(p => p.id === change.product_id)?.name ?? change.product_id}
+                                            {change.qty === null ? ` · ${t('stock.clearCount')}` : ` · ${change.qty}`}
+                                        </Text>
+                                    </div>
+                                ))}
                                 <Button size="small" danger style={{ marginTop: 8 }} onClick={() => void handleDiscardSaveError()}>
                                     {t('stock.closed.discard')}
                                 </Button>
@@ -613,44 +647,11 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                 {!count ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.start')} />
                 ) : (
-                    <div style={wide ? { display: 'grid', gridTemplateColumns: '272px 1fr', gap: 0, minHeight: 420 } : { display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div ref={boardRef} style={wide ? { display: 'grid', gridTemplateColumns: '216px minmax(0, 1fr)', alignItems: 'start' } : undefined}>
                         {rail}
-                        <main style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                            <div style={{ padding: '0 0 0 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <h2 style={{ fontSize: 20, margin: '8px 0' }}>{isSearching ? t('stock.searchResults') : currentCard?.section}</h2>
-                            </div>
+                        <section style={{ minWidth: 0 }} aria-label={isSearching ? t('stock.searchResults') : currentCard?.section}>
                             {list}
-                        </main>
-                    </div>
-                )}
-
-                {count && (
-                    <div
-                        style={{
-                            display: 'flex', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap',
-                            position: 'sticky', bottom: 0, background: '#fff', borderTop: '1px solid #E3E7ED',
-                            padding: '10px 0 calc(10px + env(safe-area-inset-bottom))',
-                        }}
-                    >
-                        <Space wrap>
-                            <Button style={{ minHeight: 54 }} onClick={() => setAddOpen(true)}>{t('stock.add.button')}</Button>
-                            <Button style={{ minHeight: 54 }} onClick={() => setExtraOpen(true)}>{t('stock.extra.title')}</Button>
-                        </Space>
-                        <Space wrap>
-                            {!isSearching && nextCard ? (
-                                <Button
-                                    type="primary"
-                                    style={{ minHeight: 54 }}
-                                    onClick={() => { setCurrentKey(nextCard.key); }}
-                                >
-                                    {formatTranslation(t('stock.nextCategory'), { name: nextCard.section })}
-                                </Button>
-                            ) : (
-                                <Button type="primary" style={{ minHeight: 54 }} loading={submitting} onClick={() => void handleSubmit()}>
-                                    {t('stock.reviewSend')}
-                                </Button>
-                            )}
-                        </Space>
+                        </section>
                     </div>
                 )}
 
@@ -675,6 +676,34 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                     </div>
                 )}
             </Space>
+
+            {/* Fuera del Space: adentro, sticky no funciona. */}
+            {count && (
+                <div
+                    style={{
+                        display: 'flex', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap',
+                        position: 'sticky', bottom: mobileNav ? 64 : 0, zIndex: 5, background: '#fff', borderTop: '1px solid #E3E7ED',
+                        padding: '8px 0', marginTop: 8,
+                    }}
+                >
+                    <Button style={{ minHeight: 54 }} onClick={() => setAddOpen(true)}>{t('stock.add.button')}</Button>
+                    <Space wrap>
+                        {!isSearching && nextCard ? (
+                            <Button
+                                type="primary"
+                                style={{ minHeight: 54 }}
+                                onClick={() => selectCategory(nextCard.key)}
+                            >
+                                {formatTranslation(t('stock.nextCategory'), { name: nextCard.section })}
+                            </Button>
+                        ) : (
+                            <Button type="primary" style={{ minHeight: 54 }} loading={submitting} onClick={() => void handleSubmit()}>
+                                {t('stock.reviewSend')}
+                            </Button>
+                        )}
+                    </Space>
+                </div>
+            )}
 
             {padProduct && (
                 <CountKeyboard
@@ -712,6 +741,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                     onClose={() => setAddOpen(false)}
                     onAdd={addProduct}
                     onRestore={restoreProduct}
+                    onExtra={() => { setAddOpen(false); setExtraOpen(true); }}
                 />
             )}
 

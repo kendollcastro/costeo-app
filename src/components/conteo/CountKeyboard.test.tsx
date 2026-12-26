@@ -34,6 +34,21 @@ describe('CountKeyboard', () => {
         expect(onChange).toHaveBeenCalledWith(null);
     });
 
+    it('"Listo" sin escribir nada conserva la cantidad que había', () => {
+        const { onChange, onCancel } = setup(12);
+        press('stock.pad.done');
+        expect(onChange).not.toHaveBeenCalled();
+        expect(onCancel).toHaveBeenCalled();
+    });
+
+    it('"Borrar" una cantidad ya contada la deja sin contar', () => {
+        const { onChange } = setup(12);
+        press('stock.pad.clear');
+        expect(screen.getByText('stock.uncounted')).toBeTruthy();
+        press('stock.pad.done');
+        expect(onChange).toHaveBeenCalledWith(null);
+    });
+
     it('suma con el "+" ("12 + 4" = 16)', () => {
         const { onChange } = setup();
         press('1');

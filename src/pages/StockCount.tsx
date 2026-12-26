@@ -130,9 +130,8 @@ const StockCount: React.FC = () => {
 
     return (
         <div>
-            <Title level={2} style={{ margin: 0 }}>{t('stock.title')}</Title>
-            <Text type="secondary">{t('stock.subtitle')}</Text>
-            <div style={{ marginTop: 8 }}>
+            <Title level={2} style={{ margin: 0, fontSize: 22 }}>{t('stock.title')}</Title>
+            <div>
                 <Tabs activeKey={tab} onChange={setTab} items={tabItems} />
             </div>
         </div>

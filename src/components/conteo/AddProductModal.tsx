@@ -15,10 +15,12 @@ export interface AddProductModalProps {
     onClose: () => void;
     onAdd: (input: { name: string; unit: string; section: string; note: string }) => Promise<void>;
     onRestore: (product: CountProduct) => Promise<void>;
+    /** Anotar algo solo en este conteo, sin agregarlo a la lista. */
+    onExtra: () => void;
 }
 
 const AddProductModal: React.FC<AddProductModalProps> = ({
-    currentSection, removed, online, onClose, onAdd, onRestore,
+    currentSection, removed, online, onClose, onAdd, onRestore, onExtra,
 }) => {
     const { t } = useLanguage();
     const [name, setName] = useState('');
@@ -64,6 +66,7 @@ const AddProductModal: React.FC<AddProductModalProps> = ({
 
     return (
         <Modal open title={t('stock.add.title')} onCancel={onClose} footer={null} width={520}>
+            <Button block style={{ minHeight: 48, marginBottom: 14 }} onClick={onExtra}>{t('stock.add.onlyThis')}</Button>
             <Text strong style={{ display: 'block', fontSize: 14, marginBottom: 6 }}>{t('stock.add.name')}</Text>
             <Input value={name} onChange={e => setName(e.target.value)} maxLength={160} style={{ minHeight: 48 }} />
             <Text strong style={{ display: 'block', fontSize: 14, marginTop: 12, marginBottom: 6 }}>{t('stock.add.unit')}</Text>

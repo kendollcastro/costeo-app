@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button, Modal, Typography } from 'antd';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatQtyInput } from '../../domain/conteo/qty';
@@ -21,8 +21,9 @@ const KEYS = ['7', '8', '9', '⌫', '4', '5', '6', '+', '1', '2', '3', 'Borrar',
 
 /**
  * Teclado propio (no el del sistema) para escribir la cantidad, sumar
- * ("12 + 4") y borrar. "Listo"/"Borrar" dejan la casilla SIN CONTAR (null),
- * que no es cero. Cancelar o tocar afuera no cambia nada.
+ * ("12 + 4") y borrar. "Borrar" y "Listo" dejan la casilla SIN CONTAR (null),
+ * que no es cero. "Listo" sin haber tocado nada conserva la cantidad que había.
+ * Cancelar o tocar afuera no cambia nada.
  */
 const CountKeyboard: React.FC<CountKeyboardProps> = ({
     title, unit, current, onChange, onCancel,
@@ -30,12 +31,21 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
     const { t, language } = useLanguage();
     const [expr, setExpr] = useState('');
     const [invalid, setInvalid] = useState(false);
+    const [cleared, setCleared] = useState(false);
+    const bodyRef = useRef<HTMLDivElement | null>(null);
+
+    // Con teclado físico se puede escribir de una vez, sin tocar la pantalla.
+    useEffect(() => {
+        const timer = window.setTimeout(() => bodyRef.current?.focus(), 100);
+        return () => window.clearTimeout(timer);
+    }, []);
 
     const press = (key: string) => {
         setInvalid(false);
         if (key === 'Listo') {
             if (expr.trim() === '') {
-                onChange(null);
+                if (cleared) onChange(null);
+                else onCancel();
                 return;
             }
             const parsed = parseCountSum(expr);
@@ -48,6 +58,7 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
         }
         if (key === 'Borrar') {
             setExpr('');
+            setCleared(true);
             return;
         }
         if (key === '⌫') {
@@ -80,7 +91,7 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
         if (k === 'Escape') { event.preventDefault(); onCancel(); }
     };
 
-    const display = expr === '' ? (current === null ? '' : formatQtyInput(current, language))
+    const display = expr === '' ? (current === null || cleared ? '' : formatQtyInput(current, language))
         : expr.replace(/\+/g, ' + ');
     const sum = expr.includes('+') ? parseCountSum(expr) : null;
 
@@ -93,7 +104,7 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
             width={420}
             destroyOnHidden
         >
-            <div tabIndex={0} onKeyDown={onKeyDown} style={{ outline: 'none' }}>
+            <div ref={bodyRef} tabIndex={-1} onKeyDown={onKeyDown} style={{ outline: 'none' }}>
                 <Text type="secondary" style={{ fontSize: 14 }}>
                     {t('stock.pad.hint')} · {unit}
                 </Text>
