@@ -13,6 +13,8 @@ export interface ProductRowProps {
     /** Comentario de ESTE conteo (stock_count_notes). */
     note: string;
     language: 'en' | 'es';
+    /** Pantalla angosta (celular): la fila se apila. */
+    narrow?: boolean;
     onMinus: () => void;
     onPlus: () => void;
     onOpenPad: () => void;
@@ -21,7 +23,7 @@ export interface ProductRowProps {
 }
 
 const ProductRowBase: React.FC<ProductRowProps> = ({
-    product, qty, note, language, onMinus, onPlus, onOpenPad, onNoHay, onOptions,
+    product, qty, note, language, narrow, onMinus, onPlus, onOpenPad, onNoHay, onOptions,
 }) => {
     const { t } = useLanguage();
     const state = qtyState(qty, product.min_qty, product.max_qty);
@@ -38,7 +40,7 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
             style={{
                 background: '#fff', border: '1px solid #E3E7ED', borderLeft: `4px solid ${borderColor}`,
                 borderRadius: 12, padding: '10px 12px 10px 11px', marginBottom: 8,
-                display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: '6px 14px', alignItems: 'center',
+                display: 'grid', gridTemplateColumns: narrow ? '1fr' : 'minmax(0,1fr) auto', gap: '6px 14px', alignItems: 'center',
             }}
         >
             <div>
@@ -52,7 +54,7 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
                 </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: narrow ? 'flex-start' : 'flex-end' }}>
                 <div style={{ display: 'flex', gap: 6 }}>
                     <Button
                         style={{ width: 56, minHeight: 56, fontSize: 26, padding: 0 }}

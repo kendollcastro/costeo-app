@@ -110,6 +110,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     const [addOpen, setAddOpen] = useState(false);
     const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
     const [wide, setWide] = useState(false);
+    const [narrow, setNarrow] = useState(false);
 
     const queueRef = useRef<SaveQueue | null>(null);
     const loadRequestRef = useRef(0);
@@ -132,7 +133,11 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     useEffect(() => {
         const element = containerRef.current;
         if (!element || typeof ResizeObserver === 'undefined') return;
-        const update = () => setWide(element.clientWidth >= 1000);
+        const update = () => {
+            const width = element.clientWidth;
+            setWide(width >= 1000);
+            setNarrow(width < 640);
+        };
         update();
         const observer = new ResizeObserver(update);
         observer.observe(element);
@@ -509,6 +514,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                             qty={values.has(product.id) ? values.get(product.id)! : null}
                             note={notes.get(product.id) ?? ''}
                             language={language}
+                            narrow={narrow}
                             onMinus={() => setProductQty(product.id, Math.max(0, Number(((values.get(product.id) ?? 0) - (product.step || 1)).toFixed(4))))}
                             onPlus={() => setProductQty(product.id, Number(((values.get(product.id) ?? 0) + (product.step || 1)).toFixed(4)))}
                             onOpenPad={() => setPadTarget(product.id)}
