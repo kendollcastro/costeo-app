@@ -9,6 +9,7 @@ import {
     Input,
     InputNumber,
     Modal,
+    Popconfirm,
     Row,
     Select,
     Space,
@@ -34,6 +35,7 @@ import { useCan } from '../hooks/useCan';
 import { addDays } from '../domain/personal/week';
 import { endOfMonth, todayInCostaRica } from '../domain/ventas/periods';
 import { allocateToOldest } from '../domain/cxp/allocate';
+import { recalculateDueDate } from '../domain/cxp/dueDate';
 import { OPEN_BILL_STATES, buildPayablesSummary, groupByVendor } from '../domain/cxp/summary';
 import { shortBillNumber } from '../domain/cxp/statement';
 import {
@@ -160,6 +162,7 @@ const Payables: React.FC = () => {
         vendors: [], bills: [], recentPayments: [], credits: [], expenses: [], expensePayments: [],
     });
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [printTarget, setPrintTarget] = useState<StatementTarget | null>(null);
     const requestRef = useRef(0);
     const tRef = useRef(t);
@@ -169,6 +172,7 @@ const Payables: React.FC = () => {
         if (!clientId) return;
         const requestId = ++requestRef.current;
         if (!options?.silent) setLoading(true);
+        setLoadError(false);
         try {
             const monthStart = `${today.slice(0, 7)}-01`;
             const [vendors, bills, recentPayments, credits, expenses, expensePayments] = await Promise.all([
@@ -184,6 +188,7 @@ const Payables: React.FC = () => {
         } catch (cause) {
             if (requestId !== requestRef.current) return;
             console.error(cause);
+            setLoadError(true);
             message.error(tRef.current('payables.loadFail'));
         } finally {
             if (requestId === requestRef.current) setLoading(false);
@@ -279,7 +284,19 @@ const Payables: React.FC = () => {
             <Title level={2} style={{ margin: 0 }}>{t('payables.title')}</Title>
             <Text type="secondary">{t('payables.subtitle')}</Text>
 
-            {loading ? (
+            {loadError ? (
+                <Alert
+                    type="error"
+                    showIcon
+                    style={{ marginTop: 16, borderRadius: 12 }}
+                    message={t('payables.loadFail')}
+                    action={(
+                        <Button size="small" style={{ minHeight: 36 }} onClick={() => void load()}>
+                            {t('payment.retry')}
+                        </Button>
+                    )}
+                />
+            ) : loading ? (
                 <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}>
                     <Spin size="large" />
                 </div>
@@ -321,7 +338,7 @@ interface OpenTabProps {
     onPayVendor: (vendorId: string) => void;
 }
 
-const OpenTab: React.FC<OpenTabProps> = ({
+export const OpenTab: React.FC<OpenTabProps> = ({
     data, today, canApprove, canManage, onChanged, onCopyStatement, onPrintStatement, onPayVendor,
 }) => {
     const { t, language } = useLanguage();
@@ -384,6 +401,16 @@ const OpenTab: React.FC<OpenTabProps> = ({
 
     const ownSelected = openBills.some(row => selected.includes(row.id) && row.created_by === userId && row.approved_at === null);
 
+    const selectedBills = openBills.filter(row => selected.includes(row.id));
+    const selectedTotal = {
+        crc: selectedBills.filter(row => row.currency === 'CRC').reduce((sum, row) => sum + row.balance, 0),
+        usd: selectedBills.filter(row => row.currency === 'USD').reduce((sum, row) => sum + row.balance, 0),
+    };
+    const selectedTotalLabel = [
+        selectedTotal.crc > 0 ? formatMoney(selectedTotal.crc, 'crc', language) : '',
+        selectedTotal.usd > 0 ? formatMoney(selectedTotal.usd, 'usd', language) : '',
+    ].filter(Boolean).join(' + ');
+
     const card = (label: string, crc: number, usd: number) => (
         <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
             <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{label}</Text>
@@ -438,6 +465,11 @@ const OpenTab: React.FC<OpenTabProps> = ({
                         onClick={() => void run(true)}
                     >
                         {t('payables.approve')} ({selected.length})
+                        {selectedTotalLabel && (
+                            <span style={{ marginLeft: 6, fontWeight: 400, fontSize: 12 }}>
+                                · {selectedTotalLabel}
+                            </span>
+                        )}
                     </Button>
                     <Button
                         disabled={selected.length === 0 || acting}
@@ -618,10 +650,6 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
         formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
 
     const vendor = useMemo(() => data.vendors.find(v => v.id === vendorId) ?? null, [data.vendors, vendorId]);
-    const currency: Currency = useMemo(
-        () => data.bills.find(b => b.vendor_id === vendorId && OPEN_BILL_STATES.includes(b.state) && b.balance > 0.004)?.currency ?? 'CRC',
-        [data.bills, vendorId]
-    );
 
     const openBills = useMemo(
         () => data.bills
@@ -629,6 +657,21 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
             .sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.due_date.localeCompare(b.due_date)),
         [data.bills, vendorId]
     );
+
+    // La moneda del total sale de las facturas que tienen monto > 0.
+    const paidBills = useMemo(
+        () => openBills.filter(b => round2(amounts[b.id] ?? 0) > 0.004),
+        [openBills, amounts]
+    );
+    const mixedCurrency = useMemo(
+        () => new Set(paidBills.map(b => b.currency)).size > 1,
+        [paidBills]
+    );
+    const currency: Currency = useMemo(() => {
+        const unique = Array.from(new Set(paidBills.map(b => b.currency)));
+        if (unique.length > 0) return unique[0];
+        return openBills[0]?.currency ?? 'CRC';
+    }, [paidBills, openBills]);
 
     // Al cambiar de proveedor se borra todo de inmediato (montos, referencia,
     // notas y datos de pago) y se pide lo nuevo.
@@ -703,6 +746,10 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
             .filter(item => item.amount > 0);
         if (allocations.length === 0) {
             message.warning(t('payables.errors.nothingSelected'));
+            return;
+        }
+        if (mixedCurrency) {
+            message.error(t('payables.errors.currency'));
             return;
         }
 
@@ -890,13 +937,17 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
                             )}
                             {duplicate && <Alert type="warning" showIcon message={t('payables.warn.duplicate')} />}
 
+                            {mixedCurrency && (
+                                <Alert type="error" showIcon message={t('payables.errors.currency')} />
+                            )}
+
                             <Space>
                                 <Text strong>{t('payables.pay.total')}: {money(totalToPay, currency)}</Text>
                                 <Button
                                     type="primary"
                                     icon={<CheckOutlined />}
                                     loading={saving}
-                                    disabled={totalToPay <= 0 || saving}
+                                    disabled={totalToPay <= 0 || saving || mixedCurrency}
                                     style={{ minHeight: 48 }}
                                     onClick={() => void handlePay()}
                                 >
@@ -928,7 +979,7 @@ interface NewBillTabProps {
     onChanged: () => Promise<void>;
 }
 
-const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) => {
+export const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) => {
     const { t } = useLanguage();
     const { activeClient } = useClient();
     const clientId = activeClient?.id ?? '';
@@ -937,6 +988,8 @@ const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) =>
     const [issueDate, setIssueDate] = useState(today);
     const [term, setTerm] = useState<number | null>(null);
     const [dueDate, setDueDate] = useState(today);
+    // Si la persona escribe el vencimiento a mano, no se recalcula solo.
+    const [dueManual, setDueManual] = useState(false);
     const [currency, setCurrency] = useState<Currency>('CRC');
     const [total, setTotal] = useState<number | null>(null);
     const [haciendaKey, setHaciendaKey] = useState('');
@@ -953,6 +1006,7 @@ const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) =>
         if (found) {
             setTerm(found.credit_days);
             setDueDate(addDays(issueDate, found.credit_days));
+            setDueManual(false);
         }
     };
 
@@ -1011,7 +1065,12 @@ const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) =>
                 </Col>
                 <Col xs={12} md={6}>
                     <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.issue')}</Text>
-                    <Input type="date" value={issueDate} max={today} onChange={e => setIssueDate(e.target.value || today)} {...inputProps} />
+                    <Input type="date" value={issueDate} max={today} onChange={e => {
+                        const next = e.target.value || today;
+                        setIssueDate(next);
+                        const recalculated = recalculateDueDate({ issueDate: next, term, dueManual });
+                        if (recalculated) setDueDate(recalculated);
+                    }} {...inputProps} />
                 </Col>
                 <Col xs={12} md={6}>
                     <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.term')}</Text>
@@ -1022,7 +1081,10 @@ const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) =>
                         value={term}
                         onChange={value => {
                             setTerm(value);
-                            if (value !== null) setDueDate(addDays(issueDate, value));
+                            if (value !== null) {
+                                setDueDate(addDays(issueDate, value));
+                                setDueManual(false);
+                            }
                         }}
                         style={{ width: '100%', minHeight: 44 }}
                         placeholder={vendor ? String(vendor.credit_days) : '—'}
@@ -1030,7 +1092,7 @@ const NewBillTab: React.FC<NewBillTabProps> = ({ vendors, today, onChanged }) =>
                 </Col>
                 <Col xs={12} md={6}>
                     <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.due')}</Text>
-                    <Input type="date" value={dueDate} min={issueDate} onChange={e => setDueDate(e.target.value || issueDate)} {...inputProps} />
+                    <Input type="date" value={dueDate} min={issueDate} onChange={e => { setDueDate(e.target.value || issueDate); setDueManual(true); }} {...inputProps} />
                 </Col>
                 <Col xs={12} md={6}>
                     <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>{t('payables.newBill.currency')}</Text>
@@ -1742,7 +1804,7 @@ interface ExpensesTabProps {
     onChanged: () => Promise<void>;
 }
 
-const ExpensesTab: React.FC<ExpensesTabProps> = ({ data, today, onChanged }) => {
+export const ExpensesTab: React.FC<ExpensesTabProps> = ({ data, today, onChanged }) => {
     const { t, language } = useLanguage();
     const { activeClient } = useClient();
     const clientId = activeClient?.id ?? '';
@@ -1880,10 +1942,21 @@ const ExpensesTab: React.FC<ExpensesTabProps> = ({ data, today, onChanged }) => 
                                 <Space wrap size={[6, 6]}>
                                     {paid ? (
                                         <>
-                                            <Tag color="green">{t('payables.expenses.paid')} · {paid.paid_date}</Tag>
-                                            <Button size="small" danger style={{ minHeight: 36 }} onClick={() => void handleDeletePayment(paid.id)}>
-                                                {t('payables.expenses.deletePayment')}
-                                            </Button>
+                                            <Tag color="green">{t('payables.expenses.paid')} · {formatDateLabel(paid.paid_date, language)}</Tag>
+                                            <Popconfirm
+                                                title={formatTranslation(t('payables.expenses.deleteConfirm'), {
+                                                    concept: expense.concept,
+                                                    amount: expense.amount === null ? t('payables.expenses.variable') : money(expense.amount, expense.currency),
+                                                    date: formatDateLabel(paid.paid_date, language),
+                                                })}
+                                                okText={t('payables.expenses.deletePayment')}
+                                                cancelText={t('sales.history.close')}
+                                                onConfirm={() => void handleDeletePayment(paid.id)}
+                                            >
+                                                <Button size="small" danger style={{ minHeight: 44 }}>
+                                                    {t('payables.expenses.deletePayment')}
+                                                </Button>
+                                            </Popconfirm>
                                         </>
                                     ) : (
                                         <>

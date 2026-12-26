@@ -41,6 +41,7 @@ import {
     type ClosingComparison,
 } from '../domain/cierres/comparison';
 import { suggestOpeningFloat } from '../domain/cierres/float';
+import { closingConfirmGuard } from '../domain/cierres/confirm';
 import {
     closingErrorKey,
     getCashSettings,
@@ -175,6 +176,7 @@ const Closings: React.FC = () => {
     const [days, setDays] = useState<CashClosingDay[]>([]);
     const [settings, setSettings] = useState<CashSettings | null>(null);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [selected, setSelected] = useState<CashClosingDay | null>(null);
     const [form, setForm] = useState<ClosingFormState>(() => emptyForm(null));
     const [comparison, setComparison] = useState<ClosingComparison | null>(null);
@@ -216,6 +218,7 @@ const Closings: React.FC = () => {
         }
         const requestId = ++requestRef.current;
         if (!options?.silent) setLoading(true);
+        setLoadError(false);
         try {
             const [rows, cfg] = await Promise.all([
                 getClosingDays(clientId, fromDay, toDay),
@@ -236,6 +239,7 @@ const Closings: React.FC = () => {
         } catch (cause) {
             if (requestId !== requestRef.current) return;
             console.error(cause);
+            setLoadError(true);
             message.error(translate('closings.loadFail'));
         } finally {
             if (requestId === requestRef.current) setLoading(false);
@@ -448,6 +452,8 @@ const Closings: React.FC = () => {
         try {
             const saved = await saveCashClosing(input);
             setSavedClosing(saved);
+            // El día abierto pasa a "Borrador" de verdad.
+            setSelected(prev => (prev ? { ...prev, state: 'borrador', closing: saved } : prev));
             await loadAll({ silent: true });
             // Recién con el borrador guardado aparecen las órdenes de Invu.
             void loadOrders(selected.day);
@@ -483,6 +489,19 @@ const Closings: React.FC = () => {
         const problem = validateForm();
         if (problem) {
             message.warning(problem);
+            return;
+        }
+        const guard = closingConfirmGuard({
+            day: selected.day,
+            today: todayInCostaRica(),
+            closedBy: form.closedBy,
+        });
+        if (guard === 'today') {
+            message.warning(t('closings.confirmTomorrow'));
+            return;
+        }
+        if (guard === 'closedBy') {
+            message.warning(t('closings.errors.closedBy'));
             return;
         }
         if (comparison?.result === 'revisar' && !form.explanation.trim()) {
@@ -712,12 +731,23 @@ const Closings: React.FC = () => {
                             </Col>
                         </Row>
 
-                        {loading ? (
+                        {loadError ? (
+                            <Alert
+                                type="error"
+                                showIcon
+                                message={t('closings.loadFail')}
+                                action={(
+                                    <Button size="small" style={{ minHeight: 36 }} onClick={() => void loadAll()}>
+                                        {t('payment.retry')}
+                                    </Button>
+                                )}
+                            />
+                        ) : loading ? (
                             <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}>
                                 <Spin size="large" />
                             </div>
                         ) : sortedDays.length === 0 ? (
-                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('closings.loadFail')} />
+                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('closings.emptyMonth')} />
                         ) : (
                             <Space direction="vertical" size={10} style={{ width: '100%' }}>
                                 {sortedDays.map(row => {
@@ -1042,6 +1072,24 @@ const Closings: React.FC = () => {
 
                         {isConfirmed ? (
                             <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                                <Card size="small" title={t('closings.form.closedBy')}>
+                                    <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                                        <Text style={{ fontSize: 13 }}>{savedClosing?.closed_by_name || '—'}</Text>
+                                        {savedClosing?.notes && (
+                                            <Text style={{ fontSize: 13 }}>
+                                                <Text type="secondary" style={{ fontSize: 12 }}>{t('closings.form.notes')}: </Text>
+                                                {savedClosing.notes}
+                                            </Text>
+                                        )}
+                                        {savedClosing && (savedClosing.withdrawals ?? 0) > 0 && (
+                                            <Text style={{ fontSize: 13 }}>
+                                                <Text type="secondary" style={{ fontSize: 12 }}>{t('closings.form.withdrawals')}: </Text>
+                                                {money(savedClosing.withdrawals)}
+                                                {savedClosing.withdrawals_note ? ` · ${savedClosing.withdrawals_note}` : ''}
+                                            </Text>
+                                        )}
+                                    </Space>
+                                </Card>
                                 {selectedComparison && (
                                     <Card size="small" title={t('closings.compare.title')}>
                                         {renderDiffLine(
@@ -1345,12 +1393,12 @@ const Closings: React.FC = () => {
                                     >
                                         {t('closings.form.saveCompare')}
                                     </Button>
-                                    {comparison && (
+                                    {comparison && selected.day !== todayInCostaRica() && (
                                         <Button
                                             type="primary"
                                             icon={<CheckOutlined />}
                                             loading={saving}
-                                            disabled={!canEditForm || !settings
+                                            disabled={!canEditForm || !settings || !form.closedBy.trim()
                                                 || (comparison.result === 'revisar' && !form.explanation.trim())}
                                             style={{ minHeight: 48 }}
                                             onClick={() => void handleConfirm()}
@@ -1359,6 +1407,16 @@ const Closings: React.FC = () => {
                                         </Button>
                                     )}
                                 </Space>
+                                {comparison && selected.day === todayInCostaRica() && (
+                                    <Text type="warning" style={{ fontSize: 13 }}>
+                                        {t('closings.confirmTomorrow')}
+                                    </Text>
+                                )}
+                                {comparison && !form.closedBy.trim() && selected.day !== todayInCostaRica() && (
+                                    <Text type="warning" style={{ fontSize: 13 }}>
+                                        {t('closings.errors.closedBy')}
+                                    </Text>
+                                )}
                                 {missingReasons.length > 0 && (
                                     <Text type="warning" style={{ fontSize: 13 }}>
                                         {formatTranslation(t('closings.form.missing'), {
