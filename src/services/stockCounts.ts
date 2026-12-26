@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import type {
     CountArea,
     CountProduct,
+    CountProductPart,
     InvuUnit,
     StockCount,
     StockCountExtra,
@@ -46,6 +47,23 @@ const COUNT_STATUSES: readonly StockCountStatus[] = ['abierto', 'enviado', 'revi
 const asStatus = (value: unknown): StockCountStatus =>
     (COUNT_STATUSES as readonly string[]).includes(asString(value)) ? (value as StockCountStatus) : 'abierto';
 
+/** Mezcla: arreglo de partes válidas o null. */
+const asParts = (value: unknown): CountProductPart[] | null => {
+    if (!Array.isArray(value)) return null;
+    const parts = value
+        .map(item => {
+            const row = (item ?? {}) as Row;
+            return {
+                code: asString(row.code),
+                name: asString(row.name),
+                unit: asInvuUnit(row.unit),
+                qty: asNumber(row.qty),
+            };
+        })
+        .filter(part => part.code !== '' && part.name !== '');
+    return parts.length > 0 ? parts : null;
+};
+
 export const mapCountProduct = (row: Row): CountProduct => ({
     id: asString(row.id),
     client_id: asString(row.client_id),
@@ -66,6 +84,7 @@ export const mapCountProduct = (row: Row): CountProduct => ({
     count_last: row.count_last === true,
     active: row.active !== false,
     note: asString(row.note),
+    parts: asParts(row.parts),
 });
 
 export const mapStockCount = (row: Row): StockCount => ({
@@ -128,6 +147,7 @@ export const mapStockCountTotalRow = (row: Row): StockCountTotalRow => ({
     unit_cost: asNullableNumber(row.unit_cost),
     value: asNullableNumber(row.value),
     last_counted_at: asNullableString(row.last_counted_at),
+    missing_presentations: asNumber(row.missing_presentations),
 });
 
 const paginate = async (
@@ -288,6 +308,134 @@ export const updateCountProduct = async (
     return mapCountProduct((data ?? {}) as Row);
 };
 
+// ---------- Ajustes de la lista por el líder (018) ----------
+
+export interface CountNote {
+    count_id: string;
+    product_id: string;
+    note: string;
+    noted_by_name: string;
+    noted_at: string;
+}
+
+/** Comentarios por producto de ESTE conteo. */
+export const getCountNotes = async (countId: string): Promise<CountNote[]> => {
+    const rows = await paginate((from, to) => db()
+        .from('stock_count_notes')
+        .select('*')
+        .eq('count_id', countId)
+        .order('product_id', { ascending: true })
+        .range(from, to));
+    return rows.map(row => ({
+        count_id: asString(row.count_id),
+        product_id: asString(row.product_id),
+        note: asString(row.note),
+        noted_by_name: asString(row.noted_by_name),
+        noted_at: asString(row.noted_at),
+    }));
+};
+
+/** Comentario del producto en este conteo. Vacío = borrar. */
+export const saveCountNote = async (
+    countId: string,
+    productId: string,
+    note: string
+): Promise<void> => {
+    const { error } = await db().rpc('save_count_note', {
+        p_count_id: countId,
+        p_product_id: productId,
+        p_note: note,
+    });
+    if (error) throw new Error(error.message);
+};
+
+export interface AdjustCountProductInput {
+    id: string;
+    active: boolean;
+    min_qty: number | null;
+    max_qty: number | null;
+    note: string;
+    reason?: string;
+}
+
+/**
+ * Reescribe activo, mínimo, máximo y nota: SIEMPRE se mandan los cuatro
+ * valores actuales (al sacar o reponer se conservan nota, mínimo y máximo).
+ */
+export const adjustCountProduct = async (input: AdjustCountProductInput): Promise<void> => {
+    const { error } = await db().rpc('adjust_count_product', {
+        p_id: input.id,
+        p_active: input.active,
+        p_min: input.min_qty,
+        p_max: input.max_qty,
+        p_note: input.note,
+        p_reason: input.reason ?? '',
+    });
+    if (error) throw new Error(error.message);
+};
+
+export interface AddCountProductInput {
+    clientId: string;
+    area: CountArea;
+    section: string;
+    name: string;
+    unit: string;
+    note?: string;
+}
+
+export const addCountProduct = async (input: AddCountProductInput): Promise<string> => {
+    const { data, error } = await db().rpc('add_count_product', {
+        p_client_id: input.clientId,
+        p_area: input.area,
+        p_section: input.section,
+        p_name: input.name,
+        p_unit: input.unit,
+        p_note: input.note ?? '',
+    });
+    if (error) throw new Error(error.message);
+    return asString(data);
+};
+
+export interface CountProductLogEntry {
+    id: number;
+    client_id: string;
+    area: string;
+    product_id: string;
+    product_name: string;
+    detail: string;
+    reason: string;
+    changed_by: string | null;
+    changed_by_name: string;
+    changed_at: string;
+}
+
+/** Bitácora de cambios de la lista del área: últimos 100, más nuevo primero. */
+export const getCountProductLog = async (
+    clientId: string,
+    area: CountArea
+): Promise<CountProductLogEntry[]> => {
+    const { data, error } = await db()
+        .from('count_product_log')
+        .select('*')
+        .eq('client_id', clientId)
+        .eq('area', area)
+        .order('changed_at', { ascending: false })
+        .range(0, 99);
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(row => ({
+        id: asNumber(row.id),
+        client_id: asString(row.client_id),
+        area: asString(row.area),
+        product_id: asString(row.product_id),
+        product_name: asString(row.product_name),
+        detail: asString(row.detail),
+        reason: asString(row.reason),
+        changed_by: asNullableString(row.changed_by),
+        changed_by_name: asString(row.changed_by_name),
+        changed_at: asString(row.changed_at),
+    }));
+};
+
 // ---------- RPC ----------
 
 export const startStockCount = async (clientId: string, area: CountArea): Promise<string> => {
@@ -392,6 +540,9 @@ const COUNT_ERROR_KEYS: Record<string, TranslationKey> = {
     COUNT_OWN: 'stock.errors.own',
     COUNT_ALREADY_OPEN: 'stock.errors.alreadyOpen',
     COUNT_SELECTION: 'stock.errors.selection',
+    COUNT_LIMITS: 'stock.errors.limits',
+    COUNT_PRODUCT: 'stock.errors.product',
+    COUNT_DUPLICATE: 'stock.errors.duplicate',
 };
 
 export interface StockCountErrorInfo {

@@ -31,6 +31,7 @@ const stockMocks = vi.hoisted(() => ({
     getCountProducts: vi.fn(),
     getCountLines: vi.fn(),
     getCountExtras: vi.fn(),
+    getCountNotes: vi.fn(),
     getStockCounts: vi.fn(),
     getStockCountTotals: vi.fn(),
     getStockOrderList: vi.fn(),
@@ -38,6 +39,10 @@ const stockMocks = vi.hoisted(() => ({
     submitStockCount: vi.fn(),
     deleteCountExtra: vi.fn(),
     reviewStockCount: vi.fn(),
+    adjustCountProduct: vi.fn(),
+    addCountProduct: vi.fn(),
+    saveCountNote: vi.fn(),
+    getCountProductLog: vi.fn(),
 }));
 
 vi.mock('../services/stockCounts', async (importOriginal) => {
@@ -53,7 +58,8 @@ class ResizeObserverMock {
 }
 vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
-import { CountTab, CountsTab, TotalsTab } from './StockCount';
+import { CountsTab, TotalsTab } from './StockCount';
+import CountTab from '../components/conteo/CountTab';
 import { todayInCostaRica } from '../domain/ventas/periods';
 import type { CountProduct, StockCount, StockCountExtra, StockCountLine } from '../types';
 
@@ -97,6 +103,7 @@ const product = (id: string, name: string, overrides: Partial<CountProduct> = {}
     count_last: false,
     active: true,
     note: '',
+    parts: null,
     ...overrides,
 });
 
@@ -132,6 +139,7 @@ describe('CountTab — confirmación y avisos', () => {
         stockMocks.getCountProducts.mockResolvedValue([product('p1', 'Arroz'), product('p2', 'Frijoles')]);
         stockMocks.getCountLines.mockResolvedValue([line('p1', 5)]);
         stockMocks.getCountExtras.mockResolvedValue([]);
+        stockMocks.getCountNotes.mockResolvedValue([]);
         stockMocks.saveCountLines.mockResolvedValue([]);
         stockMocks.submitStockCount.mockResolvedValue(undefined);
         stockMocks.deleteCountExtra.mockResolvedValue(undefined);
@@ -159,16 +167,6 @@ describe('CountTab — confirmación y avisos', () => {
         expect(screen.getByText(/stock.countHeader/)).toBeInTheDocument();
         expect(screen.getByText(/stock.oldCount/)).toBeInTheDocument();
         expect(screen.getByText('stock.counts.correcting')).toBeInTheDocument();
-    });
-
-    it('usa "Quitar" y botones de 44 px', async () => {
-        renderCount();
-        await screen.findByText('Arroz');
-
-        const remove = screen.getByRole('button', { name: 'stock.removeCount' });
-        expect(remove).toHaveStyle({ minHeight: '44px' });
-        const noItem = screen.getAllByRole('button', { name: 'stock.noItem' })[0];
-        expect(noItem).toHaveStyle({ minHeight: '44px' });
     });
 
     it('borrar un producto fuera de lista pide confirmación', async () => {

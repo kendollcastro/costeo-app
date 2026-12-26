@@ -1,0 +1,759 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Empty, Input, Modal, Popconfirm, Select, Space, Spin, Switch, Typography, message } from 'antd';
+import { PlusOutlined, SaveOutlined } from '@ant-design/icons';
+import { useAuth } from '../../contexts/AuthContext';
+import { useClient } from '../../contexts/ClientContext';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { useCan } from '../../hooks/useCan';
+import { formatDateLabel } from '../../utils/personal';
+import { formatTranslation } from '../../utils/planilla';
+import { countProgress, groupCountProducts, showUncountedRow } from '../../domain/conteo/products';
+import { buildAdjustInput, canRemoveProduct } from '../../domain/conteo/adjust';
+import { formatQtyNumber, parseCountQty } from '../../domain/conteo/qty';
+import { sendLinesResilient } from '../../domain/conteo/sendLines';
+import { todayInCostaRica } from '../../domain/ventas/periods';
+import {
+    SaveQueue,
+    pendingStorageKey,
+    type PendingChange,
+    type SaveQueueErrorInfo,
+    type SaveStatus,
+} from '../../domain/conteo/saveQueue';
+import {
+    adjustCountProduct,
+    addCountProduct,
+    deleteCountExtra,
+    getCountExtras,
+    getCountLines,
+    getCountNotes,
+    getCountProducts,
+    getOpenCount,
+    getStockCount,
+    saveCountExtra,
+    saveCountLines,
+    saveCountNote,
+    startStockCount,
+    stockCountError,
+    submitStockCount,
+} from '../../services/stockCounts';
+import CountKeyboard from './CountKeyboard';
+import ProductRow from './ProductRow';
+import ProductOptionsModal from './ProductOptionsModal';
+import AddProductModal from './AddProductModal';
+import type { CountArea, CountProduct, StockCount, StockCountExtra } from '../../types';
+import type { TranslationKey } from '../../i18n/translations';
+
+const { Text } = Typography;
+
+const AREAS: readonly CountArea[] = ['Cocina', 'Bar'];
+const MAX_QTY = 100000;
+
+const STATUS_LABEL = (status: SaveStatus, t: (k: TranslationKey) => string): string => {
+    if (status === 'saving') return t('stock.save.saving');
+    if (status === 'offline') return t('stock.save.offline');
+    if (status === 'saved') return t('stock.save.saved');
+    return t('stock.save.dirty');
+};
+
+const readPending = (storage: Storage, key: string): PendingChange[] => {
+    try {
+        const raw = storage.getItem(key);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? (parsed as PendingChange[]) : [];
+    } catch {
+        return [];
+    }
+};
+
+const toSendLine = (change: PendingChange) => ({
+    product_id: change.product_id,
+    qty: change.qty,
+    counted_at: change.counted_at,
+});
+
+export interface CountTabProps {
+    editCountId: string | null;
+    onFinishEdit: () => void;
+    onChanged: () => void;
+}
+
+const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChanged }) => {
+    const { t, language } = useLanguage();
+    const { activeClient } = useClient();
+    const { session } = useAuth();
+    const { role } = useCan();
+
+    const clientId = activeClient?.id ?? '';
+    const userId = session?.user.id ?? '';
+    const lockedArea: CountArea | null = role === 'kitchen_lead' ? 'Cocina' : role === 'floor_lead' ? 'Bar' : null;
+
+    const [area, setArea] = useState<CountArea>(lockedArea ?? 'Cocina');
+    const [products, setProducts] = useState<CountProduct[]>([]);
+    const [count, setCount] = useState<StockCount | null>(null);
+    const [values, setValues] = useState<Map<string, number>>(new Map());
+    const [notes, setNotes] = useState<Map<string, string>>(new Map());
+    const [extras, setExtras] = useState<StockCountExtra[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
+    const [query, setQuery] = useState('');
+    const [onlyUncounted, setOnlyUncounted] = useState(false);
+    const [status, setStatus] = useState<SaveStatus>('saved');
+    const [extraOpen, setExtraOpen] = useState(false);
+    const [extraDraft, setExtraDraft] = useState({ name: '', unit: '', qty: '', note: '' });
+    const [missingOpen, setMissingOpen] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [saveError, setSaveError] = useState<SaveQueueErrorInfo | null>(null);
+    const [currentKey, setCurrentKey] = useState<string | null>(null);
+    const [padTarget, setPadTarget] = useState<string | null>(null);
+    const [optionsTarget, setOptionsTarget] = useState<string | null>(null);
+    const [addOpen, setAddOpen] = useState(false);
+    const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+    const [wide, setWide] = useState(false);
+
+    const queueRef = useRef<SaveQueue | null>(null);
+    const loadRequestRef = useRef(0);
+    const onlyUncountedRef = useRef(false);
+    onlyUncountedRef.current = onlyUncounted;
+    const keptVisibleRef = useRef<Set<string>>(new Set());
+    const containerRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        const onOnline = () => setOnline(true);
+        const onOffline = () => setOnline(false);
+        window.addEventListener('online', onOnline);
+        window.addEventListener('offline', onOffline);
+        return () => {
+            window.removeEventListener('online', onOnline);
+            window.removeEventListener('offline', onOffline);
+        };
+    }, []);
+
+    useEffect(() => {
+        const element = containerRef.current;
+        if (!element || typeof ResizeObserver === 'undefined') return;
+        const update = () => setWide(element.clientWidth >= 1000);
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [loading]);
+
+    const load = useCallback(async (): Promise<StockCount | null> => {
+        const requestId = ++loadRequestRef.current;
+        if (!clientId) return null;
+        setLoading(true);
+        setLoadError(false);
+        try {
+            const target = editCountId ? await getStockCount(editCountId) : await getOpenCount(clientId, area);
+            const effectiveArea = target?.area ?? area;
+            const [allProducts, lines, extrasRows, noteRows] = await Promise.all([
+                getCountProducts(clientId, effectiveArea),
+                target ? getCountLines(target.id) : Promise.resolve([]),
+                target ? getCountExtras(target.id) : Promise.resolve([]),
+                target ? getCountNotes(target.id) : Promise.resolve([]),
+            ]);
+            if (requestId !== loadRequestRef.current) return null;
+            setArea(effectiveArea);
+            setProducts(allProducts);
+            setCount(target);
+            setExtras(extrasRows);
+            const noteMap = new Map<string, string>();
+            noteRows.forEach(row => noteMap.set(row.product_id, row.note));
+            setNotes(noteMap);
+            const base = new Map<string, number>();
+            lines.forEach(line => base.set(line.product_id, line.qty));
+            if (target) {
+                const pending = readPending(localStorage, pendingStorageKey(clientId, userId, target.id));
+                for (const change of pending) {
+                    if (change.qty === null) base.delete(change.product_id);
+                    else base.set(change.product_id, change.qty);
+                }
+            }
+            setValues(base);
+            keptVisibleRef.current.clear();
+            return target;
+        } catch (cause) {
+            if (requestId !== loadRequestRef.current) return null;
+            console.error(cause);
+            setLoadError(true);
+            return null;
+        } finally {
+            if (requestId === loadRequestRef.current) setLoading(false);
+        }
+    }, [clientId, userId, area, editCountId]);
+
+    useEffect(() => {
+        void load();
+    }, [load]);
+
+    useEffect(() => {
+        if (!count) return;
+        const queue = new SaveQueue({
+            countId: count.id,
+            storageKey: pendingStorageKey(clientId, userId, count.id),
+            storage: localStorage,
+            send: (id, changes) => sendLinesResilient(
+                changes,
+                batch => saveCountLines(id, batch.map(toSendLine)).then(() => undefined),
+                change => saveCountLines(id, [change].map(toSendLine)).then(() => undefined)
+            ),
+            onStatus: next => {
+                setStatus(next);
+                if (next !== 'error') setSaveError(null);
+            },
+            onError: setSaveError,
+        });
+        queueRef.current = queue;
+        void queue.resume();
+        return () => {
+            queueRef.current = null;
+            queue.dispose();
+        };
+    }, [count, clientId, userId]);
+
+    const setProductQty = useCallback((productId: string, qty: number | null) => {
+        if (onlyUncountedRef.current) keptVisibleRef.current.add(productId);
+        setValues(prev => {
+            const next = new Map(prev);
+            if (qty === null) next.delete(productId);
+            else next.set(productId, qty);
+            return next;
+        });
+        queueRef.current?.enqueue([{
+            product_id: productId,
+            qty,
+            counted_at: new Date().toISOString(),
+        }]);
+    }, []);
+
+    const countedIds = useMemo(() => new Set(values.keys()), [values]);
+    const progress = useMemo(() => countProgress(products, countedIds), [products, countedIds]);
+    const groups = useMemo(
+        () => groupCountProducts(products, t('stock.products.countLast')),
+        [products, t]
+    );
+
+    useEffect(() => {
+        if (groups.length === 0) {
+            setCurrentKey(null);
+            return;
+        }
+        setCurrentKey(prev => (prev && groups.some(group => group.key === prev) ? prev : groups[0].key));
+    }, [groups]);
+
+    const needle = query.trim().toLowerCase();
+    const isSearching = needle.length > 0;
+
+    const matchesFilter = useCallback((product: CountProduct): boolean => {
+        if (!onlyUncounted && !isSearching) return true;
+        if (isSearching && !product.name.toLowerCase().includes(needle)) return false;
+        return !onlyUncounted || showUncountedRow({
+            counted: values.has(product.id),
+            keptVisible: keptVisibleRef.current.has(product.id),
+        });
+    }, [onlyUncounted, isSearching, needle, values]);
+
+    const categoryCards = useMemo(() => groups.map(group => {
+        const shown = group.products.filter(matchesFilter);
+        const categoryProgressInfo = countProgress(group.products, countedIds);
+        return {
+            key: group.key,
+            section: group.section,
+            shown,
+            counted: categoryProgressInfo.counted,
+            total: categoryProgressInfo.total,
+            percent: categoryProgressInfo.percent,
+            complete: categoryProgressInfo.total > 0 && categoryProgressInfo.counted === categoryProgressInfo.total,
+        };
+    }), [groups, countedIds, matchesFilter]);
+
+    const currentCard = isSearching
+        ? null
+        : categoryCards.find(card => card.key === currentKey) ?? categoryCards[0] ?? null;
+
+    const currentIndex = currentCard ? categoryCards.findIndex(card => card.key === currentCard.key) : -1;
+    const nextCard = currentIndex >= 0 && currentIndex + 1 < categoryCards.length ? categoryCards[currentIndex + 1] : null;
+
+    const removedProducts = useMemo(
+        () => products.filter(product => !product.active && product.area === area),
+        [products, area]
+    );
+
+    const visibleRows = useMemo(() => {
+        if (isSearching) {
+            return categoryCards
+                .map(card => ({ key: card.key, section: card.section, products: card.shown }))
+                .filter(card => card.products.length > 0);
+        }
+        if (!currentCard) return [];
+        return currentCard.shown.length > 0
+            ? [{ key: currentCard.key, section: currentCard.section, products: currentCard.shown }]
+            : [];
+    }, [isSearching, categoryCards, currentCard]);
+
+    const handleStart = async () => {
+        if (!clientId) return;
+        try {
+            await startStockCount(clientId, area);
+            await load();
+        } catch (cause) {
+            message.error(t(stockCountError(cause).key));
+        }
+    };
+
+    const handleAddExtra = async () => {
+        if (!count) return;
+        const parsed = parseCountQty(extraDraft.qty);
+        if (!extraDraft.name.trim() || !extraDraft.unit.trim() || parsed.status !== 'ok') return;
+        try {
+            await saveCountExtra(count.id, extraDraft.name, extraDraft.unit, parsed.value, extraDraft.note);
+            message.success(t('stock.extra.saved'));
+            setExtraDraft({ name: '', unit: '', qty: '', note: '' });
+            setExtraOpen(false);
+            setExtras(await getCountExtras(count.id));
+        } catch (cause) {
+            message.error(t(stockCountError(cause).key));
+        }
+    };
+
+    const handleDeleteExtra = async (id: string) => {
+        try {
+            await deleteCountExtra(id);
+            if (count) setExtras(await getCountExtras(count.id));
+        } catch (cause) {
+            message.error(t(stockCountError(cause).key));
+        }
+    };
+
+    const missingProducts = useMemo(
+        () => products.filter(product => product.active && !values.has(product.id)),
+        [products, values]
+    );
+
+    const doSubmit = async (allowMissing: boolean) => {
+        if (!count) return;
+        setSubmitting(true);
+        try {
+            await submitStockCount(count.id, allowMissing);
+            message.success(t('stock.submitted'));
+            queueRef.current?.discard();
+            setCount(null);
+            setValues(new Map());
+            onChanged();
+        } catch (cause) {
+            const info = stockCountError(cause);
+            if (info.key === 'stock.errors.missing') setMissingOpen(false);
+            message.error(t(info.key));
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleSubmit = async () => {
+        if (!count) return;
+        await queueRef.current?.flush();
+        if (queueRef.current?.hasPending() || saveError) {
+            message.warning(t('stock.submitPending'));
+            return;
+        }
+        if (values.size === 0) {
+            message.warning(t('stock.submitEmpty'));
+            return;
+        }
+        setMissingOpen(true);
+    };
+
+    const handleFinishCorrection = async () => {
+        await queueRef.current?.flush();
+        if (queueRef.current?.hasPending() || saveError) {
+            message.warning(t('stock.submitPending'));
+            return;
+        }
+        onFinishEdit();
+    };
+
+    const handleDiscardSaveError = async () => {
+        queueRef.current?.discard();
+        setSaveError(null);
+        const target = await load();
+        if (!target || target.status === 'revisado' || target.status === 'anulado') {
+            onFinishEdit();
+        }
+    };
+
+    // ---- Ajustes de la lista (⋯) ----
+
+    const optionsProduct = optionsTarget ? products.find(product => product.id === optionsTarget) ?? null : null;
+
+    const saveNote = async (comment: string) => {
+        if (!count || !optionsProduct) return;
+        await saveCountNote(count.id, optionsProduct.id, comment);
+        setNotes(prev => {
+            const next = new Map(prev);
+            if (comment.trim() === '') next.delete(optionsProduct.id);
+            else next.set(optionsProduct.id, comment.trim());
+            return next;
+        });
+    };
+
+    const saveLimits = async (input: { min: number | null; max: number | null; note: string }) => {
+        if (!optionsProduct) return;
+        await adjustCountProduct({
+            id: optionsProduct.id,
+            active: optionsProduct.active,
+            min_qty: input.min,
+            max_qty: input.max,
+            note: input.note,
+            reason: '',
+        });
+        setProducts(prev => prev.map(product => (product.id === optionsProduct.id
+            ? { ...product, min_qty: input.min, max_qty: input.max, note: input.note.trim() }
+            : product)));
+    };
+
+    const removeProduct = async (reason: string): Promise<boolean> => {
+        if (!optionsProduct) return false;
+        await queueRef.current?.flush();
+        if (!canRemoveProduct({
+            hasPending: Boolean(queueRef.current?.hasPending()),
+            hasSaveError: Boolean(saveError),
+        })) {
+            message.warning(t('stock.opts.pending'));
+            return false;
+        }
+        await adjustCountProduct(buildAdjustInput(optionsProduct, { active: false, reason }));
+        setProducts(prev => prev.map(product => (product.id === optionsProduct.id ? { ...product, active: false } : product)));
+        setValues(prev => {
+            const next = new Map(prev);
+            next.delete(optionsProduct.id);
+            return next;
+        });
+        return true;
+    };
+
+    const restoreProduct = async (product: CountProduct) => {
+        await adjustCountProduct(buildAdjustInput(product, { active: true }));
+        setProducts(prev => prev.map(item => (item.id === product.id ? { ...item, active: true } : item)));
+    };
+
+    const addProduct = async (input: { name: string; unit: string; section: string; note: string }) => {
+        if (!clientId) return;
+        await addCountProduct({ clientId, area, ...input });
+        setProducts(await getCountProducts(clientId, area));
+    };
+
+    const padProduct = padTarget ? products.find(product => product.id === padTarget) ?? null : null;
+    const isEditing = Boolean(count && count.status !== 'abierto');
+    const areaLocked = lockedArea !== null || isEditing;
+
+    if (loading) {
+        return <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}><Spin size="large" /></div>;
+    }
+
+    if (loadError) {
+        return (
+            <Alert
+                type="error"
+                showIcon
+                message={t('stock.loadFail')}
+                action={<Button size="small" style={{ minHeight: 36 }} onClick={() => void load()}>{t('payment.retry')}</Button>}
+            />
+        );
+    }
+
+    const rail = (
+        <nav
+            aria-label={t('stock.cats')}
+            style={wide
+                ? { background: '#fff', borderRight: '1px solid #E3E7ED', overflowY: 'auto', padding: 10 }
+                : { display: 'flex', gap: 8, overflowX: 'auto', background: '#fff', borderBottom: '1px solid #E3E7ED', padding: 8 }}
+        >
+            {categoryCards.map(card => (
+                <button
+                    key={card.key}
+                    type="button"
+                    onClick={() => { setCurrentKey(card.key); setQuery(''); }}
+                    style={{
+                        minWidth: 200, minHeight: 54, textAlign: 'left', cursor: 'pointer',
+                        background: card.key === currentCard?.key && !isSearching ? '#EFF4FF' : 'none',
+                        border: '1px solid transparent', borderColor: card.key === currentCard?.key && !isSearching ? '#2563EB' : 'transparent',
+                        borderRadius: 10, padding: '9px 12px', color: 'inherit', fontWeight: 500,
+                    }}
+                >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontWeight: 600, fontSize: 16 }}>{card.section}</span>
+                        <span style={{ color: card.complete ? '#0F7A43' : '#5B6472', fontSize: 14, fontWeight: 700 }}>
+                            {card.complete ? '✓ ' : ''}{card.counted}/{card.total}
+                        </span>
+                    </div>
+                    <span style={{ display: 'block', height: 4, borderRadius: 4, background: '#E3E7ED', marginTop: 6 }}>
+                        <span style={{ display: 'block', height: '100%', borderRadius: 4, width: `${card.percent}%`, background: card.complete ? '#0F7A43' : '#2563EB' }} />
+                    </span>
+                </button>
+            ))}
+        </nav>
+    );
+
+    const list = (
+        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px 24px' }}>
+            {visibleRows.length === 0 ? (
+                <Text type="secondary">{isSearching ? t('stock.searchEmpty') : t('stock.categoryEmpty')}</Text>
+            ) : visibleRows.map(row => (
+                <div key={row.key}>
+                    {isSearching && <h2 style={{ fontSize: 20, margin: '4px 0 10px' }}>{row.section}</h2>}
+                    {row.products.map(product => (
+                        <ProductRow
+                            key={product.id}
+                            product={product}
+                            qty={values.has(product.id) ? values.get(product.id)! : null}
+                            note={notes.get(product.id) ?? ''}
+                            language={language}
+                            onMinus={() => setProductQty(product.id, Math.max(0, Number(((values.get(product.id) ?? 0) - (product.step || 1)).toFixed(4))))}
+                            onPlus={() => setProductQty(product.id, Number(((values.get(product.id) ?? 0) + (product.step || 1)).toFixed(4)))}
+                            onOpenPad={() => setPadTarget(product.id)}
+                            onNoHay={() => setProductQty(product.id, 0)}
+                            onOptions={() => setOptionsTarget(product.id)}
+                        />
+                    ))}
+                </div>
+            ))}
+        </div>
+    );
+
+    return (
+        <div ref={containerRef} style={{ width: '100%' }}>
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                <Space wrap>
+                    <Select
+                        value={area}
+                        onChange={value => setArea(value)}
+                        disabled={areaLocked}
+                        style={{ minWidth: 160, minHeight: 48 }}
+                        aria-label={t('stock.area.label')}
+                        options={AREAS.map(a => ({ value: a, label: a }))}
+                    />
+                    <Input
+                        value={query}
+                        onChange={e => { keptVisibleRef.current.clear(); setQuery(e.target.value); }}
+                        placeholder={t('stock.search')}
+                        allowClear
+                        style={{ minWidth: 180, minHeight: 48 }}
+                    />
+                    <Space>
+                        <Switch
+                            checked={onlyUncounted}
+                            onChange={value => { keptVisibleRef.current.clear(); setOnlyUncounted(value); }}
+                        />
+                        <Text style={{ fontSize: 14 }}>{t('stock.onlyUncounted')}</Text>
+                    </Space>
+                    {!count && (
+                        <Button type="primary" icon={<PlusOutlined />} style={{ minHeight: 48 }} onClick={() => void handleStart()}>
+                            {t('stock.start')}
+                        </Button>
+                    )}
+                    {count && !isEditing && (
+                        <>
+                            <Button icon={<SaveOutlined />} style={{ minHeight: 48 }} loading={status === 'saving'} onClick={() => void queueRef.current?.flush()}>
+                                {t('stock.saveNow')}
+                            </Button>
+                            <Button type="primary" style={{ minHeight: 48 }} loading={submitting} onClick={() => void handleSubmit()}>
+                                {t('stock.submit')}
+                            </Button>
+                        </>
+                    )}
+                    {count && isEditing && (
+                        <Button type="primary" icon={<SaveOutlined />} style={{ minHeight: 48 }} onClick={() => void handleFinishCorrection()}>
+                            {t('stock.counts.finishEdit')}
+                        </Button>
+                    )}
+                    {count && <Text type="secondary" style={{ fontSize: 14 }}>{STATUS_LABEL(status, t)}</Text>}
+                </Space>
+
+                {count && (
+                    <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                        <Text strong style={{ fontSize: 16 }}>
+                            {formatTranslation(t('stock.countHeader'), {
+                                date: formatDateLabel(count.count_day, language),
+                                area: count.area,
+                            })}
+                            {` · ${progress.counted}/${progress.total}`}
+                        </Text>
+                        {isEditing && <Text type="warning" style={{ fontSize: 14 }}>{t('stock.counts.correcting')}</Text>}
+                        {count.count_day !== todayInCostaRica() && (
+                            <Alert type="warning" showIcon message={formatTranslation(t('stock.oldCount'), {
+                                date: formatDateLabel(count.count_day, language),
+                            })} />
+                        )}
+                    </Space>
+                )}
+
+                {saveError && (
+                    <Alert
+                        type="error"
+                        showIcon
+                        message={saveError.code === 'COUNT_CLOSED' ? t('stock.closed.title') : t(stockCountError(new Error(saveError.message)).key)}
+                        description={(
+                            <div>
+                                <div>{t('stock.closed.message')}</div>
+                                <Button size="small" danger style={{ marginTop: 8 }} onClick={() => void handleDiscardSaveError()}>
+                                    {t('stock.closed.discard')}
+                                </Button>
+                            </div>
+                        )}
+                    />
+                )}
+
+                {!count ? (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.start')} />
+                ) : (
+                    <div style={wide ? { display: 'grid', gridTemplateColumns: '272px 1fr', gap: 0, minHeight: 420 } : { display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                        {rail}
+                        <main style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                            <div style={{ padding: '0 0 0 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <h2 style={{ fontSize: 20, margin: '8px 0' }}>{isSearching ? t('stock.searchResults') : currentCard?.section}</h2>
+                            </div>
+                            {list}
+                        </main>
+                    </div>
+                )}
+
+                {count && (
+                    <div
+                        style={{
+                            display: 'flex', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap',
+                            position: 'sticky', bottom: 0, background: '#fff', borderTop: '1px solid #E3E7ED',
+                            padding: '10px 0 calc(10px + env(safe-area-inset-bottom))',
+                        }}
+                    >
+                        <Space wrap>
+                            <Button style={{ minHeight: 54 }} onClick={() => setAddOpen(true)}>{t('stock.add.button')}</Button>
+                            <Button style={{ minHeight: 54 }} onClick={() => setExtraOpen(true)}>{t('stock.extra.title')}</Button>
+                        </Space>
+                        <Space wrap>
+                            {!isSearching && nextCard ? (
+                                <Button
+                                    type="primary"
+                                    style={{ minHeight: 54 }}
+                                    onClick={() => { setCurrentKey(nextCard.key); }}
+                                >
+                                    {formatTranslation(t('stock.nextCategory'), { name: nextCard.section })}
+                                </Button>
+                            ) : (
+                                <Button type="primary" style={{ minHeight: 54 }} loading={submitting} onClick={() => void handleSubmit()}>
+                                    {t('stock.reviewSend')}
+                                </Button>
+                            )}
+                        </Space>
+                    </div>
+                )}
+
+                {extras.length > 0 && (
+                    <div>
+                        <Text strong style={{ fontSize: 14 }}>{t('stock.extra.list')}</Text>
+                        {extras.map(extra => (
+                            <div key={extra.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <Text style={{ fontSize: 14 }}>{extra.name} · {formatQtyNumber(extra.qty, language)} {extra.unit}</Text>
+                                <Popconfirm
+                                    title={formatTranslation(t('stock.extra.deleteConfirm'), { name: extra.name })}
+                                    okText={t('stock.extra.delete')}
+                                    cancelText={t('sales.history.close')}
+                                    onConfirm={() => void handleDeleteExtra(extra.id)}
+                                >
+                                    <Button size="small" danger style={{ minHeight: 44 }}>
+                                        {t('stock.extra.delete')}
+                                    </Button>
+                                </Popconfirm>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </Space>
+
+            {padProduct && (
+                <CountKeyboard
+                    key={padProduct.id}
+                    title={padProduct.name}
+                    unit={padProduct.count_unit}
+                    current={values.has(padProduct.id) ? values.get(padProduct.id)! : null}
+                    onChange={value => {
+                        setProductQty(padProduct.id, value === null ? null : Math.min(MAX_QTY, value));
+                        setPadTarget(null);
+                    }}
+                    onCancel={() => setPadTarget(null)}
+                />
+            )}
+
+            {optionsProduct && (
+                <ProductOptionsModal
+                    key={optionsProduct.id}
+                    product={optionsProduct}
+                    note={notes.get(optionsProduct.id) ?? ''}
+                    language={language}
+                    online={online}
+                    onClose={() => setOptionsTarget(null)}
+                    onSaveNote={saveNote}
+                    onSaveLimits={saveLimits}
+                    onRemove={removeProduct}
+                />
+            )}
+
+            {addOpen && (
+                <AddProductModal
+                    currentSection={currentCard?.section ?? ''}
+                    removed={removedProducts}
+                    online={online}
+                    onClose={() => setAddOpen(false)}
+                    onAdd={addProduct}
+                    onRestore={restoreProduct}
+                />
+            )}
+
+            <Modal
+                open={extraOpen}
+                title={t('stock.extra.title')}
+                onOk={() => void handleAddExtra()}
+                onCancel={() => setExtraOpen(false)}
+                okText={t('stock.extra.add')}
+                cancelText={t('sales.history.close')}
+            >
+                <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                    <Input value={extraDraft.name} onChange={e => setExtraDraft(p => ({ ...p, name: e.target.value }))} placeholder={t('stock.extra.name')} maxLength={160} style={{ minHeight: 48 }} />
+                    <Input value={extraDraft.unit} onChange={e => setExtraDraft(p => ({ ...p, unit: e.target.value }))} placeholder={t('stock.extra.unit')} maxLength={40} style={{ minHeight: 48 }} />
+                    <Input value={extraDraft.qty} onChange={e => setExtraDraft(p => ({ ...p, qty: e.target.value }))} placeholder={t('stock.extra.qty')} style={{ minHeight: 48 }} />
+                    <Input value={extraDraft.note} onChange={e => setExtraDraft(p => ({ ...p, note: e.target.value }))} placeholder={t('stock.extra.note')} maxLength={300} style={{ minHeight: 48 }} />
+                </Space>
+            </Modal>
+
+            <Modal
+                open={missingOpen}
+                title={t('stock.submitConfirmTitle')}
+                onOk={() => void doSubmit(missingProducts.length > 0)}
+                onCancel={() => setMissingOpen(false)}
+                okText={t('stock.submit')}
+                okButtonProps={{ loading: submitting }}
+                cancelText={t('sales.history.close')}
+            >
+                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                    <Text>
+                        {formatTranslation(t('stock.submitConfirm'), {
+                            date: count ? formatDateLabel(count.count_day, language) : '',
+                            area: count?.area ?? area,
+                        })}
+                    </Text>
+                    <Text type="warning">{t('stock.submitIrreversible')}</Text>
+                    {missingProducts.length > 0 && (
+                        <>
+                            <Text>{formatTranslation(t('stock.submitMissing'), { count: missingProducts.length })}</Text>
+                            <div style={{ maxHeight: '40vh', overflowY: 'auto' }}>
+                                {missingProducts.map(product => <div key={product.id}><Text type="secondary" style={{ fontSize: 14 }}>• {product.name}</Text></div>)}
+                            </div>
+                        </>
+                    )}
+                </Space>
+            </Modal>
+        </div>
+    );
+};
+
+export default CountTab;

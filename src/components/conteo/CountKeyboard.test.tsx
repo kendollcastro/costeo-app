@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+
+vi.mock('../../contexts/LanguageContext', () => ({
+    useLanguage: () => ({ t: (key: string) => key, language: 'es' as const }),
+}));
+
+import CountKeyboard from './CountKeyboard';
+
+const setup = (current: number | null = null) => {
+    const onChange = vi.fn();
+    const onCancel = vi.fn();
+    render(
+        <CountKeyboard title="Tomate" unit="kg" current={current} onChange={onChange} onCancel={onCancel} />
+    );
+    return { onChange, onCancel };
+};
+
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+describe('CountKeyboard', () => {
+    it('cancelar no guarda nada', () => {
+        const { onChange, onCancel } = setup();
+        press('7');
+        fireEvent.click(screen.getAllByLabelText('Close')[0]);
+        expect(onCancel).toHaveBeenCalled();
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('"Borrar" y Listo dejan la casilla sin contar (null)', () => {
+        const { onChange } = setup();
+        press('stock.pad.clear');
+        press('stock.pad.done');
+        expect(onChange).toHaveBeenCalledWith(null);
+    });
+
+    it('suma con el "+" ("12 + 4" = 16)', () => {
+        const { onChange } = setup();
+        press('1');
+        press('2');
+        press('+');
+        press('4');
+        press('stock.pad.done');
+        expect(onChange).toHaveBeenCalledWith(16);
+    });
+});

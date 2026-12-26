@@ -925,6 +925,13 @@ export type CountArea = 'Cocina' | 'Bar';
 export type StockCountStatus = 'abierto' | 'enviado' | 'revisado' | 'anulado';
 export type InvuUnit = 'Litros' | 'Kilogramo' | 'Unidad';
 
+export interface CountProductPart {
+    code: string;
+    name: string;
+    unit: InvuUnit;
+    qty: number;
+}
+
 export interface CountProduct {
     id: string;
     client_id: string;
@@ -945,6 +952,8 @@ export interface CountProduct {
     count_last: boolean;
     active: boolean;
     note: string;
+    /** Mezclas: un producto de Invu repartido en varios. null = no es mezcla. */
+    parts: CountProductPart[] | null;
 }
 
 export interface StockCount {
@@ -1007,6 +1016,8 @@ export interface StockCountTotalRow {
     unit_cost: number | null;
     value: number | null;
     last_counted_at: string | null;
+    /** Presentaciones activas de ese código que nadie contó. */
+    missing_presentations: number;
 }
 
 export interface Settlement {
