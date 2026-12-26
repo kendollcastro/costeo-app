@@ -47,8 +47,19 @@ export const quantitiesEqual = (a: number | null, b: number | null): boolean => 
     return Math.abs(a - b) < 1e-9;
 };
 
-/** Número con formato local, máximo 4 decimales. */
+/** Número con formato local, máximo 4 decimales (para etiquetas y tablas). */
 export const formatQtyNumber = (value: number, language: 'en' | 'es' = 'es'): string =>
     new Intl.NumberFormat(language === 'en' ? 'en-US' : 'es-CR', {
         maximumFractionDigits: 4,
+    }).format(Number.isFinite(value) ? value : 0);
+
+/**
+ * Valor para el CAMPO de cantidad: sin separador de miles (useGrouping: false),
+ * coma decimal en español y punto en inglés, máximo 3 decimales.
+ * `parseCountQty(formatQtyInput(v))` devuelve `v` (ida y vuelta).
+ */
+export const formatQtyInput = (value: number, language: 'en' | 'es' = 'es'): string =>
+    new Intl.NumberFormat(language === 'en' ? 'en-US' : 'es-CR', {
+        useGrouping: false,
+        maximumFractionDigits: 3,
     }).format(Number.isFinite(value) ? value : 0);

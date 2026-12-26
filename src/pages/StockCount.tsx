@@ -32,7 +32,7 @@ import { formatDateLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
 import { round2 } from '../utils/currency';
 import { countProgress, groupCountProducts, showUncountedRow } from '../domain/conteo/products';
-import { formatQtyNumber, parseCountQty, quantitiesEqual, qtyState } from '../domain/conteo/qty';
+import { formatQtyInput, formatQtyNumber, parseCountQty, quantitiesEqual, qtyState } from '../domain/conteo/qty';
 import { formatOrderListText } from '../domain/conteo/order';
 import { correctionFinishBlocker, reviewButtonState } from '../domain/conteo/revision';
 import { sendLinesResilient } from '../domain/conteo/sendLines';
@@ -643,7 +643,9 @@ const CountTab: React.FC<{
             >
                 <Space direction="vertical" size={6} style={{ width: '100%' }}>
                     <Text>{formatTranslation(t('stock.submitMissing'), { count: missingProducts.length })}</Text>
-                    {missingProducts.map(product => <Text key={product.id} type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text>)}
+                    <div style={{ maxHeight: '40vh', overflowY: 'auto' }}>
+                        {missingProducts.map(product => <div key={product.id}><Text type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text></div>)}
+                    </div>
                 </Space>
             </Modal>
         </Space>
@@ -664,8 +666,9 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
     product, qty, language, onChange, onValidity,
 }) => {
     const { t } = useLanguage();
-    // El campo muestra coma decimal en español (0,2), igual que la etiqueta.
-    const [text, setText] = useState(qty === null ? '' : formatQtyNumber(qty, language));
+    // El campo muestra coma decimal en español y sin separador de miles (1500),
+    // para que parseCountQty lo relea bien.
+    const [text, setText] = useState(qty === null ? '' : formatQtyInput(qty, language));
     const [invalid, setInvalid] = useState(false);
 
     const state = qtyState(qty, product.min_qty, product.max_qty);
@@ -695,20 +698,20 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
             return;
         }
         reportValidity(false);
-        setText(formatQtyNumber(parsed.value, language));
+        setText(formatQtyInput(parsed.value, language));
         if (!quantitiesEqual(qty, parsed.value)) onChange(product.id, parsed.value);
     };
 
     const bump = (delta: number) => {
         const base = qty ?? 0;
         const next = round2(Math.min(MAX_QTY, Math.max(0, base + delta * product.step)));
-        setText(formatQtyNumber(next, language));
+        setText(formatQtyInput(next, language));
         reportValidity(false);
         onChange(product.id, next);
     };
 
     const setValue = (value: number | null) => {
-        setText(value === null ? '' : formatQtyNumber(value, language));
+        setText(value === null ? '' : formatQtyInput(value, language));
         reportValidity(false);
         onChange(product.id, value);
     };

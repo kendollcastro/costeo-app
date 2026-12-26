@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { COUNT_LAST_GROUP_KEY, countProgress, groupCountProducts, showUncountedRow, type CountProductLike } from './products';
-import { formatQtyNumber, parseCountQty, quantitiesEqual, qtyState, qtyText } from './qty';
+import { formatQtyInput, formatQtyNumber, parseCountQty, quantitiesEqual, qtyState, qtyText } from './qty';
 import { correctionFinishBlocker, resolveCorrectionAction, reviewButtonState } from './revision';
 import { formatOrderListText } from './order';
 import { dropPending, mergePending, type PendingChange } from './pending';
@@ -109,6 +109,21 @@ describe('qty equality and format', () => {
         expect(quantitiesEqual(5, 6)).toBe(false);
         expect(quantitiesEqual(null, 0)).toBe(false);
         expect(quantitiesEqual(0, null)).toBe(false);
+    });
+
+    it('round-trips the input field value in Spanish and English (no thousands separator)', () => {
+        const values = [0, 0.2, 2.125, 999, 1000, 1500, 12000, 100000];
+        for (const language of ['es', 'en'] as const) {
+            for (const value of values) {
+                const text = formatQtyInput(value, language);
+                expect(text, `${language} ${value}`).not.toContain(language === 'es' ? '.' : ',');
+                expect(parseCountQty(text)).toEqual({ status: 'ok', value });
+            }
+        }
+        expect(formatQtyInput(1500, 'en')).toBe('1500');
+        expect(formatQtyInput(1500, 'es')).toBe('1500');
+        expect(formatQtyInput(0.2, 'es')).toBe('0,2');
+        expect(formatQtyInput(0.2, 'en')).toBe('0.2');
     });
 
     it('formats numbers with a local format and up to 4 decimals', () => {
