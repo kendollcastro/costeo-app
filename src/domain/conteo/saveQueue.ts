@@ -277,9 +277,8 @@ export class SaveQueue {
         this.disposed = true;
         this.muted = true;
         this.cancelRetry();
-        if (owners.get(this.options.storageKey) === this) {
-            owners.delete(this.options.storageKey);
-        }
+        // No se borra como dueña: si su último envío sale bien, limpia la clave.
+        // La cola nueva (si existe) toma la clave en su constructor.
         if (this.queue.length > 0) void this.startRun();
     }
 }

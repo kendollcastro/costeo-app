@@ -35,6 +35,7 @@ import { countProgress, groupCountProducts, showUncountedRow } from '../domain/c
 import { formatQtyNumber, parseCountQty, quantitiesEqual, qtyState } from '../domain/conteo/qty';
 import { formatOrderListText } from '../domain/conteo/order';
 import { correctionFinishBlocker, reviewButtonState } from '../domain/conteo/revision';
+import { sendLinesResilient } from '../domain/conteo/sendLines';
 import {
     SaveQueue,
     pendingStorageKey,
@@ -266,25 +267,11 @@ const CountTab: React.FC<{
             countId: count.id,
             storageKey: pendingStorageKey(clientId, userId, count.id),
             storage: localStorage,
-            send: async (id, changes) => {
-                try {
-                    await saveCountLines(id, changes);
-                    return;
-                } catch (cause) {
-                    const info = stockCountError(cause);
-                    // COUNT_LINES: una línea mala no frena a las demás.
-                    if (info.key !== 'stock.errors.lines') throw cause;
-                    const rejected: { product_id: string }[] = [];
-                    for (const change of changes) {
-                        try {
-                            await saveCountLines(id, [change]);
-                        } catch {
-                            rejected.push({ product_id: change.product_id });
-                        }
-                    }
-                    return { rejected };
-                }
-            },
+            send: (id, changes) => sendLinesResilient(
+                changes,
+                batch => saveCountLines(id, batch).then(() => undefined),
+                change => saveCountLines(id, [change]).then(() => undefined)
+            ),
             // Un guardado posterior que sale bien limpia el error mostrado.
             onStatus: next => {
                 setStatus(next);
@@ -524,7 +511,7 @@ const CountTab: React.FC<{
                         {t('stock.counts.finishEdit')}
                     </Button>
                 )}
-                <Text type="secondary" style={{ fontSize: 13 }}>{STATUS_LABEL(status, t)}</Text>
+                {count && <Text type="secondary" style={{ fontSize: 13 }}>{STATUS_LABEL(status, t)}</Text>}
             </Space>
 
             {saveError && (
@@ -677,7 +664,8 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
     product, qty, language, onChange, onValidity,
 }) => {
     const { t } = useLanguage();
-    const [text, setText] = useState(qty === null ? '' : String(qty));
+    // El campo muestra coma decimal en español (0,2), igual que la etiqueta.
+    const [text, setText] = useState(qty === null ? '' : formatQtyNumber(qty, language));
     const [invalid, setInvalid] = useState(false);
 
     const state = qtyState(qty, product.min_qty, product.max_qty);
@@ -691,7 +679,7 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
     const handleText = (raw: string) => {
         setText(raw);
         const parsed = parseCountQty(raw);
-        reportValidity(parsed.status === 'invalid');
+        reportValidity(parsed.status === 'invalid' || (parsed.status === 'ok' && parsed.value > MAX_QTY));
     };
 
     const commit = () => {
@@ -707,19 +695,20 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
             return;
         }
         reportValidity(false);
+        setText(formatQtyNumber(parsed.value, language));
         if (!quantitiesEqual(qty, parsed.value)) onChange(product.id, parsed.value);
     };
 
     const bump = (delta: number) => {
         const base = qty ?? 0;
         const next = round2(Math.min(MAX_QTY, Math.max(0, base + delta * product.step)));
-        setText(String(next));
+        setText(formatQtyNumber(next, language));
         reportValidity(false);
         onChange(product.id, next);
     };
 
     const setValue = (value: number | null) => {
-        setText(value === null ? '' : String(value));
+        setText(value === null ? '' : formatQtyNumber(value, language));
         reportValidity(false);
         onChange(product.id, value);
     };
@@ -750,7 +739,7 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
                         />
                         <Button style={{ minWidth: 44, minHeight: 44 }} icon={<PlusOutlined />} onClick={() => bump(1)} aria-label="+" />
                     </Space.Compact>
-                    {invalid && <div><Text type="danger" style={{ fontSize: 12 }}>{t('stock.errors.lines')}</Text></div>}
+                    {invalid && <div><Text type="danger" style={{ fontSize: 12 }}>{t('stock.invalidQty')}</Text></div>}
                 </Col>
                 <Col xs={24} md={6} style={{ textAlign: 'right' }}>
                     <Space wrap size={[6, 6]}>
@@ -972,9 +961,11 @@ const CountsTab: React.FC<{
                         {detail.uncounted.length > 0 && (
                             <div>
                                 <Text strong style={{ fontSize: 13 }}>{t('stock.counts.uncountedTitle')}</Text>
-                                {detail.uncounted.map(product => (
-                                    <div key={product.id}><Text type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text></div>
-                                ))}
+                                <div style={{ maxHeight: '40vh', overflowY: 'auto' }}>
+                                    {detail.uncounted.map(product => (
+                                        <div key={product.id}><Text type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text></div>
+                                    ))}
+                                </div>
                             </div>
                         )}
 
@@ -998,18 +989,20 @@ const CountsTab: React.FC<{
                         ) : detail.orderRows.length === 0 ? (
                             <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.counts.orderEmpty')}</Text>
                         ) : (
-                            <Table<StockOrderRow>
-                                rowKey="product_id"
-                                size="small"
-                                pagination={false}
-                                dataSource={detail.orderRows}
-                                columns={[
-                                    { title: t('stock.products.section'), key: 'section', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.section}</Text> },
-                                    { title: t('stock.totals.product'), key: 'name', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.name}</Text> },
-                                    { title: t('stock.counts.counted'), key: 'qty', align: 'right', render: (_, row) => <Text style={{ fontSize: 13 }}>{formatQtyNumber(row.qty, language)} {row.count_unit}</Text> },
-                                    { title: t('stock.counts.orderVerb'), key: 'to_order', align: 'right', render: (_, row) => <Text strong style={{ fontSize: 13 }}>{formatQtyNumber(row.to_order, language)} {row.count_unit}</Text> },
-                                ]}
-                            />
+                            <div style={{ maxHeight: '40vh', overflowY: 'auto' }}>
+                                <Table<StockOrderRow>
+                                    rowKey="product_id"
+                                    size="small"
+                                    pagination={false}
+                                    dataSource={detail.orderRows}
+                                    columns={[
+                                        { title: t('stock.products.section'), key: 'section', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.section}</Text> },
+                                        { title: t('stock.totals.product'), key: 'name', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.name}</Text> },
+                                        { title: t('stock.counts.counted'), key: 'qty', align: 'right', render: (_, row) => <Text style={{ fontSize: 13 }}>{formatQtyNumber(row.qty, language)} {row.count_unit}</Text> },
+                                        { title: t('stock.counts.orderVerb'), key: 'to_order', align: 'right', render: (_, row) => <Text strong style={{ fontSize: 13 }}>{formatQtyNumber(row.to_order, language)} {row.count_unit}</Text> },
+                                    ]}
+                                />
+                            </div>
                         )}
                         {detail.uncounted.length > 0 && (
                             <Text type="warning" style={{ fontSize: 12 }}>{t('stock.counts.orderMissing')}</Text>
@@ -1139,9 +1132,10 @@ const TotalsTab: React.FC = () => {
         },
         {
             title: t('stock.totals.value'), key: 'value', align: 'right',
-            render: (_, r) => (r.value === null || r.value === 0)
+            // "Sin costo" solo si no hay costo; con costo y cantidad 0 el valor es ₡0.
+            render: (_, r) => (r.unit_cost === null || r.unit_cost === 0)
                 ? <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.totals.noCost')}</Text>
-                : <Text strong style={{ fontSize: 13 }}>{money(r.value, language)}</Text>,
+                : <Text strong style={{ fontSize: 13 }}>{money(r.value ?? 0, language)}</Text>,
         },
     ];
 

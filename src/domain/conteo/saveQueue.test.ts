@@ -147,6 +147,25 @@ describe('save queue', () => {
         expect(queue.hasPending()).toBe(false);
     });
 
+    it('a disposed queue clears its key when its last send succeeds', async () => {
+        const storage = memoryStorage();
+        const d = deferred<void>();
+        const send = vi.fn(() => d.promise);
+        const queue = new SaveQueue({ countId: 'c-1', storageKey: 'k', storage, send });
+
+        queue.enqueue([{ product_id: 'a', qty: 1 }]);
+        await tick();
+        expect(storage.getItem('k')).not.toBeNull();
+
+        queue.dispose();
+        d.resolve();
+        await tick();
+        await tick();
+
+        // Sigue siendo dueña hasta que otra cola tome la clave: limpia al confirmar.
+        expect(storage.getItem('k')).toBeNull();
+    });
+
     it('an old queue with the same storage key cannot clobber the new one', async () => {
         const storage = memoryStorage();
         const queueA = new SaveQueue({ countId: 'c-1', storageKey: 'k', storage, send: async () => undefined });
