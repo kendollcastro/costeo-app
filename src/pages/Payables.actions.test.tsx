@@ -149,6 +149,50 @@ describe('Cuentas por pagar — errores y confirmaciones', () => {
         expect(approve.textContent).toContain(expected);
     });
 
+    it('Aprobar no incluye una factura marcada que el filtro escondió', async () => {
+        const data = shared({ bills: [
+            billRow({ id: 'b1', invoice_number: 'F-1', state: 'vencida', days_left: -2 }),
+            billRow({ id: 'b2', invoice_number: 'F-2', state: 'por_vencer', days_left: 20 }),
+        ] });
+        payMocks.approveVendorBills.mockResolvedValue(1);
+        render(
+            <OpenTab
+                data={data} today={todayInCostaRica()} canApprove canManage onChanged={async () => undefined}
+                onCopyStatement={() => undefined} onPrintStatement={() => undefined} onPayVendor={() => undefined}
+            />
+        );
+        fireEvent.click(screen.getByRole('checkbox', { name: 'F-1' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'F-2' }));
+        fireEvent.click(screen.getByText('payables.filter.vencida'));
+        fireEvent.click(await screen.findByRole('button', { name: /payables\.approve \(1\)/ }));
+        await waitFor(() => expect(payMocks.approveVendorBills).toHaveBeenCalledWith(['b1'], true));
+    });
+
+    it('Pagar vuelve al proveedor pedido aunque se haya elegido otro a mano', async () => {
+        const other: Vendor = { ...vendor, id: 'v2', name: 'Otro Ficticio' };
+        const data = shared({ vendors: [vendor, other], bills: [
+            billRow({ id: 'b1', invoice_number: 'F-1', balance: 1000 }),
+            billRow({ id: 'b2', invoice_number: 'F-2', vendor_id: 'v2', vendor_name: 'Otro Ficticio', balance: 700 }),
+        ] });
+        const tab = (requestKey: number, initialBillIds: string[]) => (
+            <PayTab
+                data={data} today={todayInCostaRica()} initialVendorId="v1" initialBillIds={initialBillIds}
+                requestKey={requestKey} onChanged={async () => undefined}
+            />
+        );
+        const { rerender } = render(tab(1, []));
+        await screen.findByText('F-1');
+        fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
+        fireEvent.click(await screen.findByText(/^Otro Ficticio · /));
+        await screen.findByText('F-2');
+
+        rerender(tab(2, ['b1']));
+        await screen.findByText('F-1');
+        expect(screen.queryByText('F-2')).toBeNull();
+        expect(screen.getByRole('button', { name: /payables\.pay\.confirm/ })).toBeEnabled();
+        expect(screen.getByText(new RegExp('payables.pay.total')).textContent).toContain(formatMoney(1000, 'crc', 'es'));
+    });
+
     it('Gastos fijos: borrar el pago pide confirmación', async () => {
         const expense: FixedExpense = {
             id: 'e1', client_id: 'origen', concept: 'Alquiler', payee: 'Dueño Ficticio',
