@@ -13,6 +13,8 @@ export interface SalesTotals {
     net: number;
     tax: number;
     total: number;
+    /** Lo que pagaron los clientes: total con IVA + 10% de servicio + propinas. Cuadra con las formas de pago. */
+    collected: number;
     serviceCharge: number;
     voluntaryTips: number;
     creditNotes: number;
@@ -22,7 +24,7 @@ export interface SalesTotals {
 
 export interface SalesMetricChanges {
     net: number | null;
-    total: number | null;
+    collected: number | null;
     orders: number | null;
     ticket: number | null;
     serviceCharge: number | null;
@@ -93,6 +95,7 @@ export const sumSales = (rows: readonly InvuDailySales[]): SalesTotals => {
         net: roundedNet,
         tax: round2(tax),
         total: round2(total),
+        collected: round2(total + serviceCharge + voluntaryTips),
         serviceCharge: round2(serviceCharge),
         voluntaryTips: round2(voluntaryTips),
         creditNotes,
@@ -132,7 +135,7 @@ export const buildSalesMetrics = (
         previousHasData,
         changes: {
             net: compare(current.net, previous.net),
-            total: compare(current.total, previous.total),
+            collected: compare(current.collected, previous.collected),
             orders: compare(current.orders, previous.orders),
             ticket: compare(current.ticket, previous.ticket),
             serviceCharge: compare(current.serviceCharge, previous.serviceCharge),

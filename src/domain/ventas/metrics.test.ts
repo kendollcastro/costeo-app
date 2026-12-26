@@ -50,6 +50,8 @@ describe('sales metrics', () => {
         expect(totals.orders).toBe(15);
         expect(totals.net).toBe(120000);
         expect(totals.total).toBe(135000);
+        // Total con IVA + 10% + propinas = lo que pagaron los clientes.
+        expect(totals.collected).toBe(149000);
         expect(totals.serviceCharge).toBe(12000);
         expect(totals.creditNotes).toBe(1);
         expect(totals.creditNotesNet).toBe(5000);
@@ -77,7 +79,7 @@ describe('sales metrics', () => {
         );
         expect(withPrevious.changes).toMatchObject({
             net: 20,
-            total: 22.73,
+            collected: 21.01,
             orders: 20,
             ticket: 0,
             serviceCharge: 0,

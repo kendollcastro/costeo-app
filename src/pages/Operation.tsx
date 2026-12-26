@@ -214,16 +214,16 @@ const Operation: React.FC = () => {
         const money = (value: number) => formatMoney(value, currency, language);
         return [
             {
+                key: 'total',
+                labelKey: 'sales.card.total',
+                value: hasCurrentData ? money(current.collected) : t('sales.noData'),
+                change: changes.collected,
+            },
+            {
                 key: 'net',
                 labelKey: 'sales.card.net',
                 value: hasCurrentData ? money(current.net) : t('sales.noData'),
                 change: changes.net,
-            },
-            {
-                key: 'total',
-                labelKey: 'sales.card.total',
-                value: hasCurrentData ? money(current.total) : t('sales.noData'),
-                change: changes.total,
             },
             {
                 key: 'orders',
