@@ -61,6 +61,7 @@ import {
     getFixedExpensePayments,
     getFixedExpenses,
     getVendorCredits,
+    getVendorPaymentAllocations,
     getVendorPaymentInfo,
     getVendorPayments,
     getVendors,
@@ -74,6 +75,13 @@ import {
     voidVendorPayment,
     type VendorPaymentInfoInput,
 } from '../services/payables';
+import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
+import {
+    buildPaymentNotice,
+    canNotifyPayment,
+    noticeBillsAfterPayment,
+    noticeBillsFromHistory,
+} from '../domain/cxp/paymentNotice';
 import { formatDateLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
 import { round2 } from '../utils/currency';
@@ -585,7 +593,7 @@ interface PayTabProps {
     onChanged: () => Promise<void>;
 }
 
-const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged }) => {
+export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged }) => {
     const { t, language } = useLanguage();
     const { activeClient } = useClient();
     const clientId = activeClient?.id ?? '';
@@ -604,6 +612,7 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
     const [notes, setNotes] = useState('');
     const [paymentState, setPaymentState] = useState<PaymentInfoState<VendorPaymentInfo>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
+    const [notice, setNotice] = useState<{ title: string; message: string; phone: string } | null>(null);
 
     const money = (value: number, currency: Currency = 'CRC') =>
         formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
@@ -696,6 +705,29 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
             message.warning(t('payables.errors.nothingSelected'));
             return;
         }
+
+        // ANTES de registrar: copia de facturas, montos, fecha, forma,
+        // referencia y teléfono. Si el registro falla, no se abre el aviso.
+        const phone = paymentInfoFor(paymentState, vendorId)?.phone ?? '';
+        let noticeMessage = '';
+        try {
+            const covered = noticeBillsAfterPayment(openBills, allocations);
+            noticeMessage = buildPaymentNotice({
+                restaurantName: activeClient?.name || 'SiwaFood',
+                vendorName: vendor?.name ?? '',
+                paidDate: date,
+                method,
+                reference: reference.trim(),
+                bills: covered.bills,
+                currency: covered.currency,
+                formatMoney: (value, currency) => money(value, currency),
+                formatDate: iso => formatDateLabel(iso, language),
+            });
+        } catch (cause) {
+            // Nunca un mensaje incompleto: si no se pudo armar, no se ofrece.
+            console.error(cause);
+        }
+
         setSaving(true);
         try {
             await registerVendorPayment({
@@ -708,6 +740,9 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
                 allocations,
             });
             message.success(t('payables.pay.done'));
+            if (noticeMessage) {
+                setNotice({ title: t('payables.notify.title'), message: noticeMessage, phone });
+            }
             setAmounts({});
             setBulk(null);
             setReference('');
@@ -872,6 +907,15 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
                     )}
                 </>
             )}
+
+            <PaymentNoticeModal
+                open={notice !== null}
+                title={notice?.title ?? ''}
+                messageText={notice?.message ?? ''}
+                phone={notice?.phone ?? ''}
+                onChange={value => setNotice(prev => (prev ? { ...prev, message: value } : prev))}
+                onClose={() => setNotice(null)}
+            />
         </Space>
     );
 };
@@ -1210,7 +1254,7 @@ interface HistoryTabProps {
     onChanged: () => Promise<void>;
 }
 
-const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) => {
+export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) => {
     const { t, language } = useLanguage();
     const { activeClient } = useClient();
     const clientId = activeClient?.id ?? '';
@@ -1220,6 +1264,8 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
     const [action, setAction] = useState<{ kind: 'bill' | 'payment'; id: string } | null>(null);
     const [reason, setReason] = useState('');
     const [acting, setActing] = useState(false);
+    const [notifying, setNotifying] = useState<string | null>(null);
+    const [notice, setNotice] = useState<{ title: string; message: string; phone: string } | null>(null);
 
     const money = (value: number, currency: Currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
     const vendorName = (id: string) => data.vendors.find(v => v.id === id)?.name ?? id;
@@ -1275,6 +1321,48 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
         }
     };
 
+    const openNotice = async (payment: VendorPayment) => {
+        if (!canNotifyPayment(payment) || notifying) return;
+        setNotifying(payment.id);
+        try {
+            // Facturas del pago + saldo ACTUAL de cada una. Si algo falla, no
+            // se muestra un mensaje incompleto.
+            const [allocations, info] = await Promise.all([
+                getVendorPaymentAllocations(payment.id),
+                getVendorPaymentInfo(payment.vendor_id),
+            ]);
+            const billsById = Object.fromEntries(data.bills.map(bill => [bill.id, {
+                id: bill.id,
+                invoice_number: bill.invoice_number,
+                issue_date: bill.issue_date,
+                currency: bill.currency,
+                balance: bill.balance,
+            }]));
+            const covered = noticeBillsFromHistory(allocations, billsById);
+            const phone = info?.phone ?? '';
+            setNotice({
+                title: t('payables.notify.titleHistory'),
+                phone,
+                message: buildPaymentNotice({
+                    restaurantName: activeClient?.name || 'SiwaFood',
+                    vendorName: vendorName(payment.vendor_id),
+                    paidDate: payment.paid_date,
+                    method: payment.method,
+                    reference: payment.reference,
+                    bills: covered.bills,
+                    currency: covered.currency,
+                    formatMoney: (value, currency) => money(value, currency),
+                    formatDate: iso => formatDateLabel(iso, language),
+                }),
+            });
+        } catch (cause) {
+            console.error(cause);
+            message.error(t('payables.notify.loadFail'));
+        } finally {
+            setNotifying(null);
+        }
+    };
+
     const billColumns: ColumnsType<VendorBillRow> = [
         { title: t('payables.col.invoice'), key: 'invoice', render: (_, b) => <Text style={{ fontSize: 13 }}>{vendorName(b.vendor_id)} · {b.invoice_number}</Text> },
         { title: t('payables.col.issue'), dataIndex: 'issue_date', key: 'issue', render: (v: string) => <Text style={{ fontSize: 13 }}>{formatDateLabel(v, language)}</Text> },
@@ -1300,9 +1388,21 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
             title: '', key: 'actions', render: (_: unknown, p: VendorPayment) => p.voided_at ? (
                 <Tag color="default">{t('payables.state.anulada')}</Tag>
             ) : (
-                <Button size="small" danger style={{ minHeight: 32 }} onClick={() => { setAction({ kind: 'payment', id: p.id }); setReason(''); }}>
-                    {t('payables.voidPayment')}
-                </Button>
+                <Space size={4} wrap>
+                    <Button
+                        size="small"
+                        icon={<WhatsAppOutlined />}
+                        loading={notifying === p.id}
+                        disabled={notifying !== null && notifying !== p.id}
+                        style={{ minHeight: 32 }}
+                        onClick={() => void openNotice(p)}
+                    >
+                        {t('payables.notify.action')}
+                    </Button>
+                    <Button size="small" danger style={{ minHeight: 32 }} onClick={() => { setAction({ kind: 'payment', id: p.id }); setReason(''); }}>
+                        {t('payables.voidPayment')}
+                    </Button>
+                </Space>
             ),
         } as ColumnsType<VendorPayment>[number]] : []),
     ];
@@ -1352,6 +1452,15 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
                 <Text strong style={{ display: 'block', marginBottom: 6 }}>{t('payables.voidReason')} *</Text>
                 <Input.TextArea rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={400} autoFocus />
             </Modal>
+
+            <PaymentNoticeModal
+                open={notice !== null}
+                title={notice?.title ?? ''}
+                messageText={notice?.message ?? ''}
+                phone={notice?.phone ?? ''}
+                onChange={value => setNotice(prev => (prev ? { ...prev, message: value } : prev))}
+                onClose={() => setNotice(null)}
+            />
         </Space>
     );
 };

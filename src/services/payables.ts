@@ -430,6 +430,26 @@ export const getVendorPayments = async (
     return rows.map(mapVendorPayment);
 };
 
+export interface VendorAllocationRow {
+    bill_id: string;
+    amount: number;
+}
+
+/** Facturas que cubrió un pago (para el aviso al proveedor). */
+export const getVendorPaymentAllocations = async (
+    paymentId: string
+): Promise<VendorAllocationRow[]> => {
+    const rows = await paginate((from, to) => db()
+        .from('vendor_payment_allocations')
+        .select('bill_id, amount')
+        .eq('payment_id', paymentId)
+        .range(from, to));
+    return rows.map(row => ({
+        bill_id: asString(row.bill_id),
+        amount: asNumber(row.amount),
+    }));
+};
+
 export const getVendorCredits = async (clientId: string): Promise<VendorCredit[]> => {
     const rows = await paginate((from, to) => db()
         .from('vendor_credits')
