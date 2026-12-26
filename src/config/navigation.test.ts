@@ -137,7 +137,7 @@ describe('navigation config', () => {
         expect(team?.options.map(option => option.path)).toEqual(['/personal', '/horarios', '/reloj']);
         const inventory = groups.find(section => section.group === 'inventory');
         expect(inventory?.labelKey).toBe('nav.group.inventory');
-        expect(inventory?.options.map(option => option.path)).toEqual(['/mermas']);
+        expect(inventory?.options.map(option => option.path)).toEqual(['/mermas', '/conteo']);
         expect(payments?.labelKey).toBe('nav.group.payments');
         expect(payments?.options.map(option => option.path)).toEqual([
             '/servicio',
@@ -464,6 +464,27 @@ describe('navigation config', () => {
             all: { commissions: false },
         })).map(option => option.path);
         expect(hidden).not.toContain('/comisiones');
+    });
+
+    it('shows Conteo de inventario in Inventario to stock.view roles and hides it with the section off', () => {
+        const origenModules = resolveModules(['operation'], 'invu');
+
+        for (const role of ['consultant', 'owner', 'manager', 'kitchen_lead', 'floor_lead'] as const) {
+            const visible = getVisibleNavOptions(makeSectionContext(role, origenModules, {}));
+            const conteo = visible.find(option => option.path === '/conteo');
+            expect(conteo, role).toBeTruthy();
+            expect(conteo?.group).toBe('inventory');
+            expect(conteo?.section).toBe('inventory');
+        }
+        for (const role of ['staff', 'accountant'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, origenModules, {})).map(option => option.path);
+            expect(paths, role).not.toContain('/conteo');
+        }
+
+        const hidden = getVisibleNavOptions(makeSectionContext('owner', origenModules, {
+            all: { inventory: false },
+        })).map(option => option.path);
+        expect(hidden).not.toContain('/conteo');
     });
 
     it('computes the home path by role, restaurant type and visible options', () => {

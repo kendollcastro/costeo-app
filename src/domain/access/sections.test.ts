@@ -126,6 +126,22 @@ describe('section access rules', () => {
         ).toBe(false);
     });
 
+    it('treats inventory (count) like other sections: only hides, never grants', () => {
+        expect(
+            effectiveSectionAccess('kitchen_lead', 'inventory', {}, hasPermission('kitchen_lead'))
+        ).toBe(true);
+        expect(
+            effectiveSectionAccess('kitchen_lead', 'inventory', { kitchen_lead: { inventory: false } }, hasPermission('kitchen_lead'))
+        ).toBe(false);
+        expect(
+            effectiveSectionAccess('manager', 'inventory', { all: { inventory: false } }, hasPermission('manager'))
+        ).toBe(false);
+        // staff/accountant no tienen stock.view: ni con acceso guardado.
+        expect(
+            effectiveSectionAccess('staff', 'inventory', { staff: { inventory: true } }, hasPermission('staff'))
+        ).toBe(false);
+    });
+
     it('keeps ventas configurable for roles without other operation permissions', () => {
         expect(roleHasSectionCodeAccess('staff', 'sales', hasPermission('staff'))).toBe(true);
         expect(roleHasSectionCodeAccess('staff', 'payroll', hasPermission('staff'))).toBe(false);

@@ -1,0 +1,118 @@
+import { describe, it, expect } from 'vitest';
+import { COUNT_LAST_GROUP_KEY, countProgress, groupCountProducts, type CountProductLike } from './products';
+import { parseCountQty, qtyState, qtyText } from './qty';
+import { formatOrderListText } from './order';
+import { dropPending, mergePending, type PendingChange } from './pending';
+
+const product = (overrides: Partial<CountProductLike> = {}): CountProductLike => ({
+    id: 'p-1',
+    section: 'Abarrotes',
+    sort_order: 10,
+    name: 'Producto ficticio',
+    count_unit: 'kg',
+    min_qty: null,
+    max_qty: null,
+    count_last: false,
+    active: true,
+    ...overrides,
+});
+
+describe('group count products', () => {
+    it('groups by section and sort_order, with count_last at the end', () => {
+        const groups = groupCountProducts([
+            product({ id: 'a', section: 'Carnes', sort_order: 20 }),
+            product({ id: 'b', section: 'Abarrotes', sort_order: 5 }),
+            product({ id: 'c', section: 'Abarrotes', sort_order: 2 }),
+            product({ id: 'd', section: 'Carnes', sort_order: 1, count_last: true }),
+            product({ id: 'e', section: 'Ignorada', active: false }),
+        ], 'Contar al final');
+
+        expect(groups.map(group => group.section)).toEqual(['Abarrotes', 'Carnes', 'Contar al final']);
+        expect(groups[0].products.map(p => p.id)).toEqual(['c', 'b']);
+        expect(groups[2].key).toBe(COUNT_LAST_GROUP_KEY);
+        expect(groups[2].countLast).toBe(true);
+        expect(groups[2].products.map(p => p.id)).toEqual(['d']);
+    });
+
+    it('skips the final group when there are no count_last products', () => {
+        const groups = groupCountProducts([product()], 'Contar al final');
+        expect(groups).toHaveLength(1);
+        expect(groups.every(group => !group.countLast)).toBe(true);
+    });
+});
+
+describe('count progress', () => {
+    it('is counted over active products (sin contar no es cero)', () => {
+        const products = [product({ id: 'a' }), product({ id: 'b' }), product({ id: 'c', active: false })];
+        expect(countProgress(products, new Set(['a']))).toEqual({ counted: 1, total: 2, percent: 50 });
+        expect(countProgress(products, new Set())).toEqual({ counted: 0, total: 2, percent: 0 });
+        expect(countProgress(products, new Set(['a', 'b']))).toEqual({ counted: 2, total: 2, percent: 100 });
+    });
+});
+
+describe('parse quantity', () => {
+    it('accepts comma or dot decimals', () => {
+        expect(parseCountQty('1,5')).toEqual({ status: 'ok', value: 1.5 });
+        expect(parseCountQty('1.5')).toEqual({ status: 'ok', value: 1.5 });
+        expect(parseCountQty('0')).toEqual({ status: 'ok', value: 0 });
+        expect(parseCountQty(' 12 ')).toEqual({ status: 'ok', value: 12 });
+    });
+
+    it('rejects negatives and text, and distinguishes empty', () => {
+        expect(parseCountQty('-1')).toEqual({ status: 'invalid' });
+        expect(parseCountQty('abc')).toEqual({ status: 'invalid' });
+        expect(parseCountQty('1,5kg')).toEqual({ status: 'invalid' });
+        expect(parseCountQty('')).toEqual({ status: 'empty' });
+        expect(parseCountQty('   ')).toEqual({ status: 'empty' });
+    });
+});
+
+describe('qty state', () => {
+    it('marks low, normal, high, neutral and empty', () => {
+        expect(qtyState(null, 5, 10)).toBe('empty');
+        expect(qtyState(3, 5, 10)).toBe('low');
+        expect(qtyState(7, 5, 10)).toBe('normal');
+        expect(qtyState(12, 5, 10)).toBe('high');
+        expect(qtyState(7, null, null)).toBe('neutral');
+        expect(qtyState(7, 5, null)).toBe('normal');
+        expect(qtyState(3, null, 10)).toBe('normal');
+    });
+
+    it('shows null as the empty label, never 0', () => {
+        expect(qtyText(null, 'Sin contar')).toBe('Sin contar');
+        expect(qtyText(0, 'Sin contar')).toBe('0');
+    });
+});
+
+describe('order list text', () => {
+    it('groups by section and includes count and to-order', () => {
+        const text = formatOrderListText([
+            { section: 'Abarrotes', name: 'Tomate', qty: 1, count_unit: 'kg', to_order: 3 },
+            { section: 'Abarrotes', name: 'Cebolla', qty: 0.5, count_unit: 'kg', to_order: 2 },
+            { section: 'Carnes', name: 'Res', qty: 2, count_unit: 'kg', to_order: 5 },
+        ], { title: 'Pedido ficticio', orderVerb: 'Pedir' });
+
+        expect(text).toContain('Pedido ficticio');
+        expect(text).toContain('Abarrotes');
+        expect(text).toContain('• Tomate: 1 kg · Pedir 3 kg');
+        expect(text).toContain('Carnes');
+        expect(text).toContain('• Res: 2 kg · Pedir 5 kg');
+    });
+});
+
+describe('pending queue', () => {
+    it('keeps the last value per product', () => {
+        const prev: PendingChange[] = [{ product_id: 'a', qty: 1 }];
+        const next: PendingChange[] = [{ product_id: 'a', qty: 5 }, { product_id: 'b', qty: null }];
+        const merged = mergePending(prev, next);
+        expect(merged).toEqual([{ product_id: 'a', qty: 5 }, { product_id: 'b', qty: null }]);
+    });
+
+    it('drops only the confirmed products', () => {
+        const pending: PendingChange[] = [
+            { product_id: 'a', qty: 1 },
+            { product_id: 'b', qty: 2 },
+        ];
+        expect(dropPending(pending, new Set(['a']))).toEqual([{ product_id: 'b', qty: 2 }]);
+    });
+});

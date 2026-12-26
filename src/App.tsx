@@ -34,6 +34,7 @@ const Waste = lazy(() => import('./pages/Waste'));
 const Closings = lazy(() => import('./pages/Closings'));
 const Commissions = lazy(() => import('./pages/Commissions'));
 const Payables = lazy(() => import('./pages/Payables'));
+const StockCount = lazy(() => import('./pages/StockCount'));
 const MyPayslips = lazy(() => import('./pages/MyPayslips'));
 
 const { Text } = Typography;
@@ -181,6 +182,7 @@ const App: React.FC = () => {
                       <Route path="cierres" element={<NavGuard navPath="/cierres"><Closings /></NavGuard>} />
                       <Route path="comisiones" element={<NavGuard navPath="/comisiones"><Commissions /></NavGuard>} />
                       <Route path="por-pagar" element={<NavGuard navPath="/por-pagar"><Payables /></NavGuard>} />
+                      <Route path="conteo" element={<NavGuard navPath="/conteo"><StockCount /></NavGuard>} />
                       <Route path="mis-boletas" element={<NavGuard navPath="/mis-boletas"><MyPayslips /></NavGuard>} />
                       <Route path="settings" element={<NavGuard navPath="/settings"><Settings /></NavGuard>} />
                       <Route path="*" element={<HomeRedirect />} />

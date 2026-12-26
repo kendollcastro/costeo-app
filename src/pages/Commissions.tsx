@@ -49,6 +49,7 @@ import {
     isPaymentInfoLoading,
     paymentInfoFor,
     receivePaymentInfo,
+    shouldApplyPaymentInfo,
     startPaymentInfo,
     type PaymentInfoState,
 } from '../domain/payments/paymentInfo';
@@ -858,14 +859,19 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, today, money, onClo
     const [paymentState, setPaymentState] = useState<PaymentInfoState<CommissionPaymentData>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
 
+    const requestedRef = useRef('');
+
     const loadPaymentInfo = useCallback(async (providerId: string) => {
+        requestedRef.current = providerId;
         setPaymentState(startPaymentInfo(providerId));
         try {
             const data = await getProviderPayment(providerId);
-            // Se guarda con su provider_id: no se muestran datos de otro.
+            // Respuesta tardía de otro proveedor: se ignora (ni estado ni medio).
+            if (!shouldApplyPaymentInfo(providerId, requestedRef.current)) return;
             setPaymentState(receivePaymentInfo(providerId, data));
             if (data) setMethod(data.method);
         } catch (cause) {
+            if (!shouldApplyPaymentInfo(providerId, requestedRef.current)) return;
             console.error(cause);
             setPaymentState(failPaymentInfo(providerId));
         }
@@ -1397,14 +1403,19 @@ const ProvidersTab: React.FC<ProvidersTabProps> = ({ canPay, providers, onChange
     const [paymentState, setPaymentState] = useState<PaymentInfoState<CommissionPaymentData>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
 
+    const requestedRef = useRef('');
+
     const loadPaymentInfo = useCallback(async (providerId: string) => {
+        requestedRef.current = providerId;
         if (!canPay) return;
         setPaymentState(startPaymentInfo(providerId));
         try {
             const data = await getProviderPayment(providerId);
-            // Se guarda con su provider_id: no se muestran datos de otro.
+            // Respuesta tardía de otro proveedor: se ignora.
+            if (!shouldApplyPaymentInfo(providerId, requestedRef.current)) return;
             setPaymentState(receivePaymentInfo(providerId, data));
         } catch (cause) {
+            if (!shouldApplyPaymentInfo(providerId, requestedRef.current)) return;
             console.error(cause);
             setPaymentState(failPaymentInfo(providerId));
         }

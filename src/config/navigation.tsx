@@ -16,6 +16,7 @@ import {
     IdcardOutlined,
     LineChartOutlined,
     PercentageOutlined,
+    ProfileOutlined,
     SettingOutlined,
     ShopOutlined,
     SolutionOutlined,
@@ -161,6 +162,15 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         module: 'operation',
         group: 'inventory',
         section: 'waste',
+    },
+    {
+        path: '/conteo',
+        labelKey: 'nav.stockCount',
+        icon: <ProfileOutlined />,
+        permission: 'stock.view',
+        module: 'operation',
+        group: 'inventory',
+        section: 'inventory',
     },
     {
         path: '/servicio',

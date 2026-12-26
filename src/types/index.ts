@@ -919,6 +919,96 @@ export interface FixedExpensePayment {
     created_at?: string;
 }
 
+// ---------- Conteo de inventario (017) ----------
+
+export type CountArea = 'Cocina' | 'Bar';
+export type StockCountStatus = 'abierto' | 'enviado' | 'revisado' | 'anulado';
+export type InvuUnit = 'Litros' | 'Kilogramo' | 'Unidad';
+
+export interface CountProduct {
+    id: string;
+    client_id: string;
+    ref: string | null;
+    area: CountArea;
+    section: string;
+    sort_order: number;
+    name: string;
+    count_unit: string;
+    invu_code: string;
+    invu_name: string;
+    invu_unit: InvuUnit;
+    factor: number;
+    step: number;
+    min_qty: number | null;
+    max_qty: number | null;
+    shared: boolean;
+    count_last: boolean;
+    active: boolean;
+    note: string;
+}
+
+export interface StockCount {
+    id: string;
+    client_id: string;
+    area: CountArea;
+    count_day: string;
+    status: StockCountStatus;
+    missing: number;
+    started_by: string | null;
+    started_by_name: string;
+    started_at: string;
+    submitted_by: string | null;
+    submitted_by_name: string;
+    submitted_at: string | null;
+    reviewed_by: string | null;
+    reviewed_by_name: string;
+    reviewed_at: string | null;
+    log: string;
+}
+
+export interface StockCountLine {
+    count_id: string;
+    product_id: string;
+    qty: number;
+    factor: number;
+    invu_qty: number;
+    counted_at: string;
+    counted_by_name: string;
+}
+
+export interface StockCountExtra {
+    id: string;
+    count_id: string;
+    name: string;
+    unit: string;
+    qty: number;
+    note: string;
+}
+
+export interface StockOrderRow {
+    product_id: string;
+    section: string;
+    name: string;
+    count_unit: string;
+    qty: number;
+    min_qty: number | null;
+    max_qty: number | null;
+    to_order: number;
+}
+
+export interface StockCountTotalRow {
+    invu_code: string;
+    invu_name: string;
+    invu_unit: InvuUnit;
+    invu_qty: number;
+    areas: string;
+    incomplete: boolean;
+    is_subrecipe: boolean;
+    unit_cost: number | null;
+    value: number | null;
+    last_counted_at: string | null;
+}
+
 export interface Settlement {
     id: string;
     client_id: string;

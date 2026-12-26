@@ -44,6 +44,7 @@ import {
     isPaymentInfoLoading,
     paymentInfoFor,
     receivePaymentInfo,
+    shouldApplyPaymentInfo,
     startPaymentInfo,
     type PaymentInfoState,
 } from '../domain/payments/paymentInfo';
@@ -630,7 +631,10 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
         setPaymentState(idlePaymentInfo());
     }, [vendorId]);
 
+    const requestedVendorRef = useRef('');
+
     const loadPaymentInfo = useCallback(async (targetVendorId: string) => {
+        requestedVendorRef.current = targetVendorId;
         if (!targetVendorId) {
             setPaymentState(idlePaymentInfo());
             return;
@@ -638,10 +642,13 @@ const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, onChanged
         setPaymentState(startPaymentInfo(targetVendorId));
         try {
             const info = await getVendorPaymentInfo(targetVendorId);
-            // Se guarda con su vendor_id: si ya se cambió de proveedor, no se muestra.
+            // Respuesta tardía de otro proveedor: se ignora por completo (ni
+            // estado ni forma de pago).
+            if (!shouldApplyPaymentInfo(targetVendorId, requestedVendorRef.current)) return;
             setPaymentState(receivePaymentInfo(targetVendorId, info));
             if (info) setMethod(info.method);
         } catch (cause) {
+            if (!shouldApplyPaymentInfo(targetVendorId, requestedVendorRef.current)) return;
             console.error(cause);
             setPaymentState(failPaymentInfo(targetVendorId));
         }
@@ -1372,13 +1379,18 @@ const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
         bank: '', iban_crc: '', iban_usd: '', account_name: '', holder_id: '', notes: '',
     });
 
+    const requestedVendorRef = useRef('');
+
     const loadPaymentInfo = useCallback(async (vendorId: string) => {
+        requestedVendorRef.current = vendorId;
         setPaymentState(startPaymentInfo(vendorId));
         try {
             const info = await getVendorPaymentInfo(vendorId);
-            // Se guarda con su vendor_id: si ya se abrió otro, no se muestra.
+            // Respuesta tardía de otro proveedor: se ignora.
+            if (!shouldApplyPaymentInfo(vendorId, requestedVendorRef.current)) return;
             setPaymentState(receivePaymentInfo(vendorId, info ? { ...info } : null));
         } catch (cause) {
+            if (!shouldApplyPaymentInfo(vendorId, requestedVendorRef.current)) return;
             console.error(cause);
             setPaymentState(failPaymentInfo(vendorId));
         }

@@ -63,3 +63,13 @@ export const canUsePaymentForm = <T>(
     state: PaymentInfoState<T>,
     vendorId: string
 ): boolean => state.status === 'ready' && state.vendorId === vendorId;
+
+/**
+ * ¿Aplicar la respuesta que llegó? Solo si es del proveedor que se está
+ * mostrando AHORA. Una respuesta tardía de un proveedor anterior se ignora:
+ * no cambia el estado ni la forma de pago preseleccionada del actual.
+ */
+export const shouldApplyPaymentInfo = (
+    responseVendorId: string,
+    currentVendorId: string
+): boolean => responseVendorId === currentVendorId;

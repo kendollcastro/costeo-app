@@ -292,6 +292,23 @@ describe('roles', () => {
         }
     });
 
+    it('scopes inventory count permissions by role', () => {
+        for (const role of ['consultant', 'owner', 'manager', 'kitchen_lead', 'floor_lead'] as const) {
+            expect(can(role, 'stock.view')).toBe(true);
+            expect(can(role, 'stock.count')).toBe(true);
+        }
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            expect(can(role, 'stock.review')).toBe(true);
+        }
+        expect(can('kitchen_lead', 'stock.review')).toBe(false);
+        expect(can('floor_lead', 'stock.review')).toBe(false);
+        for (const role of ['staff', 'accountant'] as const) {
+            expect(can(role, 'stock.view')).toBe(false);
+            expect(can(role, 'stock.count')).toBe(false);
+            expect(can(role, 'stock.review')).toBe(false);
+        }
+    });
+
     it('shows the exact assignment messages in Spanish', () => {
         expect(translations.es['auth.assign.consultantBlocked']).toBe(
             'Esa cuenta es de un consultor y no se puede reasignar'

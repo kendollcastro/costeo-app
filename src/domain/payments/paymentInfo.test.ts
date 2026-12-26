@@ -7,6 +7,7 @@ import {
     isPaymentInfoLoading,
     paymentInfoFor,
     receivePaymentInfo,
+    shouldApplyPaymentInfo,
     startPaymentInfo,
     type PaymentInfoState,
 } from './paymentInfo';
@@ -37,6 +38,14 @@ describe('payment info state', () => {
         expect(isPaymentInfoError(state, 'A')).toBe(true);
         expect(paymentInfoFor(state, 'A')).toBeNull();
         expect(canUsePaymentForm(state, 'A')).toBe(false);
+    });
+
+    it('ignores a late response from a previous vendor (no state or method change)', () => {
+        // El usuario está en el proveedor B.
+        const current = 'B';
+        // Llega tarde la carga del proveedor A: se ignora por completo.
+        expect(shouldApplyPaymentInfo('A', current)).toBe(false);
+        expect(shouldApplyPaymentInfo('B', current)).toBe(true);
     });
 
     it('does not allow saving the payment form while loading or after failing', () => {

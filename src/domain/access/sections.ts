@@ -20,6 +20,7 @@ export const SECTION_KEYS = [
     'closings',
     'commissions',
     'payables',
+    'inventory',
 ] as const;
 
 export type SectionKey = (typeof SECTION_KEYS)[number];
@@ -57,6 +58,7 @@ export const SECTION_PERMISSION: Record<Exclude<SectionKey, 'sales'>, Permission
     closings: 'closings.view',
     commissions: 'commissions.view',
     payables: 'payables.view',
+    inventory: 'stock.view',
 };
 
 export const SECTION_LABEL_KEYS: Record<SectionKey, TranslationKey> = {
@@ -74,6 +76,7 @@ export const SECTION_LABEL_KEYS: Record<SectionKey, TranslationKey> = {
     closings: 'access.section.closings',
     commissions: 'access.section.commissions',
     payables: 'access.section.payables',
+    inventory: 'access.section.inventory',
 };
 
 /** Roles que ven Ventas por defecto cuando no hay valor guardado. */
