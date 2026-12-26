@@ -76,6 +76,25 @@ body {
     z-index: 9999;
   }
 
+  /* El navegador quita los fondos al imprimir: el horario los necesita. */
+  .schedule-print,
+  .schedule-print * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* El nombre de página va en body: solo se aplica a contenido en flujo normal. */
+  body:has(#print-area .schedule-print) {
+    page: horario;
+    min-height: 0;
+    background: white;
+  }
+
+  #print-area:has(.schedule-print) {
+    position: static;
+    padding: 0;
+  }
+
   /* Hide standard page elements explicitly to avoid layout shifts */
   #root>div {
     display: none;
@@ -84,4 +103,10 @@ body {
 
 #print-area {
   display: none;
+}
+
+/* Horario semanal: siempre horizontal. No afecta a las demás impresiones. */
+@page horario {
+  size: letter landscape;
+  margin: 10mm;
 }
