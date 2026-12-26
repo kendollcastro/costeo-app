@@ -73,6 +73,13 @@ describe('Cierres — carga y mes vacío', () => {
         fireEvent.click(screen.getByRole('button', { name: 'payment.retry' }));
         await waitFor(() => expect(closingMocks.getClosingDays).toHaveBeenCalledTimes(2));
         expect(await screen.findByRole('button', { name: 'closings.registerButton' })).toBeInTheDocument();
+
+        // El aviso (toast) se cierra solo a los ~3 s: esperarlo acá para no
+        // dejar un timer vivo que dispare después del teardown.
+        await waitFor(
+            () => expect(screen.queryByText('closings.loadFail')).toBeNull(),
+            { timeout: 8000 }
+        );
     });
 
     it('un mes sin días muestra el vacío, no el error', async () => {

@@ -69,6 +69,12 @@ const entries: ScheduleEntry[] = [
     { schedule_id: 's1', employee_id: 'e1', day: otherDay, shift_label: '11-8' },
 ];
 
+const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(res => { resolve = res; });
+    return { promise, resolve };
+};
+
 describe('Schedules', () => {
     beforeEach(() => {
         personalMocks.getEmployees.mockReset();
@@ -139,5 +145,21 @@ describe('Schedules', () => {
         const emptyRows = rows.filter(row => row.shift_label === '');
         expect(emptyRows).toHaveLength(1);
         expect(emptyRows[0].day).toBe(selectedDay);
+    });
+
+    it('bloquea la grilla mientras guarda', async () => {
+        const pending = deferred<ScheduleEntry[]>();
+        scheduleMocks.saveScheduleEntries.mockImplementation(() => pending.promise);
+
+        render(<Schedules />);
+
+        const clearButton = (await screen.findAllByRole('button', { name: 'schedules.emptyCell' }))[0];
+        expect(clearButton).not.toBeDisabled();
+
+        fireEvent.click(screen.getByRole('button', { name: /schedules.saveDraft/ }));
+        await waitFor(() => expect(clearButton).toBeDisabled());
+
+        pending.resolve([]);
+        await waitFor(() => expect(clearButton).not.toBeDisabled());
     });
 });

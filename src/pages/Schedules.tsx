@@ -359,13 +359,18 @@ const Schedules: React.FC = () => {
             message.error(t('schedules.loadFail'));
             return null;
         }
+        // Foto de lo que se manda: si algo cambia mientras se guarda, no se da
+        // por guardado (además la grilla queda bloqueada).
+        const snapshot = { ...entries };
+        const rows = buildEntryRows();
+        const filled = originallyFilled;
         let current = schedule;
         if (!current) {
             current = await getOrCreateSchedule(clientId, area, weekStart);
             setSchedule(current);
         }
-        await saveScheduleEntries(current.id, buildEntryRows(), originallyFilled);
-        setLoadedEntries({ ...entries });
+        await saveScheduleEntries(current.id, rows, filled);
+        setLoadedEntries(snapshot);
         setDirty(false);
         return current;
     };
@@ -487,7 +492,7 @@ const Schedules: React.FC = () => {
                             size="small"
                             variant="borderless"
                             value={value}
-                            disabled={!canEdit}
+                            disabled={cellsDisabled}
                             allowClear
                             placeholder="—"
                             options={options}
@@ -555,6 +560,10 @@ const Schedules: React.FC = () => {
         if (!value) return;
         confirmIfDirty(() => setWeekStart(startOfWeekMonday(value)));
     };
+
+    // Mientras guarda o publica la grilla queda bloqueada: lo que se escriba
+    // después no se puede dar por guardado.
+    const cellsDisabled = !canEdit || saving || publishing;
 
     return (
         <div>
@@ -742,7 +751,7 @@ const Schedules: React.FC = () => {
                                                 <Button
                                                     key={item.id}
                                                     type={value === item.label ? 'primary' : 'default'}
-                                                    disabled={!canEdit}
+                                                    disabled={cellsDisabled}
                                                     style={{ minHeight: 48, minWidth: 64, fontSize: 14 }}
                                                     onClick={() => setCell(employee.id, selectedDay, item.label)}
                                                 >
@@ -755,7 +764,7 @@ const Schedules: React.FC = () => {
                                                 return (
                                                     <Button
                                                         key={state}
-                                                        disabled={!canEdit}
+                                                        disabled={cellsDisabled}
                                                         style={{
                                                             minHeight: 48,
                                                             fontSize: 14,
@@ -775,7 +784,7 @@ const Schedules: React.FC = () => {
                                                 );
                                             })}
                                             <Button
-                                                disabled={!canEdit}
+                                                disabled={cellsDisabled}
                                                 style={{
                                                     minHeight: 48,
                                                     fontSize: 14,
@@ -788,7 +797,7 @@ const Schedules: React.FC = () => {
                                                 {t('schedules.emptyCell')}
                                             </Button>
                                             <Button
-                                                disabled={!canEdit}
+                                                disabled={cellsDisabled}
                                                 style={{ minHeight: 48, fontSize: 14 }}
                                                 onClick={() => handleCellChange(employee.id, selectedDay, '__otro__')}
                                             >

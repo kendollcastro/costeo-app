@@ -1,7 +1,8 @@
 import React, { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { ConfigProvider, Result, Spin, Typography } from 'antd';
 import MainLayout from './layouts/MainLayout';
+import ConnectionError from './components/auth/ConnectionError';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { ClientProvider, useClient } from './contexts/ClientContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -91,7 +92,9 @@ const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, loading, signOut } = useAuth();
+  const { refresh: refreshClients } = useClient();
+  const navigate = useNavigate();
   const { ready, role, visibleOptions, isInvu, clientError, hasClient } = useRouteAccessReady();
 
   if (loading) {
@@ -99,8 +102,21 @@ const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   }
 
   if (isAuthenticated) {
-    // Con error de conexión no se redirige ni se muestra "sin acceso".
-    if (clientError && !hasClient) return <FullPageLoading />;
+    // Con error de conexión no se redirige ni se muestra "sin acceso":
+    // se ofrece Reintentar o Salir, igual que en el layout principal.
+    if (clientError && !hasClient) {
+      return (
+        <ConnectionError
+          onRetry={async () => {
+            await refreshClients();
+          }}
+          onSignOut={async () => {
+            await signOut();
+            navigate('/login');
+          }}
+        />
+      );
+    }
     if (!ready) return <FullPageLoading />;
     const home = getHomePath(role, visibleOptions, isInvu) ?? getFirstVisibleNavPath(visibleOptions);
     if (!home) return <NoAccess />;

@@ -5,7 +5,12 @@ const contextMocks = vi.hoisted(() => ({
     client: { activeClient: { id: 'origen', name: 'Origen', currency: 'crc' } },
     auth: { session: { user: { id: 'u1', full_name: 'Test User' } } },
     can: { can: () => true, role: 'owner' },
-    lang: { t: (key: string) => key, language: 'es' as const },
+    lang: {
+        t: (key: string) => (key === 'payables.expenses.deleteConfirm'
+            ? 'payables.expenses.deleteConfirm {concept} {amount} {date}'
+            : key),
+        language: 'es' as const,
+    },
 }));
 
 vi.mock('../contexts/ClientContext', () => ({ useClient: () => contextMocks.client }));
@@ -151,7 +156,7 @@ describe('Cuentas por pagar — errores y confirmaciones', () => {
         };
         const payment: FixedExpensePayment = {
             id: 'p1', client_id: 'origen', expense_id: 'e1', period: todayInCostaRica().slice(0, 7) + '-01',
-            paid_date: todayInCostaRica(), amount: 500, method: 'transferencia', reference: '', notes: '',
+            paid_date: todayInCostaRica(), amount: 300, method: 'transferencia', reference: '', notes: '',
             created_by: null,
         };
         render(
@@ -164,7 +169,10 @@ describe('Cuentas por pagar — errores y confirmaciones', () => {
 
         await screen.findByText('Alquiler');
         fireEvent.click(screen.getByRole('button', { name: 'payables.expenses.deletePayment' }));
-        expect(await screen.findByText(/payables\.expenses\.deleteConfirm/)).toBeInTheDocument();
+        const confirm = await screen.findByText(/payables\.expenses\.deleteConfirm/);
+        // Muestra el monto PAGADO, no el del gasto.
+        expect(confirm.textContent).toContain(formatMoney(300, 'crc', 'es'));
+        expect(confirm.textContent).not.toContain(formatMoney(500, 'crc', 'es'));
         expect(payMocks.deleteFixedExpensePayment).not.toHaveBeenCalled();
 
         const buttons = screen.getAllByRole('button', { name: 'payables.expenses.deletePayment' });

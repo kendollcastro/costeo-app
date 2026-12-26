@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import App from './App';
 
 vi.mock('./services/auth', () => ({
@@ -62,10 +62,13 @@ describe('error de conexión al entrar', () => {
         expect(window.location.pathname).toBe('/settings');
     });
 
-    it('en el login no redirige ni muestra "sin acceso"', async () => {
+    it('en el login muestra ConnectionError con Reintentar y Salir, sin redirigir', async () => {
         renderAt('/login');
 
-        await waitFor(() => expect(screen.queryByText('No hay secciones disponibles')).not.toBeInTheDocument());
+        expect(await screen.findByText('No se pudo conectar')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Reintentar/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Salir/ })).toBeInTheDocument();
+        expect(screen.queryByText('No hay secciones disponibles')).not.toBeInTheDocument();
         expect(window.location.pathname).toBe('/login');
     });
 });

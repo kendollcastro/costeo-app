@@ -1946,7 +1946,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ data, today, onChanged
                                             <Popconfirm
                                                 title={formatTranslation(t('payables.expenses.deleteConfirm'), {
                                                     concept: expense.concept,
-                                                    amount: expense.amount === null ? t('payables.expenses.variable') : money(expense.amount, expense.currency),
+                                                    amount: money(paid.amount, expense.currency),
                                                     date: formatDateLabel(paid.paid_date, language),
                                                 })}
                                                 okText={t('payables.expenses.deletePayment')}
