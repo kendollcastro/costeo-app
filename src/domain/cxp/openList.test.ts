@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VendorBillRow } from '../../types';
-import { dueKey, fullAmounts, openVendorGroups, shiftMonth, summarizeSelection } from './openList';
+import { dueKey, fullAmounts, openVendorGroups, readableBillNumber, shiftMonth, summarizeSelection } from './openList';
 
 const row = (overrides: Partial<VendorBillRow>): VendorBillRow => ({
     id: 'a', vendor_id: 'v1', vendor_name: 'Uno', hacienda_key: null, invoice_number: 'F-1',
@@ -18,7 +18,21 @@ describe('lista de por pagar', () => {
         ]);
         expect(groups.map(g => g.vendorName)).toEqual(['Zeta', 'Alfa']);
         expect(groups[0]).toMatchObject({ overdueCount: 2, daysLeft: -8, balance: 2000 });
-        expect(groups[0].rows.map(r => r.id)).toEqual(['c', 'b']);
+        expect(groups[0].rows).toHaveLength(2);
+    });
+
+    it('las facturas van por emisión, aunque el atraso salga de otra', () => {
+        const [group] = openVendorGroups([
+            row({ id: 'a', issue_date: '2026-01-04', due_date: '2026-01-05', days_left: -8 }),
+            row({ id: 'b', issue_date: '2026-01-02', due_date: '2026-01-17', days_left: 4, state: 'vence_pronto' }),
+        ]);
+        expect(group.rows.map(r => r.id)).toEqual(['b', 'a']);
+        expect(group).toMatchObject({ oldestDue: '2026-01-05', daysLeft: -8 });
+    });
+
+    it('acorta el número de Hacienda sin tocar los cortos', () => {
+        expect(readableBillNumber('00100001010000004485')).toBe('…4485');
+        expect(readableBillNumber('0259973')).toBe('0259973');
     });
 
     it('dice cuándo vence', () => {

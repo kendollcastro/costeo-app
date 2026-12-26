@@ -17,13 +17,15 @@ export const openVendorGroups = (rows: readonly VendorBillRow[]): OpenVendorGrou
         .map(group => {
             const own = rows
                 .filter(row => row.vendor_id === group.vendorId && row.currency === group.currency)
-                .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.issue_date.localeCompare(b.issue_date));
+                // Por emisión, como viene el estado de cuenta del proveedor y como sale en Pagar.
+                .sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.invoice_number.localeCompare(b.invoice_number));
+            const oldest = own.reduce((worst, row) => (row.due_date < worst.due_date ? row : worst), own[0]);
             return {
                 ...group,
                 rows: own,
                 overdueCount: own.filter(row => row.state === 'vencida').length,
-                oldestDue: own[0]?.due_date ?? '',
-                daysLeft: own[0]?.days_left ?? 0,
+                oldestDue: oldest?.due_date ?? '',
+                daysLeft: oldest?.days_left ?? 0,
             };
         })
         .sort((a, b) => a.oldestDue.localeCompare(b.oldestDue) || a.vendorName.localeCompare(b.vendorName));
@@ -71,4 +73,11 @@ export const shiftMonth = (month: string, delta: number): string => {
     const [year, value] = month.split('-').map(Number);
     const index = year * 12 + (value - 1) + delta;
     return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+};
+
+/** Consecutivo de Hacienda sin el relleno de ceros: "…4485". Los cortos quedan igual. */
+export const readableBillNumber = (value: string): string => {
+    const digits = value.replace(/\D/g, '');
+    if (digits.length < 20) return value;
+    return `…${digits.slice(-10).replace(/^0+(?=\d)/, '')}`;
 };

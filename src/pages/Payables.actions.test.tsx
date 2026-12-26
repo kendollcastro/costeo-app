@@ -146,7 +146,8 @@ describe('Cuentas por pagar — errores y confirmaciones', () => {
 
         const expected = formatMoney(1000, 'crc', 'es');
         const approve = await screen.findByRole('button', { name: /payables\.approve \(1\)/ });
-        expect(approve.textContent).toContain(expected);
+        expect(approve).toBeEnabled();
+        expect(screen.getByText(/payables\.group\.one/, { selector: 'strong' }).textContent).toContain(expected);
     });
 
     it('Aprobar no incluye una factura marcada que el filtro escondió', async () => {
@@ -164,6 +165,9 @@ describe('Cuentas por pagar — errores y confirmaciones', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: 'F-1' }));
         fireEvent.click(screen.getByRole('checkbox', { name: 'F-2' }));
         fireEvent.click(screen.getByText('payables.filter.vencida'));
+        // Cambiar el filtro quita las marcas: se vuelve a marcar lo que se ve.
+        await waitFor(() => expect(screen.queryByRole('button', { name: /payables\.approve/ })).toBeNull());
+        fireEvent.click(screen.getByText('F-1'));
         fireEvent.click(await screen.findByRole('button', { name: /payables\.approve \(1\)/ }));
         await waitFor(() => expect(payMocks.approveVendorBills).toHaveBeenCalledWith(['b1'], true));
     });
