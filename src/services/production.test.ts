@@ -1,4 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+// Modo sin Supabase (desarrollo): los datos viven en localStorage por cliente.
+vi.mock('./supabase', () => ({
+    isSupabaseConfigured: false,
+    supabase: null,
+}));
+
 import { addProductionRecord, getProductionRecords, getRecipeSales } from './production';
 import { recordRecipeProduction } from './recipes';
 import { getClients } from './clients';

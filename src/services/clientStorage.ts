@@ -16,3 +16,9 @@ export const clientStorageKey = (base: string): string => {
     const id = getActiveClientId();
     return id ? `${base}_${id}` : base;
 };
+
+/** El cliente activo guardado; si ya no existe, el primero de la lista. */
+export const pickActiveClient = <T extends { id: string }>(
+    list: readonly T[],
+    activeId: string
+): T | null => list.find(client => client.id === activeId) ?? list[0] ?? null;

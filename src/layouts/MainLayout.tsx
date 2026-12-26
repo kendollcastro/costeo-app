@@ -54,8 +54,8 @@ const MainLayout: React.FC = () => {
 
     // Settings State
     const [appSettings, setAppSettings] = useState({
-        chef_name: 'Chef Julian',
-        restaurant_name: 'Horizon Hill'
+        chef_name: 'Chef',
+        restaurant_name: 'SiwaFood'
     });
     const [lowStockItems, setLowStockItems] = useState<{ name: string; stock: number; min_stock: number; unit: string }[]>([]);
     const lowStockCount = lowStockItems.length;

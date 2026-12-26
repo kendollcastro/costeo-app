@@ -1,4 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+// Modo sin Supabase (desarrollo): la lista de restaurantes vive en localStorage.
+vi.mock('./supabase', () => ({
+    isSupabaseConfigured: false,
+    supabase: null,
+}));
+
 import {
     getClients,
     createClient,
@@ -19,6 +26,8 @@ describe('clients service', () => {
         const clients = await getClients();
         expect(clients.length).toBe(1);
         expect(clients[0].id).toBe('default');
+        // Modo sin Supabase (desarrollo): el cliente de muestra ya no dice "Horizon Hill".
+        expect(clients[0].name).toBe('SiwaFood');
         expect(getActiveClientId()).toBe('default');
 
         const migrated = JSON.parse(localStorage.getItem('horizon_hill_ingredients_default')!);

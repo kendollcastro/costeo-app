@@ -8,7 +8,7 @@ const storageKey = () => clientStorageKey('horizon_hill_settings');
 const DEFAULT_SETTINGS: AppSettings = {
     id: 'local-settings',
     chef_name: 'Chef',
-    restaurant_name: 'Horizon Hill',
+    restaurant_name: 'SiwaFood',
     location: 'Costa Rica',
     currency: 'usd',
     language: 'en',

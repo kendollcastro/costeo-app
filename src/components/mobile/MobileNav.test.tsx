@@ -49,6 +49,12 @@ vi.mock('../../services/sectionAccess', () => ({
     saveSectionAccess: vi.fn(async () => accessState.overrides),
 }));
 
+// Modo sin Supabase (desarrollo): la navegación se prueba con los clientes guardados.
+vi.mock('../../services/supabase', () => ({
+    isSupabaseConfigured: false,
+    supabase: null,
+}));
+
 const LocationProbe = () => {
     const location = useLocation();
     return <div data-testid="location">{location.pathname}</div>;

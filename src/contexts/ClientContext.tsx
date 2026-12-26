@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { Client } from '../types';
 import { getClients, createClient, updateClient, deleteClient } from '../services/clients';
-import { getActiveClientId, setActiveClientId as persistActiveClientId } from '../services/clientStorage';
+import { getActiveClientId, pickActiveClient, setActiveClientId as persistActiveClientId } from '../services/clientStorage';
 import { invalidateCurrencyCache } from '../utils/currency';
 import { useAuth } from './AuthContext';
 
@@ -9,6 +9,8 @@ interface ClientContextType {
     clients: Client[];
     activeClient: Client | null;
     loading: boolean;
+    /** Error al cargar los restaurantes (red); la UI ofrece Reintentar. */
+    error: string | null;
     refresh: () => Promise<void>;
     selectClient: (id: string) => Promise<void>;
     addClient: (data: Omit<Client, 'id' | 'created_at'>) => Promise<Client>;
@@ -23,15 +25,16 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const [clients, setClients] = useState<Client[]>([]);
     const [activeClient, setActiveClient] = useState<Client | null>(null);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
 
     const isAdminRestricted = Boolean(session) && session?.user.role !== 'consultant';
     const restrictedClientId = session?.user.client_id || null;
     const sessionUserId = session?.user.id || null;
 
     const syncActive = useCallback((list: Client[]) => {
-        const id = getActiveClientId();
-        const match = list.find(c => c.id === id) || list[0];
-        setActiveClient(match || null);
+        // Si el cliente activo guardado ya no existe, se pasa al primero.
+        const match = pickActiveClient(list, getActiveClientId());
+        setActiveClient(match);
         if (match && match.id !== getActiveClientId()) {
             persistActiveClientId(match.id);
         }
@@ -39,6 +42,7 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const refresh = useCallback(async () => {
         setLoading(true);
+        setError(null);
         try {
             const data = await getClients();
             const filtered = isAdminRestricted
@@ -46,6 +50,11 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 : data;
             setClients(filtered);
             syncActive(filtered);
+        } catch (cause) {
+            console.error(cause);
+            setClients([]);
+            setActiveClient(null);
+            setError(cause instanceof Error && cause.message ? cause.message : 'CLIENTS_LOAD_FAILED');
         } finally {
             setLoading(false);
         }
@@ -86,7 +95,7 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     return (
         <ClientContext.Provider
-            value={{ clients, activeClient, loading, refresh, selectClient, addClient, renameClient, removeClient }}
+            value={{ clients, activeClient, loading, error, refresh, selectClient, addClient, renameClient, removeClient }}
         >
             {children}
         </ClientContext.Provider>

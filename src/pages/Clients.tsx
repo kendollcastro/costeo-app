@@ -8,6 +8,7 @@ import { useClient } from '../contexts/ClientContext';
 import { useAuth } from '../contexts/AuthContext';
 import { getClientSummary } from '../services/clientAnalytics';
 import { buildDiagnosticReport } from '../services/diagnostics';
+import { clientsAreRemote } from '../services/clients';
 import DiagnosticPrintView from '../components/diagnostics/DiagnosticPrintView';
 import {
     formatClientMoney,
@@ -405,11 +406,13 @@ const AssignUserModal: React.FC<{
 
 const Clients: React.FC = () => {
     const { t } = useLanguage();
-    const { clients, loading, selectClient, addClient } = useClient();
+    const { clients, loading, error, refresh, selectClient, addClient } = useClient();
     const { isConsultant } = useAuth();
     const navigate = useNavigate();
     const screens = useBreakpoint();
     const isMobile = !screens.md;
+    // Con Supabase configurado la lista es la remota: no se crean clientes locales.
+    const remote = clientsAreRemote();
 
     const [modalVisible, setModalVisible] = useState(false);
     const [assignVisible, setAssignVisible] = useState(false);
@@ -478,7 +481,7 @@ const Clients: React.FC = () => {
                             {t('auth.assign')}
                         </Button>
                     )}
-                    {isConsultant && (
+                    {isConsultant && !remote && (
                         <Button
                             type="primary"
                             icon={<PlusOutlined />}
@@ -491,6 +494,20 @@ const Clients: React.FC = () => {
                     )}
                 </Space>
             </div>
+
+            {error && clients.length === 0 && (
+                <Alert
+                    type="error"
+                    showIcon
+                    style={{ marginBottom: 16, borderRadius: 12 }}
+                    message={t('clients.loadFail')}
+                    action={(
+                        <Button size="small" style={{ minHeight: 36 }} onClick={() => void refresh()}>
+                            {t('payment.retry')}
+                        </Button>
+                    )}
+                />
+            )}
 
             {loading ? (
                 <Row gutter={[24, 24]}>
@@ -507,7 +524,7 @@ const Clients: React.FC = () => {
                     style={{ marginTop: 80 }}
                     description={<Text type="secondary" style={{ fontSize: 15 }}>{t('clients.empty')}</Text>}
                 >
-                    {isConsultant && <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalVisible(true)}>
+                    {isConsultant && !remote && <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalVisible(true)}>
                         {t('clients.new')}
                     </Button>}
                 </Empty>
