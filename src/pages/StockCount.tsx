@@ -10,6 +10,7 @@ import {
     Input,
     InputNumber,
     Modal,
+    Popconfirm,
     Progress,
     Row,
     Select,
@@ -30,6 +31,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import { formatDateLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
+import { todayInCostaRica } from '../domain/ventas/periods';
 import { round2 } from '../utils/currency';
 import { countProgress, groupCountProducts, showUncountedRow } from '../domain/conteo/products';
 import { formatQtyInput, formatQtyNumber, parseCountQty, quantitiesEqual, qtyState } from '../domain/conteo/qty';
@@ -173,7 +175,7 @@ const STATUS_LABEL = (status: SaveStatus, t: (k: TranslationKey) => string): str
     return t('stock.save.dirty');
 };
 
-const CountTab: React.FC<{
+export const CountTab: React.FC<{
     editCountId: string | null;
     onFinishEdit: () => void;
     onChanged: () => void;
@@ -415,11 +417,9 @@ const CountTab: React.FC<{
             message.warning(t('stock.submitEmpty'));
             return;
         }
-        if (missingProducts.length > 0) {
-            setMissingOpen(true);
-            return;
-        }
-        await doSubmit(false);
+        // Siempre se confirma: después de enviarlo, solo administración corrige.
+        // Si faltan productos, la lista va en el mismo aviso.
+        setMissingOpen(true);
     };
 
     // "Terminar corrección": solo cierra con todo guardado.
@@ -514,6 +514,29 @@ const CountTab: React.FC<{
                 {count && <Text type="secondary" style={{ fontSize: 13 }}>{STATUS_LABEL(status, t)}</Text>}
             </Space>
 
+            {count && (
+                <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                    <Text strong style={{ fontSize: 14 }}>
+                        {formatTranslation(t('stock.countHeader'), {
+                            date: formatDateLabel(count.count_day, language),
+                            area: count.area,
+                        })}
+                    </Text>
+                    {isEditing && (
+                        <Text type="warning" style={{ fontSize: 13 }}>{t('stock.counts.correcting')}</Text>
+                    )}
+                    {count.count_day !== todayInCostaRica() && (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            message={formatTranslation(t('stock.oldCount'), {
+                                date: formatDateLabel(count.count_day, language),
+                            })}
+                        />
+                    )}
+                </Space>
+            )}
+
             {saveError && (
                 <Alert
                     type="error"
@@ -585,9 +608,16 @@ const CountTab: React.FC<{
                                         <Text style={{ fontSize: 13 }}>
                                             {extra.name} · {formatQtyNumber(extra.qty, language)} {extra.unit}
                                         </Text>
-                                        <Button size="small" danger style={{ minHeight: 32 }} onClick={() => void handleDeleteExtra(extra.id)}>
-                                            {t('stock.extra.delete')}
-                                        </Button>
+                                        <Popconfirm
+                                            title={formatTranslation(t('stock.extra.deleteConfirm'), { name: extra.name })}
+                                            okText={t('stock.extra.delete')}
+                                            cancelText={t('sales.history.close')}
+                                            onConfirm={() => void handleDeleteExtra(extra.id)}
+                                        >
+                                            <Button size="small" danger style={{ minHeight: 44 }}>
+                                                {t('stock.extra.delete')}
+                                            </Button>
+                                        </Popconfirm>
                                     </div>
                                 ))}
                             </Space>
@@ -634,18 +664,29 @@ const CountTab: React.FC<{
 
             <Modal
                 open={missingOpen}
-                title={t('stock.missingTitle')}
-                onOk={() => void doSubmit(true)}
+                title={t('stock.submitConfirmTitle')}
+                onOk={() => void doSubmit(missingProducts.length > 0)}
                 onCancel={() => setMissingOpen(false)}
                 okText={t('stock.submit')}
                 okButtonProps={{ loading: submitting }}
                 cancelText={t('sales.history.close')}
             >
                 <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                    <Text>{formatTranslation(t('stock.submitMissing'), { count: missingProducts.length })}</Text>
-                    <div style={{ maxHeight: '40vh', overflowY: 'auto' }}>
-                        {missingProducts.map(product => <div key={product.id}><Text type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text></div>)}
-                    </div>
+                    <Text>
+                        {formatTranslation(t('stock.submitConfirm'), {
+                            date: count ? formatDateLabel(count.count_day, language) : '',
+                            area: count?.area ?? area,
+                        })}
+                    </Text>
+                    <Text type="warning">{t('stock.submitIrreversible')}</Text>
+                    {missingProducts.length > 0 && (
+                        <>
+                            <Text>{formatTranslation(t('stock.submitMissing'), { count: missingProducts.length })}</Text>
+                            <div style={{ maxHeight: '40vh', overflowY: 'auto' }}>
+                                {missingProducts.map(product => <div key={product.id}><Text type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text></div>)}
+                            </div>
+                        </>
+                    )}
                 </Space>
             </Modal>
         </Space>
@@ -749,9 +790,9 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
                         <Tag color={state === 'low' ? 'red' : state === 'high' ? 'orange' : state === 'empty' ? 'default' : 'green'}>
                             {qty === null ? t('stock.uncounted') : `${formatQtyNumber(qty, language)} ${product.count_unit}`}
                         </Tag>
-                        <Button size="small" style={{ minHeight: 36 }} onClick={() => setValue(0)}>{t('stock.noItem')}</Button>
+                        <Button style={{ minHeight: 44 }} onClick={() => setValue(0)}>{t('stock.noItem')}</Button>
                         {qty !== null && (
-                            <Button size="small" style={{ minHeight: 36 }} onClick={() => setValue(null)}>{t('stock.clearCount')}</Button>
+                            <Button style={{ minHeight: 44 }} onClick={() => setValue(null)}>{t('stock.removeCount')}</Button>
                         )}
                     </Space>
                 </Col>
@@ -779,7 +820,7 @@ interface CountDetail {
     orderError: boolean;
 }
 
-const CountsTab: React.FC<{
+export const CountsTab: React.FC<{
     canReview: boolean;
     onCorrect: (count: StockCount) => void;
     onChanged: () => void;
@@ -793,6 +834,7 @@ const CountsTab: React.FC<{
 
     const [counts, setCounts] = useState<StockCount[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [detail, setDetail] = useState<CountDetail | null>(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [action, setAction] = useState<{ count: StockCount; kind: 'revisar' | 'reabrir' | 'anular' } | null>(null);
@@ -803,9 +845,12 @@ const CountsTab: React.FC<{
     const load = useCallback(async () => {
         if (!clientId) return;
         setLoading(true);
+        setLoadError(false);
         try {
             setCounts(await getStockCounts(clientId));
         } catch (cause) {
+            console.error(cause);
+            setLoadError(true);
             message.error(t(stockCountError(cause).key));
         } finally {
             setLoading(false);
@@ -901,15 +946,28 @@ const CountsTab: React.FC<{
 
     return (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
-            <Table<StockCount>
-                rowKey="id"
-                size="small"
-                loading={loading}
-                columns={columns}
-                dataSource={counts}
-                pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
-                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.counts.empty')} /> }}
-            />
+            {loadError ? (
+                <Alert
+                    type="error"
+                    showIcon
+                    message={t('stock.counts.loadFail')}
+                    action={(
+                        <Button size="small" style={{ minHeight: 36 }} onClick={() => void load()}>
+                            {t('payment.retry')}
+                        </Button>
+                    )}
+                />
+            ) : (
+                <Table<StockCount>
+                    rowKey="id"
+                    size="small"
+                    loading={loading}
+                    columns={columns}
+                    dataSource={counts}
+                    pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
+                    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.counts.empty')} /> }}
+                />
+            )}
 
             <Modal
                 open={detail !== null}
@@ -1069,35 +1127,48 @@ const CountsTab: React.FC<{
 
 // ---------------- Totales ----------------
 
-const TotalsTab: React.FC = () => {
+export const TotalsTab: React.FC = () => {
     const { t, language } = useLanguage();
     const { activeClient } = useClient();
     const clientId = activeClient?.id ?? '';
     const [counts, setCounts] = useState<StockCount[]>([]);
+    const [countsError, setCountsError] = useState(false);
     const [selected, setSelected] = useState<string[]>([]);
     const [rows, setRows] = useState<StockCountTotalRow[]>([]);
     const [loading, setLoading] = useState(false);
+    const [totalsError, setTotalsError] = useState(false);
     const requestRef = useRef(0);
 
-    useEffect(() => {
+    const loadCounts = useCallback(async () => {
         if (!clientId) return;
-        void getStockCounts(clientId)
-            .then(all => setCounts(all.filter(c => c.status === 'enviado' || c.status === 'revisado')))
-            .catch(() => setCounts([]));
+        setCountsError(false);
+        try {
+            const all = await getStockCounts(clientId);
+            setCounts(all.filter(c => c.status === 'enviado' || c.status === 'revisado'));
+        } catch (cause) {
+            console.error(cause);
+            setCounts([]);
+            setCountsError(true);
+        }
     }, [clientId]);
+
+    useEffect(() => { void loadCounts(); }, [loadCounts]);
 
     const load = useCallback(async () => {
         const requestId = ++requestRef.current;
-        if (selected.length === 0) { setRows([]); return; }
+        if (selected.length === 0) { setRows([]); setTotalsError(false); return; }
         setLoading(true);
+        setTotalsError(false);
         try {
             const result = await getStockCountTotals(selected);
             if (requestId !== requestRef.current) return;
             setRows(result);
         } catch (cause) {
             if (requestId !== requestRef.current) return;
+            console.error(cause);
             message.error(t(stockCountError(cause).key));
             setRows([]);
+            setTotalsError(true);
         } finally {
             if (requestId === requestRef.current) setLoading(false);
         }
@@ -1145,12 +1216,25 @@ const TotalsTab: React.FC = () => {
     return (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Alert type="info" showIcon message={t('stock.totals.noWrite')} />
+            {countsError && (
+                <Alert
+                    type="error"
+                    showIcon
+                    message={t('stock.counts.loadFail')}
+                    action={(
+                        <Button size="small" style={{ minHeight: 36 }} onClick={() => void loadCounts()}>
+                            {t('payment.retry')}
+                        </Button>
+                    )}
+                />
+            )}
             <Select
                 mode="multiple"
                 value={selected}
                 onChange={setSelected}
                 placeholder={t('stock.totals.pick')}
                 style={{ minWidth: 340, minHeight: 44 }}
+                disabled={countsError}
                 options={counts.map(c => {
                     const areaTaken = selected.some(id => id !== c.id && counts.find(x => x.id === id)?.area === c.area);
                     return {
@@ -1161,8 +1245,19 @@ const TotalsTab: React.FC = () => {
                 })}
             />
             {selected.length > 0 && <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.totals.onePerArea')}</Text>}
-            {selected.length === 0 ? (
+            {countsError ? null : selected.length === 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.totals.none')} />
+            ) : totalsError ? (
+                <Alert
+                    type="error"
+                    showIcon
+                    message={t('stock.totals.loadFail')}
+                    action={(
+                        <Button size="small" style={{ minHeight: 36 }} onClick={() => void load()}>
+                            {t('payment.retry')}
+                        </Button>
+                    )}
+                />
             ) : (
                 <>
                     <Table<StockCountTotalRow>
