@@ -111,15 +111,22 @@ export const getScheduleEntries = async (scheduleId: string): Promise<ScheduleEn
 export type EntryInput = Pick<ScheduleEntry, 'employee_id' | 'day' | 'shift_label'>;
 
 /**
- * Guarda las casillas con turno y borra las que quedaron vacías.
- * Una casilla vacía no se guarda como LIBRE: si ya existía, se elimina.
+ * Guarda las casillas con turno y borra SOLO las que tenían turno al cargar y
+ * la persona vació. Una casilla que ya venía vacía nunca se manda a borrar.
+ * `originallyFilled` lleva las claves `${employee_id}|${day}` que estaban con
+ * turno en la última carga del servidor.
  */
 export const saveScheduleEntries = async (
     scheduleId: string,
-    entries: EntryInput[]
+    entries: EntryInput[],
+    originallyFilled: Iterable<string> = []
 ): Promise<ScheduleEntry[]> => {
+    const filled = new Set(originallyFilled);
+    const keyOf = (entry: EntryInput) => `${entry.employee_id}|${entry.day}`;
     const toSave = entries.filter(entry => entry.shift_label.trim() !== '');
-    const toDelete = entries.filter(entry => entry.shift_label.trim() === '');
+    const toDelete = entries.filter(
+        entry => entry.shift_label.trim() === '' && filled.has(keyOf(entry))
+    );
 
     if (toDelete.length > 0) {
         for (const entry of toDelete) {

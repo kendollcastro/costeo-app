@@ -11,6 +11,7 @@ import {
     Popconfirm,
     Select,
     Space,
+    Spin,
     Table,
     Tag,
     Typography,
@@ -35,15 +36,13 @@ import { useCan } from '../hooks/useCan';
 import type { Employee, Schedule, ShiftCatalogItem } from '../types';
 import {
     createShift,
-    getEmployees,
     getShiftCatalog,
 } from '../services/personal';
 import { getProfileDisplayName } from '../services/auth';
+import { useScheduleWeek } from '../hooks/useScheduleWeek';
 import {
     getOrCreateSchedule,
     getPreviousWeekEntries,
-    getSchedule,
-    getScheduleEntries,
     publishSchedule,
     saveScheduleEntries,
     type EntryInput,
@@ -101,7 +100,8 @@ const Schedules: React.FC = () => {
     const [catalog, setCatalog] = useState<ShiftCatalogItem[]>([]);
     const [schedule, setSchedule] = useState<Schedule | null>(null);
     const [entries, setEntries] = useState<Record<string, string>>({});
-    const [loading, setLoading] = useState(false);
+    // Turnos tal como estaban en el servidor al cargar: solo esos se pueden borrar.
+    const [loadedEntries, setLoadedEntries] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     const [publishing, setPublishing] = useState(false);
     const [copying, setCopying] = useState(false);
@@ -112,8 +112,16 @@ const Schedules: React.FC = () => {
     const [otherLabel, setOtherLabel] = useState('');
     const [otherSaveToCatalog, setOtherSaveToCatalog] = useState(false);
     const [publisherName, setPublisherName] = useState<string | null>(null);
+    // Cambio de semana/área pendiente de confirmar cuando hay cambios sin guardar.
+    const [pendingChange, setPendingChange] = useState<(() => void) | null>(null);
 
     const isDayView = !screens.lg;
+
+    const scheduleWeek = useScheduleWeek(
+        clientId ? { clientId, area, weekStart } : null
+    );
+    const loading = scheduleWeek.loading;
+    const loadError = scheduleWeek.error;
 
     useEffect(() => {
         if (!allowedAreas.includes(area)) {
@@ -131,47 +139,18 @@ const Schedules: React.FC = () => {
         }
     }, [clientId, area]);
 
+    // Cuando la carga termina bien, se copian TODOS los datos juntos. Si falla,
+    // no se toca nada y la pantalla muestra el error con Reintentar.
+    const loadedData = scheduleWeek.data;
     useEffect(() => {
-        if (!clientId) return;
-        let active = true;
-
-        const load = async () => {
-            setLoading(true);
-            try {
-                const [allEmployees, allShifts, scheduleRow] = await Promise.all([
-                    getEmployees(clientId),
-                    getShiftCatalog(clientId),
-                    getSchedule(clientId, area, weekStart),
-                ]);
-                if (!active) return;
-
-                setEmployees(allEmployees);
-                setCatalog(allShifts.filter(item => item.area === area && item.active));
-                setSchedule(scheduleRow);
-
-                const nextEntries: Record<string, string> = {};
-                if (scheduleRow) {
-                    const savedEntries = await getScheduleEntries(scheduleRow.id);
-                    if (!active) return;
-                    savedEntries.forEach(entry => {
-                        nextEntries[cellKey(entry.employee_id, entry.day)] = entry.shift_label;
-                    });
-                }
-                setEntries(nextEntries);
-                setDirty(false);
-            } catch (error) {
-                console.error(error);
-                if (active) message.error(t('schedules.loadFail'));
-            } finally {
-                if (active) setLoading(false);
-            }
-        };
-
-        load();
-        return () => {
-            active = false;
-        };
-    }, [clientId, area, weekStart, t]);
+        if (!loadedData) return;
+        setEmployees(loadedData.employees);
+        setCatalog(loadedData.catalog);
+        setSchedule(loadedData.schedule);
+        setEntries(loadedData.entries);
+        setLoadedEntries(loadedData.entries);
+        setDirty(false);
+    }, [loadedData]);
 
     const weekDays = useMemo(() => weekDates(weekStart), [weekStart]);
 
@@ -214,16 +193,27 @@ const Schedules: React.FC = () => {
         setDirty(true);
     };
 
+    // Claves que tenían turno en el servidor al cargar. El servicio solo borra esas.
+    const originallyFilled = useMemo(
+        () => Object.entries(loadedEntries)
+            .filter(([, label]) => !isEmptyShift(label))
+            .map(([key]) => key),
+        [loadedEntries]
+    );
+
     const buildEntryRows = (): EntryInput[] => {
+        const filled = new Set(originallyFilled);
         const rows: EntryInput[] = [];
         for (const employee of gridEmployees) {
             for (const day of weekDays) {
-                // Vacío se envía vacío: el servicio borra esa casilla si existía.
-                rows.push({
-                    employee_id: employee.id,
-                    day,
-                    shift_label: entries[cellKey(employee.id, day)] ?? '',
-                });
+                const key = cellKey(employee.id, day);
+                const label = entries[key] ?? '';
+                if (!isEmptyShift(label)) {
+                    rows.push({ employee_id: employee.id, day, shift_label: label });
+                } else if (filled.has(key)) {
+                    // Tenía turno al cargar y se vació: este es el único vacío que se manda.
+                    rows.push({ employee_id: employee.id, day, shift_label: '' });
+                }
             }
         }
         return rows;
@@ -362,13 +352,20 @@ const Schedules: React.FC = () => {
     };
 
     const persist = async (): Promise<Schedule | null> => {
-        if (!clientId) return null;
+        if (!clientId || loadError) return null;
+        const key = scheduleWeek.loadedKey;
+        // Solo se guarda si lo cargado es del mismo cliente, área y semana.
+        if (!key || key.clientId !== clientId || key.area !== area || key.weekStart !== weekStart) {
+            message.error(t('schedules.loadFail'));
+            return null;
+        }
         let current = schedule;
         if (!current) {
             current = await getOrCreateSchedule(clientId, area, weekStart);
             setSchedule(current);
         }
-        await saveScheduleEntries(current.id, buildEntryRows());
+        await saveScheduleEntries(current.id, buildEntryRows(), originallyFilled);
+        setLoadedEntries({ ...entries });
         setDirty(false);
         return current;
     };
@@ -376,7 +373,8 @@ const Schedules: React.FC = () => {
     const handleSave = async () => {
         setSaving(true);
         try {
-            await persist();
+            const current = await persist();
+            if (!current) return;
             message.success(t('schedules.saved'));
         } catch (error) {
             console.error(error);
@@ -544,9 +542,18 @@ const Schedules: React.FC = () => {
         label: areaLabel(value, t),
     }));
 
+    // Antes de cambiar de semana, fecha o área con cambios sin guardar, se pregunta.
+    const confirmIfDirty = (apply: () => void) => {
+        if (!dirty) {
+            apply();
+            return;
+        }
+        setPendingChange(() => apply);
+    };
+
     const handleWeekInput = (value: string) => {
         if (!value) return;
-        setWeekStart(startOfWeekMonday(value));
+        confirmIfDirty(() => setWeekStart(startOfWeekMonday(value)));
     };
 
     return (
@@ -600,14 +607,14 @@ const Schedules: React.FC = () => {
                     <Space wrap>
                         <Select
                             value={area}
-                            onChange={setArea}
+                            onChange={value => confirmIfDirty(() => setArea(value))}
                             options={areaOptions}
                             style={{ width: 170 }}
                             aria-label={t('schedules.area')}
                         />
                         <Button
                             icon={<LeftOutlined />}
-                            onClick={() => setWeekStart(previousWeekStart(weekStart))}
+                            onClick={() => confirmIfDirty(() => setWeekStart(previousWeekStart(weekStart)))}
                         >
                             {isMobile ? '' : t('schedules.prevWeek')}
                         </Button>
@@ -620,27 +627,29 @@ const Schedules: React.FC = () => {
                         />
                         <Button
                             icon={<RightOutlined />}
-                            onClick={() => setWeekStart(nextWeekStart(weekStart))}
+                            onClick={() => confirmIfDirty(() => setWeekStart(nextWeekStart(weekStart)))}
                         >
                             {isMobile ? '' : t('schedules.nextWeek')}
                         </Button>
-                        <Button onClick={() => setWeekStart(currentWeekStart())}>
+                        <Button onClick={() => confirmIfDirty(() => setWeekStart(currentWeekStart()))}>
                             {t('schedules.thisWeek')}
                         </Button>
                     </Space>
 
                     <Space wrap>
                         <Text type="secondary">{formatWeekRange(weekStart, locale)}</Text>
-                        {schedule?.status === 'published' ? (
-                            <Tag color="green">{t('schedules.status.published')}</Tag>
-                        ) : (
-                            <Tag>{t('schedules.status.draft')}</Tag>
+                        {!loadError && (
+                            schedule?.status === 'published' ? (
+                                <Tag color="green">{t('schedules.status.published')}</Tag>
+                            ) : (
+                                <Tag>{t('schedules.status.draft')}</Tag>
+                            )
                         )}
-                        {dirty && <Tag color="orange">{t('schedules.dirty')}</Tag>}
+                        {dirty && !loadError && <Tag color="orange">{t('schedules.dirty')}</Tag>}
                     </Space>
                 </div>
 
-                {schedule?.status === 'published' && schedule.published_at && (
+                {!loadError && schedule?.status === 'published' && schedule.published_at && (
                     <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 12 }}>
                         {publisherName
                             ? `${t('schedules.publishedBy')} ${publisherName} · `
@@ -679,7 +688,21 @@ const Schedules: React.FC = () => {
                     </div>
                 )}
 
+                {loadError ? (
+                    <Alert
+                        type="error"
+                        showIcon
+                        message={t('schedules.loadFail')}
+                        action={(
+                            <Button size="small" style={{ minHeight: 36 }} onClick={scheduleWeek.reload}>
+                                {t('payment.retry')}
+                            </Button>
+                        )}
+                    />
+                ) : (
+                    <>
                 {isDayView ? (
+                    <Spin spinning={loading}>
                     <Space direction="vertical" size={12} style={{ width: '100%' }}>
                         <Space wrap size={[6, 6]}>
                             {weekDays.map(day => (
@@ -796,6 +819,7 @@ const Schedules: React.FC = () => {
                             })
                         )}
                     </Space>
+                    </Spin>
                 ) : (
                     <Table<Employee>
                         rowKey="id"
@@ -833,39 +857,70 @@ const Schedules: React.FC = () => {
                             cancelText={t('personal.cancel')}
                             onConfirm={handleCopyPrevious}
                         >
-                            <Button icon={<CopyOutlined />} loading={copying}>
+                            <Button icon={<CopyOutlined />} loading={copying} disabled={loading}>
                                 {t('schedules.copyPrev')}
                             </Button>
                         </Popconfirm>
 
-                        <Space wrap>
-                            <Button
-                                icon={<SaveOutlined />}
-                                loading={saving}
-                                onClick={handleSave}
-                            >
-                                {t('schedules.saveDraft')}
-                            </Button>
-                            <Popconfirm
-                                title={emptyCellCount > 0
-                                    ? t('schedules.publishConfirmEmpty')
-                                    : t('schedules.publishConfirm')}
-                                okText={t('schedules.publish')}
-                                cancelText={t('personal.cancel')}
-                                onConfirm={handlePublish}
-                            >
+                        <Space direction="vertical" size={8} style={{ alignItems: 'flex-end' }}>
+                            {schedule?.status === 'published' && dirty && (
+                                <Alert
+                                    type="warning"
+                                    showIcon
+                                    message={t('schedules.publishedEditWarning')}
+                                    style={{ maxWidth: 420 }}
+                                />
+                            )}
+                            <Space wrap>
                                 <Button
-                                    type="primary"
-                                    icon={<SendOutlined />}
-                                    loading={publishing}
+                                    icon={<SaveOutlined />}
+                                    loading={saving}
+                                    disabled={loading}
+                                    onClick={handleSave}
                                 >
-                                    {t('schedules.publish')}
+                                    {schedule?.status === 'published'
+                                        ? t('schedules.saveChanges')
+                                        : t('schedules.saveDraft')}
                                 </Button>
-                            </Popconfirm>
+                                <Popconfirm
+                                    title={emptyCellCount > 0
+                                        ? t('schedules.publishConfirmEmpty')
+                                        : t('schedules.publishConfirm')}
+                                    okText={t('schedules.publish')}
+                                    cancelText={t('personal.cancel')}
+                                    onConfirm={handlePublish}
+                                >
+                                    <Button
+                                        type="primary"
+                                        icon={<SendOutlined />}
+                                        loading={publishing}
+                                        disabled={loading}
+                                    >
+                                        {t('schedules.publish')}
+                                    </Button>
+                                </Popconfirm>
+                            </Space>
                         </Space>
                     </div>
                 )}
+                    </>
+                )}
             </Card>
+
+            <Modal
+                open={pendingChange !== null}
+                title={t('schedules.dirtyTitle')}
+                onOk={() => {
+                    const apply = pendingChange;
+                    setPendingChange(null);
+                    apply?.();
+                }}
+                onCancel={() => setPendingChange(null)}
+                okText={t('schedules.dirtyLeave')}
+                cancelText={t('personal.cancel')}
+            >
+                <Text>{t('schedules.dirtyConfirm')}</Text>
+            </Modal>
 
             <ShiftCatalogModal
                 open={catalogOpen}
