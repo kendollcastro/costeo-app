@@ -66,10 +66,12 @@ const NoAccess: React.FC = () => {
 
 /** Espera a que carguen clientes y accesos antes de mostrar o redirigir secciones. */
 const useRouteAccessReady = () => {
-  const { loading: clientLoading } = useClient();
+  const { loading: clientLoading, error: clientError, activeClient } = useClient();
   const nav = useNavigationState();
   return {
     ...nav,
+    clientError,
+    hasClient: Boolean(activeClient),
     ready: !clientLoading && !nav.accessLoading,
   };
 };
@@ -90,13 +92,15 @@ const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
 const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
-  const { ready, role, visibleOptions, isInvu } = useRouteAccessReady();
+  const { ready, role, visibleOptions, isInvu, clientError, hasClient } = useRouteAccessReady();
 
   if (loading) {
     return <FullPageLoading />;
   }
 
   if (isAuthenticated) {
+    // Con error de conexión no se redirige ni se muestra "sin acceso".
+    if (clientError && !hasClient) return <FullPageLoading />;
     if (!ready) return <FullPageLoading />;
     const home = getHomePath(role, visibleOptions, isInvu) ?? getFirstVisibleNavPath(visibleOptions);
     if (!home) return <NoAccess />;
@@ -107,8 +111,10 @@ const PublicOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 const HomeRedirect: React.FC = () => {
-  const { ready, role, visibleOptions, isInvu } = useRouteAccessReady();
+  const { ready, role, visibleOptions, isInvu, clientError, hasClient } = useRouteAccessReady();
 
+  // Con error de conexión no se redirige ni se muestra "sin acceso".
+  if (clientError && !hasClient) return <PageLoading />;
   if (!ready) return <PageLoading />;
 
   const home = getHomePath(role, visibleOptions, isInvu) ?? getFirstVisibleNavPath(visibleOptions);
@@ -117,8 +123,10 @@ const HomeRedirect: React.FC = () => {
 };
 
 const NavGuard: React.FC<{ navPath: string; children: React.ReactNode }> = ({ navPath, children }) => {
-  const { ready, role, visibleOptions, isInvu } = useRouteAccessReady();
+  const { ready, role, visibleOptions, isInvu, clientError, hasClient } = useRouteAccessReady();
 
+  // Con error de conexión no se redirige ni se muestra "sin acceso".
+  if (clientError && !hasClient) return <PageLoading />;
   if (!ready) return <PageLoading />;
   if (visibleOptions.length === 0) return <NoAccess />;
 

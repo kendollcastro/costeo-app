@@ -64,6 +64,16 @@ export const ClientProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refresh();
     }, [refresh, sessionUserId]);
 
+    // Con error de carga, se reintenta solo cuando vuelve la conexión.
+    useEffect(() => {
+        if (!error) return;
+        const onOnline = () => {
+            void refresh();
+        };
+        window.addEventListener('online', onOnline);
+        return () => window.removeEventListener('online', onOnline);
+    }, [error, refresh]);
+
     const selectClient = useCallback(async (id: string) => {
         persistActiveClientId(id);
         invalidateCurrencyCache();

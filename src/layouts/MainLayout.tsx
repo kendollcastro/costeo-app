@@ -3,6 +3,7 @@ import { Layout, Menu, Button, Avatar, Typography, theme as antTheme, Grid, Drop
 import MobileNav from '../components/mobile/MobileNav';
 import ChangePasswordModal from '../components/auth/ChangePasswordModal';
 import AccountNoAccess from '../components/auth/AccountNoAccess';
+import ConnectionError from '../components/auth/ConnectionError';
 import type { MenuProps } from 'antd';
 import {
     MenuFoldOutlined,
@@ -36,7 +37,7 @@ const MainLayout: React.FC = () => {
     const location = useLocation();
     const { token } = antTheme.useToken();
     const { t, language, setLanguage } = useLanguage();
-    const { activeClient, clients, selectClient, loading: clientLoading } = useClient();
+    const { activeClient, clients, selectClient, loading: clientLoading, error: clientError, refresh: refreshClients } = useClient();
     const { session, signOut, isConsultant } = useAuth();
     const { isInvu, visibleOptions, accessLoading } = useNavigationState();
     const screens = useBreakpoint();
@@ -118,6 +119,22 @@ const MainLayout: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
                 <Spin size="large" />
             </div>
+        );
+    }
+
+    // No se pudo conectar y no hay restaurante: aviso con Reintentar y Salir,
+    // ANTES de "sin acceso" y para todos los roles.
+    if (clientError && !activeClient) {
+        return (
+            <ConnectionError
+                onRetry={async () => {
+                    await refreshClients();
+                }}
+                onSignOut={async () => {
+                    await signOut();
+                    navigate('/login');
+                }}
+            />
         );
     }
 
