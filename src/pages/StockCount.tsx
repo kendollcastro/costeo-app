@@ -31,10 +31,10 @@ import { useCan } from '../hooks/useCan';
 import { formatDateLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
 import { round2 } from '../utils/currency';
-import { countProgress, groupCountProducts } from '../domain/conteo/products';
+import { countProgress, groupCountProducts, showUncountedRow } from '../domain/conteo/products';
 import { formatQtyNumber, parseCountQty, quantitiesEqual, qtyState } from '../domain/conteo/qty';
 import { formatOrderListText } from '../domain/conteo/order';
-import { resolveCorrectionAction } from '../domain/conteo/revision';
+import { correctionFinishBlocker, reviewButtonState } from '../domain/conteo/revision';
 import {
     SaveQueue,
     pendingStorageKey,
@@ -93,6 +93,9 @@ const REVIEW_ACTION_LABEL: Record<'revisar' | 'reabrir' | 'anular', TranslationK
 };
 
 const inputProps = { size: 'large' as const, style: { minHeight: 44 } };
+
+/** Mismo máximo que la base (`l.qty > 100000` en save_count_lines). */
+const MAX_QTY = 100000;
 
 const money = (value: number, language: 'en' | 'es') => formatMoney(value, 'crc', language);
 
@@ -202,14 +205,15 @@ const CountTab: React.FC<{
 
     const queueRef = useRef<SaveQueue | null>(null);
     const loadRequestRef = useRef(0);
+    // Con "Solo sin contar", un producto que se está contando sigue visible
+    // hasta que el usuario cambie el filtro o la búsqueda.
+    const onlyUncountedRef = useRef(false);
+    onlyUncountedRef.current = onlyUncounted;
+    const keptVisibleRef = useRef<Set<string>>(new Set());
 
-    // Datos frescos para callbacks estables.
-    const countIdRef = useRef<string | null>(null);
-    countIdRef.current = count?.id ?? null;
-
-    const load = useCallback(async () => {
+    const load = useCallback(async (): Promise<StockCount | null> => {
         const requestId = ++loadRequestRef.current;
-        if (!clientId) return;
+        if (!clientId) return null;
         setLoading(true);
         setLoadError(false);
         try {
@@ -223,7 +227,7 @@ const CountTab: React.FC<{
                 target ? getCountExtras(target.id) : Promise.resolve([]),
             ]);
             // Ignorá cargas tardías (área o conteo anterior).
-            if (requestId !== loadRequestRef.current) return;
+            if (requestId !== loadRequestRef.current) return null;
             setArea(effectiveArea);
             setProducts(allProducts);
             setCount(target);
@@ -239,10 +243,13 @@ const CountTab: React.FC<{
             }
             setValues(base);
             setInvalidIds(new Set());
+            keptVisibleRef.current.clear();
+            return target;
         } catch (cause) {
-            if (requestId !== loadRequestRef.current) return;
+            if (requestId !== loadRequestRef.current) return null;
             console.error(cause);
             setLoadError(true);
+            return null;
         } finally {
             if (requestId === loadRequestRef.current) setLoading(false);
         }
@@ -259,8 +266,30 @@ const CountTab: React.FC<{
             countId: count.id,
             storageKey: pendingStorageKey(clientId, userId, count.id),
             storage: localStorage,
-            send: (id, changes) => saveCountLines(id, changes).then(() => undefined),
-            onStatus: setStatus,
+            send: async (id, changes) => {
+                try {
+                    await saveCountLines(id, changes);
+                    return;
+                } catch (cause) {
+                    const info = stockCountError(cause);
+                    // COUNT_LINES: una línea mala no frena a las demás.
+                    if (info.key !== 'stock.errors.lines') throw cause;
+                    const rejected: { product_id: string }[] = [];
+                    for (const change of changes) {
+                        try {
+                            await saveCountLines(id, [change]);
+                        } catch {
+                            rejected.push({ product_id: change.product_id });
+                        }
+                    }
+                    return { rejected };
+                }
+            },
+            // Un guardado posterior que sale bien limpia el error mostrado.
+            onStatus: next => {
+                setStatus(next);
+                if (next !== 'error') setSaveError(null);
+            },
             onError: setSaveError,
         });
         queueRef.current = queue;
@@ -274,6 +303,7 @@ const CountTab: React.FC<{
     }, [count, clientId, userId]);
 
     const setProductQty = useCallback((productId: string, qty: number | null) => {
+        if (onlyUncountedRef.current) keptVisibleRef.current.add(productId);
         setValues(prev => {
             const next = new Map(prev);
             if (qty === null) next.delete(productId);
@@ -310,7 +340,10 @@ const CountTab: React.FC<{
         return groups.map(group => ({
             ...group,
             products: group.products.filter(product => {
-                if (onlyUncounted && values.has(product.id)) return false;
+                if (onlyUncounted && !showUncountedRow({
+                    counted: values.has(product.id),
+                    keptVisible: keptVisibleRef.current.has(product.id),
+                })) return false;
                 if (needle && !product.name.toLowerCase().includes(needle)) return false;
                 return true;
             }),
@@ -402,6 +435,40 @@ const CountTab: React.FC<{
         await doSubmit(false);
     };
 
+    // "Terminar corrección": solo cierra con todo guardado.
+    const handleFinishCorrection = async () => {
+        await queueRef.current?.flush();
+        const blocker = correctionFinishBlocker({
+            pendingCount: queueRef.current?.pending().length ?? 0,
+            hasSaveError: Boolean(saveError),
+            invalidCount: invalidIds.size,
+        });
+        if (blocker === 'error') {
+            message.warning(t(stockCountError(new Error(saveError?.message ?? '')).key));
+            return;
+        }
+        if (blocker === 'pending') {
+            message.warning(t('stock.submitPending'));
+            return;
+        }
+        if (blocker === 'invalid') {
+            message.warning(formatTranslation(t('stock.invalidBlocks'), { names: invalidNames.join(', ') }));
+            return;
+        }
+        onFinishEdit();
+    };
+
+    // Descartar: recarga desde el servidor (nunca mostrar como contado algo no
+    // guardado) y, si el conteo ya se cerró, sale de la edición.
+    const handleDiscardSaveError = async () => {
+        queueRef.current?.discard();
+        setSaveError(null);
+        const target = await load();
+        if (!target || target.status === 'revisado' || target.status === 'anulado') {
+            onFinishEdit();
+        }
+    };
+
     if (loading) {
         return <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}><Spin size="large" /></div>;
     }
@@ -452,7 +519,7 @@ const CountTab: React.FC<{
                         icon={<SaveOutlined />}
                         loading={status === 'saving'}
                         style={{ minHeight: 48 }}
-                        onClick={() => { void queueRef.current?.flush().then(onFinishEdit); }}
+                        onClick={() => void handleFinishCorrection()}
                     >
                         {t('stock.counts.finishEdit')}
                     </Button>
@@ -464,7 +531,9 @@ const CountTab: React.FC<{
                 <Alert
                     type="error"
                     showIcon
-                    message={t('stock.closed.title')}
+                    message={saveError.code === 'COUNT_CLOSED'
+                        ? t('stock.closed.title')
+                        : t(stockCountError(new Error(saveError.message)).key)}
                     description={(
                         <div>
                             <div>{t('stock.closed.message')}</div>
@@ -476,7 +545,7 @@ const CountTab: React.FC<{
                                     </Text>
                                 </div>
                             ))}
-                            <Button size="small" danger style={{ marginTop: 8 }} onClick={() => { queueRef.current?.discard(); setSaveError(null); }}>
+                            <Button size="small" danger style={{ marginTop: 8 }} onClick={() => void handleDiscardSaveError()}>
                                 {t('stock.closed.discard')}
                             </Button>
                         </div>
@@ -500,13 +569,16 @@ const CountTab: React.FC<{
                     <Space wrap>
                         <Input
                             value={query}
-                            onChange={e => setQuery(e.target.value)}
+                            onChange={e => { keptVisibleRef.current.clear(); setQuery(e.target.value); }}
                             placeholder={t('stock.search')}
                             allowClear
                             style={{ minWidth: 200, minHeight: 44 }}
                         />
                         <Space>
-                            <Switch checked={onlyUncounted} onChange={setOnlyUncounted} />
+                            <Switch
+                                checked={onlyUncounted}
+                                onChange={value => { keptVisibleRef.current.clear(); setOnlyUncounted(value); }}
+                            />
                             <Text style={{ fontSize: 13 }}>{t('stock.onlyUncounted')}</Text>
                         </Space>
                         <Button style={{ minHeight: 44 }} onClick={() => setExtraOpen(true)}>
@@ -630,7 +702,7 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
             if (qty !== null) onChange(product.id, null);
             return;
         }
-        if (parsed.status === 'invalid') {
+        if (parsed.status === 'invalid' || parsed.value > MAX_QTY) {
             reportValidity(true);
             return;
         }
@@ -640,7 +712,7 @@ const ProductRowBase: React.FC<ProductRowProps> = ({
 
     const bump = (delta: number) => {
         const base = qty ?? 0;
-        const next = round2(Math.max(0, base + delta * product.step));
+        const next = round2(Math.min(MAX_QTY, Math.max(0, base + delta * product.step)));
         setText(String(next));
         reportValidity(false);
         onChange(product.id, next);
@@ -730,7 +802,8 @@ const CountsTab: React.FC<{
     const [counts, setCounts] = useState<StockCount[]>([]);
     const [loading, setLoading] = useState(true);
     const [detail, setDetail] = useState<CountDetail | null>(null);
-    const [action, setAction] = useState<{ count: StockCount; kind: 'revisar' | 'reabrir' | 'anular' | 'correct' } | null>(null);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [action, setAction] = useState<{ count: StockCount; kind: 'revisar' | 'reabrir' | 'anular' } | null>(null);
     const [reason, setReason] = useState('');
     const [acting, setActing] = useState(false);
     const detailRequestRef = useRef(0);
@@ -751,6 +824,7 @@ const CountsTab: React.FC<{
 
     const openDetail = async (count: StockCount) => {
         const requestId = ++detailRequestRef.current;
+        setDetailLoading(true);
         setDetail({ count, lines: [], extras: [], uncounted: [], orderRows: [], orderError: false });
         try {
             const [lineRows, extrasRows, products, orderRows] = await Promise.all([
@@ -779,15 +853,17 @@ const CountsTab: React.FC<{
                 orderRows: orderRows.rows,
                 orderError: orderRows.error,
             });
+            setDetailLoading(false);
         } catch (cause) {
             if (requestId !== detailRequestRef.current) return;
             message.error(t(stockCountError(cause).key));
             setDetail(null);
+            setDetailLoading(false);
         }
     };
 
     const runAction = async () => {
-        if (!action || action.kind === 'correct') return;
+        if (!action) return;
         if (action.kind !== 'revisar' && !reason.trim()) return;
         setActing(true);
         try {
@@ -851,7 +927,9 @@ const CountsTab: React.FC<{
                 onCancel={() => { detailRequestRef.current += 1; setDetail(null); }}
                 destroyOnHidden
             >
-                {detail && (
+                {detail && detailLoading ? (
+                    <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spin size="large" /></div>
+                ) : detail && (
                     <Space direction="vertical" size={12} style={{ width: '100%' }}>
                         <Space wrap>
                             <Tag color={STATUS_TAG[detail.count.status]}>{t(`stock.status.${detail.count.status}` as TranslationKey)}</Tag>
@@ -918,7 +996,7 @@ const CountsTab: React.FC<{
                         {detail.orderError ? (
                             <Alert type="error" showIcon message={t('stock.counts.orderFail')} />
                         ) : detail.orderRows.length === 0 ? (
-                            <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.counts.orderList')}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.counts.orderEmpty')}</Text>
                         ) : (
                             <Table<StockOrderRow>
                                 rowKey="product_id"
@@ -937,38 +1015,40 @@ const CountsTab: React.FC<{
                             <Text type="warning" style={{ fontSize: 12 }}>{t('stock.counts.orderMissing')}</Text>
                         )}
 
-                        {canReview && (
-                            <Space wrap>
-                                {detail.count.status === 'enviado' && (
-                                    <Button
-                                        type="primary"
-                                        disabled={detail.count.submitted_by === userId}
-                                        style={{ minHeight: 44 }}
-                                        onClick={() => { onCorrect(detail.count); detailRequestRef.current += 1; setDetail(null); }}
-                                    >
-                                        {t('stock.counts.correct')}
-                                    </Button>
-                                )}
-                                {detail.count.status === 'enviado' && (
-                                    <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'revisar' }); setReason(''); }}>
-                                        {t('stock.counts.review')}
-                                    </Button>
-                                )}
-                                {resolveCorrectionAction(detail.count.status) === 'reopen' && (
-                                    <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'reabrir' }); setReason(''); }}>
-                                        {t('stock.counts.reopen')}
-                                    </Button>
-                                )}
-                                {detail.count.status !== 'anulado' && (
-                                    <Button danger style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'anular' }); setReason(''); }}>
-                                        {t('stock.counts.void')}
-                                    </Button>
-                                )}
-                                {detail.count.status === 'enviado' && detail.count.submitted_by === userId && (
-                                    <Text type="warning" style={{ fontSize: 13 }}>{t('stock.counts.ownReview')}</Text>
-                                )}
-                            </Space>
-                        )}
+                        {canReview && (() => {
+                            const buttons = reviewButtonState(detail.count.status, detail.count.submitted_by === userId);
+                            return (
+                                <Space wrap>
+                                    {buttons.canCorrect && (
+                                        <Button
+                                            type="primary"
+                                            style={{ minHeight: 44 }}
+                                            onClick={() => { onCorrect(detail.count); detailRequestRef.current += 1; setDetail(null); }}
+                                        >
+                                            {t('stock.counts.correct')}
+                                        </Button>
+                                    )}
+                                    {buttons.canReview && (
+                                        <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'revisar' }); setReason(''); }}>
+                                            {t('stock.counts.review')}
+                                        </Button>
+                                    )}
+                                    {buttons.canReopen && (
+                                        <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'reabrir' }); setReason(''); }}>
+                                            {t('stock.counts.reopen')}
+                                        </Button>
+                                    )}
+                                    {buttons.canVoid && (
+                                        <Button danger style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'anular' }); setReason(''); }}>
+                                            {t('stock.counts.void')}
+                                        </Button>
+                                    )}
+                                    {detail.count.status === 'enviado' && detail.count.submitted_by === userId && (
+                                        <Text type="warning" style={{ fontSize: 13 }}>{t('stock.counts.ownReview')}</Text>
+                                    )}
+                                </Space>
+                            );
+                        })()}
                     </Space>
                 )}
             </Modal>
@@ -1195,11 +1275,23 @@ const ProductsTab: React.FC = () => {
     };
 
     const save = async () => {
-        const values = await form.validateFields();
         if (saving) return;
+        let values: ProductFormValues;
+        try {
+            values = await form.validateFields();
+        } catch {
+            // Rechazo de la validación: el Form ya muestra los errores.
+            return;
+        }
         setSaving(true);
         try {
-            const input: CountProductInput = values;
+            const input: CountProductInput = {
+                ...values,
+                area: editing ? editing.area : values.area,
+                sort_order: values.sort_order ?? 0,
+                min_qty: values.min_qty ?? null,
+                max_qty: values.max_qty ?? null,
+            };
             if (editing) await updateCountProduct(editing.id, input);
             else await createCountProduct(clientId, input);
             message.success(t('stock.products.saved'));
@@ -1207,7 +1299,6 @@ const ProductsTab: React.FC = () => {
             setEditing(null);
             await load();
         } catch (cause) {
-            if (cause instanceof Error && cause.message.includes('required')) return;
             message.error(t(stockCountError(cause).key));
         } finally {
             setSaving(false);

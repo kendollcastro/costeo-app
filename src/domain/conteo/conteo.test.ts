@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { COUNT_LAST_GROUP_KEY, countProgress, groupCountProducts, type CountProductLike } from './products';
+import { COUNT_LAST_GROUP_KEY, countProgress, groupCountProducts, showUncountedRow, type CountProductLike } from './products';
 import { formatQtyNumber, parseCountQty, quantitiesEqual, qtyState, qtyText } from './qty';
-import { resolveCorrectionAction } from './revision';
+import { correctionFinishBlocker, resolveCorrectionAction, reviewButtonState } from './revision';
 import { formatOrderListText } from './order';
 import { dropPending, mergePending, type PendingChange } from './pending';
 
@@ -126,6 +126,28 @@ describe('correction action', () => {
         expect(resolveCorrectionAction('revisado')).toBe('reopen');
         expect(resolveCorrectionAction('abierto')).toBe('none');
         expect(resolveCorrectionAction('anulado')).toBe('none');
+    });
+
+    it('puts the "who submitted" block on Review, not on Correct', () => {
+        expect(reviewButtonState('enviado', false)).toEqual({ canCorrect: true, canReview: true, canReopen: false, canVoid: true });
+        expect(reviewButtonState('enviado', true)).toEqual({ canCorrect: true, canReview: false, canReopen: false, canVoid: true });
+        expect(reviewButtonState('revisado', false)).toEqual({ canCorrect: false, canReview: false, canReopen: true, canVoid: true });
+        expect(reviewButtonState('anulado', false).canVoid).toBe(false);
+    });
+
+    it('blocks finishing a correction while something is unsaved', () => {
+        expect(correctionFinishBlocker({ pendingCount: 0, hasSaveError: false, invalidCount: 0 })).toBeNull();
+        expect(correctionFinishBlocker({ pendingCount: 1, hasSaveError: false, invalidCount: 0 })).toBe('pending');
+        expect(correctionFinishBlocker({ pendingCount: 0, hasSaveError: true, invalidCount: 0 })).toBe('error');
+        expect(correctionFinishBlocker({ pendingCount: 0, hasSaveError: false, invalidCount: 2 })).toBe('invalid');
+    });
+});
+
+describe('uncounted filter visibility', () => {
+    it('keeps a product visible while it is being counted', () => {
+        expect(showUncountedRow({ counted: false, keptVisible: false })).toBe(true);
+        expect(showUncountedRow({ counted: true, keptVisible: false })).toBe(false);
+        expect(showUncountedRow({ counted: true, keptVisible: true })).toBe(true);
     });
 });
 

@@ -96,6 +96,73 @@ describe('save queue', () => {
         await queue.flush();
         expect(send).toHaveBeenCalledTimes(2);
         expect(queue.isIdle()).toBe(true);
+        // Un guardado posterior que sale bien deja el estado en "Guardado".
+        expect(queue.getStatus()).toBe('saved');
+    });
+
+    it('keeps only the rejected lines of a batch (COUNT_LINES)', async () => {
+        const errors: Array<{ code: string | null; pending: PendingChange[] }> = [];
+        const send = vi.fn(async () => ({ rejected: [{ product_id: 'b' }] }));
+        const queue = new SaveQueue({
+            countId: 'c-1',
+            storageKey: 'k',
+            storage: memoryStorage(),
+            send,
+            onError: info => errors.push({ code: info.code, pending: info.pending }),
+        });
+
+        queue.enqueue([{ product_id: 'a', qty: 1 }, { product_id: 'b', qty: 2 }]);
+        await queue.flush();
+
+        expect(queue.getStatus()).toBe('error');
+        expect(queue.pending()).toEqual([{ product_id: 'b', qty: 2 }]);
+        expect(errors).toEqual([{ code: 'COUNT_LINES', pending: [{ product_id: 'b', qty: 2 }] }]);
+    });
+
+    it('a discarded queue stops notifying the screen', async () => {
+        const d = deferred<void>();
+        const statuses: string[] = [];
+        const onError = vi.fn();
+        const send = vi.fn(() => d.promise);
+        const queue = new SaveQueue({
+            countId: 'c-1',
+            storageKey: 'k',
+            storage: memoryStorage(),
+            send,
+            onStatus: status => statuses.push(status),
+            onError,
+        });
+
+        queue.enqueue([{ product_id: 'a', qty: 1 }]);
+        await tick();
+        const before = statuses.length;
+        queue.discard();
+        d.resolve();
+        await tick();
+        await tick();
+
+        // Después de descartar, el estado se silencia: nada nuevo a la pantalla.
+        expect(statuses.length).toBe(before);
+        expect(onError).not.toHaveBeenCalled();
+        expect(queue.hasPending()).toBe(false);
+    });
+
+    it('an old queue with the same storage key cannot clobber the new one', async () => {
+        const storage = memoryStorage();
+        const queueA = new SaveQueue({ countId: 'c-1', storageKey: 'k', storage, send: async () => undefined });
+        queueA.enqueue([{ product_id: 'a', qty: 1 }]);
+        expect(storage.getItem('k')).not.toBeNull();
+
+        // La nueva cola con la misma clave pasa a ser dueña.
+        const queueB = new SaveQueue({ countId: 'c-1', storageKey: 'k', storage, send: async () => undefined });
+        queueB.discard();
+        expect(storage.getItem('k')).toBeNull();
+
+        // La vieja, al disponerse, no reintroduce ni borra nada.
+        queueA.dispose();
+        await tick();
+        await tick();
+        expect(storage.getItem('k')).toBeNull();
     });
 
     it('treats COUNT_CLOSED as a real error: no retry and keeps the pending changes', async () => {

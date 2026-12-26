@@ -18,6 +18,11 @@ export interface SaveQueueErrorInfo {
     pending: PendingChange[];
 }
 
+/** Resultado de un envío: si el servidor rechazó líneas puntuales. */
+export interface SaveSendResult {
+    rejected?: { product_id: string }[];
+}
+
 export interface SaveQueueStorage {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
@@ -28,7 +33,7 @@ export interface SaveQueueOptions {
     countId: string;
     storageKey: string;
     storage: SaveQueueStorage;
-    send: (countId: string, changes: PendingChange[]) => Promise<void>;
+    send: (countId: string, changes: PendingChange[]) => Promise<SaveSendResult | void>;
     isOnline?: () => boolean;
     /** Programa el reintento; devuelve un cancelador. */
     schedule?: (callback: () => void, ms: number) => () => void;
@@ -66,6 +71,9 @@ export const mergeQueue = (
     return [...map.values()];
 };
 
+/** Una cola vieja no puede pisar lo que otra cola guardó con la misma clave. */
+const owners = new Map<string, SaveQueue>();
+
 export class SaveQueue {
     private readonly options: Required<Pick<SaveQueueOptions, 'countId' | 'storageKey' | 'storage' | 'send' | 'isOnline'>>;
     private readonly schedule: (cb: () => void, ms: number) => () => void;
@@ -80,6 +88,7 @@ export class SaveQueue {
     private cancelTimer: (() => void) | null = null;
     private attempt = 0;
     private disposed = false;
+    private muted = false;
 
     constructor(options: SaveQueueOptions) {
         this.options = {
@@ -95,6 +104,11 @@ export class SaveQueue {
         this.onStatus = options.onStatus;
         this.onError = options.onError;
         this.queue = this.read();
+        owners.set(this.options.storageKey, this);
+    }
+
+    private isOwner(): boolean {
+        return owners.get(this.options.storageKey) === this;
     }
 
     private read(): PendingChange[] {
@@ -109,6 +123,8 @@ export class SaveQueue {
     }
 
     private persist(): void {
+        // Una cola que ya no es dueña de la clave no borra ni pisa lo del dueño.
+        if (!this.isOwner()) return;
         try {
             if (this.queue.length === 0) this.options.storage.removeItem(this.options.storageKey);
             else this.options.storage.setItem(this.options.storageKey, JSON.stringify(this.queue));
@@ -119,7 +135,11 @@ export class SaveQueue {
 
     private setStatus(status: SaveStatus): void {
         this.status = status;
-        this.onStatus?.(status);
+        if (!this.muted) this.onStatus?.(status);
+    }
+
+    private emitError(info: SaveQueueErrorInfo): void {
+        if (!this.muted) this.onError?.(info);
     }
 
     getStatus(): SaveStatus {
@@ -200,46 +220,66 @@ export class SaveQueue {
             }
             this.setStatus('saving');
             const batch = [...this.queue];
+            let result: SaveSendResult | void;
             try {
-                await this.options.send(this.options.countId, batch);
+                result = await this.options.send(this.options.countId, batch);
             } catch (cause) {
                 const message = cause instanceof Error ? cause.message : String(cause ?? '');
                 const code = countErrorCode(message);
                 if (code) {
                     // Error real del servidor: no es red, no se reintenta.
                     this.setStatus('error');
-                    this.onError?.({ code, message, pending: [...this.queue] });
+                    this.emitError({ code, message, pending: [...this.queue] });
                     return;
                 }
                 this.setStatus('offline');
                 this.scheduleRetry();
                 return;
             }
-            // Se quitan solo los que se enviaron con ese mismo valor.
+            const rejected = result && result.rejected && result.rejected.length > 0
+                ? new Set(result.rejected.map(item => item.product_id))
+                : null;
             const sent = new Map(batch.map(change => [change.product_id, change.qty]));
-            this.queue = this.queue.filter(change =>
-                !(sent.has(change.product_id) && sent.get(change.product_id) === change.qty)
-            );
+            // Quita de la cola lo enviado con ese mismo valor, salvo lo rechazado.
+            this.queue = this.queue.filter(change => {
+                const isInBatch = sent.has(change.product_id) && sent.get(change.product_id) === change.qty;
+                if (!isInBatch) return true;
+                return rejected ? rejected.has(change.product_id) : false;
+            });
             this.persist();
+            if (rejected) {
+                this.setStatus('error');
+                this.emitError({ code: 'COUNT_LINES', message: 'COUNT_LINES', pending: [...this.queue] });
+                return;
+            }
             this.attempt = 0;
             this.setStatus(this.queue.length > 0 ? 'saving' : 'saved');
-            // Si entraron cambios durante el envío, el while los manda.
+            // Si entraron cambios durante el envío, el for los manda.
         }
     }
 
-    /** Descarta los pendientes (solo cuando el usuario confirma). */
+    /** Descarta los pendientes (solo cuando el usuario confirma) y se silencia. */
     discard(): void {
         this.queue = [];
+        this.muted = true;
         this.persist();
         this.attempt = 0;
         this.cancelRetry();
         this.setStatus('saved');
     }
 
-    /** Cancela reintentos y, si queda algo, intenta un último envío. */
+    /**
+     * Cancela reintentos y, si queda algo, intenta un último envío a SU conteo.
+     * Queda silenciada: no llama a onStatus ni onError (evita estados/errores
+     * del área anterior en la nueva) y no pisa la clave de otra cola.
+     */
     dispose(): void {
         this.disposed = true;
+        this.muted = true;
         this.cancelRetry();
+        if (owners.get(this.options.storageKey) === this) {
+            owners.delete(this.options.storageKey);
+        }
         if (this.queue.length > 0) void this.startRun();
     }
 }

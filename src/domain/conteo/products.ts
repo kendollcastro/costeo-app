@@ -69,6 +69,15 @@ export const groupCountProducts = <T extends CountProductLike>(
     return groups;
 };
 
+/**
+ * ¿Mostrar la fila con "Solo sin contar"? Un producto que se está contando
+ * sigue visible hasta que el usuario cambie el filtro o la búsqueda.
+ */
+export const showUncountedRow = (input: {
+    counted: boolean;
+    keptVisible: boolean;
+}): boolean => !input.counted || input.keptVisible;
+
 export interface CountProgress {
     counted: number;
     total: number;

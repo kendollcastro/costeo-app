@@ -14,3 +14,43 @@ export const resolveCorrectionAction = (status: StockCountStatus): CorrectionMod
     if (status === 'revisado') return 'reopen';
     return 'none';
 };
+
+export interface ReviewButtons {
+    /** Corregir: cualquier conteo enviado, incluidas las propias. */
+    canCorrect: boolean;
+    /** Revisar: solo un conteo enviado y NUNCA el propio. */
+    canReview: boolean;
+    canReopen: boolean;
+    canVoid: boolean;
+}
+
+/**
+ * Estado de los botones de revisión. El `disabled` por "quien envió" va en
+ * Revisar, no en Corregir (stock.review corrige también su propio conteo).
+ */
+export const reviewButtonState = (
+    status: StockCountStatus,
+    isOwn: boolean
+): ReviewButtons => ({
+    canCorrect: status === 'enviado',
+    canReview: status === 'enviado' && !isOwn,
+    canReopen: status === 'revisado',
+    canVoid: status !== 'anulado',
+});
+
+export type CorrectionFinishBlocker = 'pending' | 'error' | 'invalid';
+
+/**
+ * "Terminar corrección": null si todo quedó guardado; si no, el motivo por el
+ * que NO se cierra.
+ */
+export const correctionFinishBlocker = (input: {
+    pendingCount: number;
+    hasSaveError: boolean;
+    invalidCount: number;
+}): CorrectionFinishBlocker | null => {
+    if (input.hasSaveError) return 'error';
+    if (input.pendingCount > 0) return 'pending';
+    if (input.invalidCount > 0) return 'invalid';
+    return null;
+};
