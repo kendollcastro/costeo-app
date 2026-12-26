@@ -1,6 +1,7 @@
 
 import React from 'react';
-import { Button, InputNumber, Tag, Typography, Card } from 'antd';
+import { Button, Tag, Typography, Card } from 'antd';
+import { InputNumber } from '../common/NumberField';
 import { CheckCircleFilled, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import type { Ingredient } from '../../types';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -71,11 +72,11 @@ const StockItemCard: React.FC<StockItemCardProps> = ({
             {/* Comparison Stats */}
             <div style={{ display: 'flex', gap: 12, marginBottom: 16, background: '#F3F4F6', padding: '8px 12px', borderRadius: 8 }}>
                 <div style={{ flex: 1 }}>
-                    <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>{t('stock.item.system')}</Text>
+                    <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>{t('stock.item.system')}</Text>
                     <Text strong>{systemStock} {ingredient.unit}</Text>
                 </div>
                 <div style={{ flex: 1 }}>
-                    <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>{t('stock.item.diff')}</Text>
+                    <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>{t('stock.item.diff')}</Text>
                     <Text strong style={{ color: isLoss ? '#EF4444' : isGain ? '#10B981' : '#6B7280' }}>
                         {variance > 0 ? '+' : ''}{variance} {ingredient.unit}
                     </Text>

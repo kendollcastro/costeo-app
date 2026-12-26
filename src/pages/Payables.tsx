@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+    Checkbox,
     Alert,
     Button,
     Card,
     Col,
     Empty,
     Input,
-    InputNumber,
     Modal,
     Popconfirm,
     Row,
@@ -21,8 +21,10 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../components/common/NumberField';
 import type { ColumnsType } from 'antd/es/table';
 import {
+    PaperClipOutlined,
     CopyOutlined,
     CheckOutlined,
     PrinterOutlined,
@@ -78,6 +80,9 @@ import {
     type VendorPaymentInfoInput,
 } from '../services/payables';
 import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
+import ReceiptPicker from '../components/payables/ReceiptPicker';
+import ReceiptsModal from '../components/payables/ReceiptsModal';
+import { getReceipts, uploadReceipt } from '../services/paymentReceipts';
 import {
     buildPaymentNotice,
     canNotifyPayment,
@@ -413,7 +418,7 @@ export const OpenTab: React.FC<OpenTabProps> = ({
 
     const card = (label: string, crc: number, usd: number) => (
         <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
-            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{label}</Text>
+            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>{label}</Text>
             <Text strong style={{ display: 'block', fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>
                 {formatMoney(crc, 'crc', language)}
             </Text>
@@ -466,7 +471,7 @@ export const OpenTab: React.FC<OpenTabProps> = ({
                     >
                         {t('payables.approve')} ({selected.length})
                         {selectedTotalLabel && (
-                            <span style={{ marginLeft: 6, fontWeight: 400, fontSize: 12 }}>
+                            <span style={{ marginLeft: 6, fontWeight: 400, fontSize: 13 }}>
                                 · {selectedTotalLabel}
                             </span>
                         )}
@@ -530,14 +535,13 @@ export const OpenTab: React.FC<OpenTabProps> = ({
                                         return (
                                             <div key={row.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                                                 {canApprove && (
-                                                    <input
-                                                        type="checkbox"
+                                                    <Checkbox
                                                         aria-label={row.invoice_number}
                                                         checked={selected.includes(row.id)}
                                                         onChange={event => setSelected(prev =>
                                                             event.target.checked ? [...prev, row.id] : prev.filter(id => id !== row.id)
                                                         )}
-                                                        style={{ marginTop: 4 }}
+                                                        style={{ padding: 11, margin: '-6px -8px -6px -11px' }}
                                                     />
                                                 )}
                                                 <div style={{ minWidth: 0 }}>
@@ -546,7 +550,7 @@ export const OpenTab: React.FC<OpenTabProps> = ({
                                                         {' · '}{formatDateLabel(row.issue_date, language)} → {formatDateLabel(row.due_date, language)}
                                                     </Text>
                                                     <div>
-                                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                                        <Text type="secondary" style={{ fontSize: 13 }}>
                                                             {t('payables.col.total')}: {money(row.total, row.currency)}
                                                             {' · '}{t('payables.col.paid')}: {money(row.paid, row.currency)}
                                                             {row.credits !== 0 && (
@@ -555,7 +559,7 @@ export const OpenTab: React.FC<OpenTabProps> = ({
                                                             {' · '}{t('payables.col.balance')}: {money(row.balance, row.currency)}
                                                         </Text>
                                                     </div>
-                                                    {row.notes && <Text style={{ fontSize: 12 }}>{row.notes}</Text>}
+                                                    {row.notes && <Text style={{ fontSize: 13 }}>{row.notes}</Text>}
                                                 </div>
                                                 <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
                                                     <Tag color={STATE_TAG_COLORS[row.state]}>
@@ -563,7 +567,7 @@ export const OpenTab: React.FC<OpenTabProps> = ({
                                                     </Tag>
                                                     {row.approved_at && (
                                                         <div>
-                                                            <Text type="success" style={{ fontSize: 12 }}>
+                                                            <Text type="success" style={{ fontSize: 13 }}>
                                                                 {formatTranslation(t('payables.approved'), {
                                                                     name: row.approved_by_name || '—',
                                                                 })}
@@ -572,17 +576,17 @@ export const OpenTab: React.FC<OpenTabProps> = ({
                                                     )}
                                                     {own && (
                                                         <div>
-                                                            <Text type="warning" style={{ fontSize: 12 }}>
+                                                            <Text type="warning" style={{ fontSize: 13 }}>
                                                                 {t('payables.ownBillReasons')}
                                                             </Text>
                                                         </div>
                                                     )}
                                                     {canManage && row.paid === 0 && row.credits === 0 && (
-                                                        <div style={{ marginTop: 4 }}>
+                                                        <div>
                                                             <Button
                                                                 size="small"
+                                                                type="text"
                                                                 danger
-                                                                style={{ minHeight: 32 }}
                                                                 onClick={() => { setVoidTarget(row); setVoidReason(''); }}
                                                             >
                                                                 {t('payables.void')}
@@ -601,8 +605,11 @@ export const OpenTab: React.FC<OpenTabProps> = ({
             )}
 
             <Modal
+                maskClosable={false}
                 open={voidTarget !== null}
-                title={t('payables.void')}
+                title={voidTarget
+                    ? `${t('payables.void')} · ${voidTarget.vendor_name} · …${voidTarget.invoice_number.slice(-6)} · ${money(voidTarget.total, voidTarget.currency)}`
+                    : t('payables.void')}
                 onOk={() => void runVoid()}
                 onCancel={() => setVoidTarget(null)}
                 okText={t('payables.void')}
@@ -644,6 +651,8 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
     const [notes, setNotes] = useState('');
     const [paymentState, setPaymentState] = useState<PaymentInfoState<VendorPaymentInfo>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
+    const [receipt, setReceipt] = useState<File | null>(null);
+    const [confirming, setConfirming] = useState(false);
     const [notice, setNotice] = useState<{ title: string; message: string; phone: string } | null>(null);
 
     const money = (value: number, currency: Currency = 'CRC') =>
@@ -680,6 +689,7 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
         setBulk(null);
         setReference('');
         setNotes('');
+        setReceipt(null);
         setPaymentState(idlePaymentInfo());
     }, [vendorId]);
 
@@ -777,7 +787,7 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
 
         setSaving(true);
         try {
-            await registerVendorPayment({
+            const paymentId = await registerVendorPayment({
                 client_id: clientId,
                 vendor_id: vendorId,
                 date,
@@ -786,7 +796,19 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
                 notes: notes.trim(),
                 allocations,
             });
-            message.success(t('payables.pay.done'));
+            // El pago YA quedó registrado: si el comprobante falla no se repite el
+            // pago, se adjunta después desde el Historial.
+            let receiptSaved = true;
+            if (receipt) {
+                try {
+                    await uploadReceipt(clientId, paymentId, receipt);
+                } catch (cause) {
+                    console.error(cause);
+                    receiptSaved = false;
+                }
+            }
+            if (receiptSaved) message.success(t(receipt ? 'payables.pay.doneWithReceipt' : 'payables.pay.done'));
+            else message.warning(t('payables.receipt.uploadFail'), 10);
             if (noticeMessage) {
                 setNotice({ title: t('payables.notify.title'), message: noticeMessage, phone });
             }
@@ -794,6 +816,7 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
             setBulk(null);
             setReference('');
             setNotes('');
+            setReceipt(null);
             await onChanged();
         } catch (cause) {
             console.error(cause);
@@ -881,7 +904,7 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
                                 <Button style={{ minHeight: 44 }} onClick={distribute}>
                                     {t('payables.pay.distribute')}
                                 </Button>
-                                <Text type="secondary" style={{ fontSize: 12 }}>{t('payables.pay.perBill')}</Text>
+                                <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.pay.perBill')}</Text>
                             </Space>
 
                             <Space direction="vertical" size={8} style={{ width: '100%' }}>
@@ -895,16 +918,22 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
                                             </Text>
                                         </Col>
                                         <Col xs={24} md={10}>
-                                            <InputNumber
-                                                min={0}
-                                                max={bill.balance}
-                                                precision={2}
-                                                controls={false}
-                                                value={amounts[bill.id] ?? null}
-                                                onChange={value => setAmounts(prev => ({ ...prev, [bill.id]: value }))}
-                                                style={{ minHeight: 44, width: '100%' }}
-                                                placeholder="—"
-                                            />
+                                            <div style={{ display: 'flex', gap: 8 }}>
+                                                <InputNumber
+                                                    min={0}
+                                                    max={bill.balance}
+                                                    precision={2}
+                                                    controls={false}
+                                                    value={amounts[bill.id] ?? null}
+                                                    onChange={value => setAmounts(prev => ({ ...prev, [bill.id]: value }))}
+                                                    style={{ minHeight: 44, flex: 1 }}
+                                                    placeholder="—"
+                                                    aria-label={bill.invoice_number}
+                                                />
+                                                <Button onClick={() => setAmounts(prev => ({ ...prev, [bill.id]: bill.balance }))}>
+                                                    {t('payables.pay.full')}
+                                                </Button>
+                                            </div>
                                         </Col>
                                     </Row>
                                 ))}
@@ -932,6 +961,21 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
 
                             <Input.TextArea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={t('payables.pay.notes')} maxLength={1000} />
 
+                            <Space wrap>
+                                <ReceiptPicker
+                                    label={t(receipt ? 'payables.receipt.change' : 'payables.receipt.attach')}
+                                    disabled={saving}
+                                    onPick={setReceipt}
+                                />
+                                {receipt ? (
+                                    <Tag color="green" closable onClose={() => setReceipt(null)} style={{ fontSize: 14, padding: '6px 10px' }}>
+                                        {receipt.name}
+                                    </Tag>
+                                ) : (
+                                    <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.receipt.hint')}</Text>
+                                )}
+                            </Space>
+
                             {unapproved.length > 0 && (
                                 <Alert type="warning" showIcon message={formatTranslation(t('payables.warn.unapproved'), { count: unapproved.length })} />
                             )}
@@ -949,7 +993,7 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
                                     loading={saving}
                                     disabled={totalToPay <= 0 || saving || mixedCurrency}
                                     style={{ minHeight: 48 }}
-                                    onClick={() => void handlePay()}
+                                    onClick={() => setConfirming(true)}
                                 >
                                     {t('payables.pay.confirm')}
                                 </Button>
@@ -958,6 +1002,34 @@ export const PayTab: React.FC<PayTabProps> = ({ data, today, initialVendorId, on
                     )}
                 </>
             )}
+
+            {/* Repaso antes de guardar: el monto grande y qué factura cubre. */}
+            <Modal
+                maskClosable={false}
+                open={confirming}
+                title={t('payables.pay.confirmTitle')}
+                okText={t('payables.pay.confirm')}
+                cancelText={t('payables.pay.confirmBack')}
+                okButtonProps={{ loading: saving }}
+                onCancel={() => setConfirming(false)}
+                onOk={() => { setConfirming(false); void handlePay(); }}
+            >
+                <Text style={{ fontSize: 15 }}>{vendor?.name} · {t(`payables.method.${method}` as TranslationKey)} · {formatDateLabel(date, language)}</Text>
+                <div style={{ fontSize: 30, fontWeight: 700, margin: '4px 0 10px' }}>{money(totalToPay, currency)}</div>
+                {paidBills.map(bill => {
+                    const left = round2(bill.balance - (amounts[bill.id] ?? 0));
+                    return (
+                        <div key={bill.id} style={{ fontSize: 14, padding: '4px 0' }}>
+                            …{bill.invoice_number.slice(-6)}: <Text strong>{money(amounts[bill.id] ?? 0, bill.currency)}</Text>
+                            {' · '}
+                            {left > 0.004
+                                ? <Text type="warning">{formatTranslation(t('payables.pay.leaves'), { amount: money(left, bill.currency) })}</Text>
+                                : <Text type="success">{t('payables.pay.settled')}</Text>}
+                        </div>
+                    );
+                })}
+                {!receipt && <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.receipt.none')}</Text>}
+            </Modal>
 
             <PaymentNoticeModal
                 open={notice !== null}
@@ -1268,7 +1340,7 @@ const CreditsTab: React.FC<CreditsTabProps> = ({ data, today, onChanged }) => {
                         key: 'apply',
                         render: (_, c) => c.bill_id ? (
                             <Space>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {formatTranslation(t('payables.credits.applied'), {
                                         invoice: data.bills.find(b => b.id === c.bill_id)?.invoice_number ?? '—',
                                     })}
@@ -1288,6 +1360,7 @@ const CreditsTab: React.FC<CreditsTabProps> = ({ data, today, onChanged }) => {
             />
 
             <Modal
+                maskClosable={false}
                 open={applyTarget !== null}
                 title={t('payables.credits.pickBill')}
                 onCancel={() => setApplyTarget(null)}
@@ -1326,6 +1399,8 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
     const [action, setAction] = useState<{ kind: 'bill' | 'payment'; id: string } | null>(null);
     const [reason, setReason] = useState('');
     const [acting, setActing] = useState(false);
+    const [receiptCounts, setReceiptCounts] = useState<Record<string, number>>({});
+    const [receiptsFor, setReceiptsFor] = useState<VendorPayment | null>(null);
     const [notifying, setNotifying] = useState<string | null>(null);
     const [notice, setNotice] = useState<{ title: string; message: string; phone: string } | null>(null);
 
@@ -1360,6 +1435,26 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
         void loadPayments();
     }, [loadPayments]);
 
+    // Cuántos comprobantes tiene cada pago. Si falla, la tabla sigue sirviendo.
+    const loadReceiptCounts = useCallback(async () => {
+        if (!clientId || payments.length === 0) {
+            setReceiptCounts({});
+            return;
+        }
+        try {
+            const receipts = await getReceipts(clientId, payments.map(payment => payment.id));
+            const counts: Record<string, number> = {};
+            for (const receipt of receipts) counts[receipt.payment_id] = (counts[receipt.payment_id] ?? 0) + 1;
+            setReceiptCounts(counts);
+        } catch (cause) {
+            console.error(cause);
+        }
+    }, [clientId, payments]);
+
+    useEffect(() => {
+        void loadReceiptCounts();
+    }, [loadReceiptCounts]);
+
     const runAction = async () => {
         if (!action || !reason.trim() || acting) return;
         setActing(true);
@@ -1382,6 +1477,15 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
             setActing(false);
         }
     };
+
+    // Se dice QUÉ se anula: en la lista los botones quedan muy cerca.
+    const actionBill = action?.kind === 'bill' ? data.bills.find(bill => bill.id === action.id) : undefined;
+    const actionPayment = action?.kind === 'payment' ? payments.find(item => item.id === action.id) : undefined;
+    const actionTitle = actionBill
+        ? `${t('payables.void')} · ${vendorName(actionBill.vendor_id)} · …${actionBill.invoice_number.slice(-6)} · ${money(actionBill.total, actionBill.currency)}`
+        : actionPayment
+            ? `${t('payables.voidPayment')} · ${vendorName(actionPayment.vendor_id)} · ${money(actionPayment.amount, 'CRC')}`
+            : t('payables.voidPayment');
 
     const openNotice = async (payment: VendorPayment) => {
         if (!canNotifyPayment(payment) || notifying) return;
@@ -1434,7 +1538,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
         ...(canManage ? [{
             title: '', key: 'actions', render: (_: unknown, b: VendorBillRow) =>
                 (b.state === 'anulada' || b.state === 'pagada') ? null : (
-                    <Button size="small" danger style={{ minHeight: 32 }} onClick={() => { setAction({ kind: 'bill', id: b.id }); setReason(''); }}>
+                    <Button size="small" type="text" danger onClick={() => { setAction({ kind: 'bill', id: b.id }); setReason(''); }}>
                         {t('payables.void')}
                     </Button>
                 ),
@@ -1446,6 +1550,17 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
         { title: t('payables.pay.date'), key: 'date', render: (_, p) => <Text style={{ fontSize: 13 }}>{p.paid_date ? formatDateLabel(p.paid_date, language) : '—'}</Text> },
         { title: t('payables.pay.method'), key: 'method', render: (_, p) => <Text style={{ fontSize: 13 }}>{t(`payables.method.${p.method}` as TranslationKey)}</Text> },
         { title: t('payables.col.total'), key: 'amount', align: 'right', render: (_, p) => <Text strong style={{ fontSize: 13 }}>{money(p.amount, 'CRC')}</Text> },
+        {
+            title: t('payables.receipt.title'), key: 'receipt', render: (_, p) => {
+                const count = receiptCounts[p.id] ?? 0;
+                if (count === 0 && (!canManage || p.voided_at)) return <Text type="secondary" style={{ fontSize: 13 }}>—</Text>;
+                return (
+                    <Button size="small" icon={<PaperClipOutlined />} onClick={() => setReceiptsFor(p)}>
+                        {count > 0 ? formatTranslation(t('payables.receipt.view'), { count }) : t('payables.receipt.attachShort')}
+                    </Button>
+                );
+            },
+        },
         ...(canManage ? [{
             title: '', key: 'actions', render: (_: unknown, p: VendorPayment) => p.voided_at ? (
                 <Tag color="default">{t('payables.state.anulada')}</Tag>
@@ -1461,7 +1576,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
                     >
                         {t('payables.notify.action')}
                     </Button>
-                    <Button size="small" danger style={{ minHeight: 32 }} onClick={() => { setAction({ kind: 'payment', id: p.id }); setReason(''); }}>
+                    <Button size="small" type="text" danger onClick={() => { setAction({ kind: 'payment', id: p.id }); setReason(''); }}>
                         {t('payables.voidPayment')}
                     </Button>
                 </Space>
@@ -1503,8 +1618,9 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
             </Card>
 
             <Modal
+                maskClosable={false}
                 open={action !== null}
-                title={action?.kind === 'bill' ? t('payables.void') : t('payables.voidPayment')}
+                title={actionTitle}
                 onOk={() => void runAction()}
                 onCancel={() => setAction(null)}
                 okText={t('payables.void')}
@@ -1514,6 +1630,17 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChang
                 <Text strong style={{ display: 'block', marginBottom: 6 }}>{t('payables.voidReason')} *</Text>
                 <Input.TextArea rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={400} autoFocus />
             </Modal>
+
+            {receiptsFor && (
+                <ReceiptsModal
+                    clientId={clientId}
+                    paymentId={receiptsFor.id}
+                    title={`${t('payables.receipt.title')} · ${vendorName(receiptsFor.vendor_id)} · ${money(receiptsFor.amount, 'CRC')}`}
+                    canEdit={canManage && !receiptsFor.voided_at}
+                    onClose={() => setReceiptsFor(null)}
+                    onChanged={() => void loadReceiptCounts()}
+                />
+            )}
 
             <PaymentNoticeModal
                 open={notice !== null}
@@ -1712,6 +1839,7 @@ const VendorsTab: React.FC<VendorsTabProps> = ({ vendors, onChanged }) => {
             />
 
             <Modal
+                maskClosable={false}
                 open={editing !== null}
                 title={editing?.name}
                 onOk={() => void handleSave()}
@@ -1931,9 +2059,9 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ data, today, onChanged
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                                 <div>
                                     <Text strong style={{ fontSize: 14 }}>{expense.concept}</Text>
-                                    {expense.payee && <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>{expense.payee}</Text>}
+                                    {expense.payee && <Text type="secondary" style={{ fontSize: 13, marginLeft: 8 }}>{expense.payee}</Text>}
                                     <div>
-                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                        <Text type="secondary" style={{ fontSize: 13 }}>
                                             {expense.amount === null ? t('payables.expenses.variable') : money(expense.amount, expense.currency)}
                                             {' · '}{t(`payables.expenses.freq.${expense.frequency}` as TranslationKey)}
                                         </Text>
@@ -1983,6 +2111,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ data, today, onChanged
             </Space>
 
             <Modal
+                maskClosable={false}
                 open={payTarget !== null}
                 title={payTarget?.concept}
                 onOk={() => void handlePay()}
@@ -2034,7 +2163,7 @@ const StatementPrintView: React.FC<StatementPrintViewProps> = ({ vendorName, row
             <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>
                 {formatTranslation(t('payables.statement.title'), { vendor: vendorName })}
             </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                     <tr>
                         {[t('payables.col.invoice'), t('payables.col.issue'), t('payables.col.due'), t('payables.col.total'), t('payables.col.paid'), t('payables.col.balance'), t('payables.col.state')].map(header => (

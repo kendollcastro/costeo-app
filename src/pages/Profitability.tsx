@@ -207,11 +207,11 @@ const Profitability: React.FC = () => {
                         <ResponsiveContainer width="100%" height="90%">
                             <ScatterChart margin={{ top: 20, right: 20, bottom: 20, left: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" />
-                                <XAxis type="number" dataKey="x" name={t('prof.matrix.xAxis')} unit="u" tick={{ fontSize: 10 }} domain={[0, xDomainMax]}>
-                                    <Label value={t('prof.matrix.pop')} offset={-10} position="insideBottom" style={{ fontSize: 10 }} />
+                                <XAxis type="number" dataKey="x" name={t('prof.matrix.xAxis')} unit="u" tick={{ fontSize: 12 }} domain={[0, xDomainMax]}>
+                                    <Label value={t('prof.matrix.pop')} offset={-10} position="insideBottom" style={{ fontSize: 12 }} />
                                 </XAxis>
-                                <YAxis type="number" dataKey="y" name={t('prof.matrix.yAxis')} tick={{ fontSize: 10 }} width={45} domain={[yDomainMin, yDomainMax]}>
-                                    <Label value={t('prof.matrix.prof')} angle={-90} position="insideLeft" style={{ fontSize: 10 }} />
+                                <YAxis type="number" dataKey="y" name={t('prof.matrix.yAxis')} tick={{ fontSize: 12 }} width={45} domain={[yDomainMin, yDomainMax]}>
+                                    <Label value={t('prof.matrix.prof')} angle={-90} position="insideLeft" style={{ fontSize: 12 }} />
                                 </YAxis>
                                 <Tooltip cursor={{ strokeDasharray: '3 3' }} content={({ active, payload }) => {
                                     if (active && payload && payload.length) {
@@ -222,7 +222,7 @@ const Profitability: React.FC = () => {
                                                 <br />
                                                 <Text type="secondary">{getTranslatedCategory(d.category)}</Text>
                                                 <br />
-                                                <span style={{ fontSize: 12 }}>Vol: {d.x} | Mar: {formatCurrency(d.y)}</span>
+                                                <span style={{ fontSize: 13 }}>Vol: {d.x} | Mar: {formatCurrency(d.y)}</span>
                                             </div>
                                         );
                                     }
@@ -242,7 +242,7 @@ const Profitability: React.FC = () => {
                             {(Object.keys(COLORS) as Category[]).map(cat => (
                                 <div key={cat} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                                     <div style={{ width: 8, height: 8, borderRadius: '50%', background: COLORS[cat] }} />
-                                    <Text style={{ fontSize: 10 }}>{getTranslatedCategory(cat)}</Text>
+                                    <Text style={{ fontSize: 12 }}>{getTranslatedCategory(cat)}</Text>
                                 </div>
                             ))}
                         </div>
@@ -261,7 +261,7 @@ const Profitability: React.FC = () => {
                                 value={scenario.costIncrease}
                                 onChange={(v) => handleScenarioChange('cost', v)}
                             />
-                            <Text type="secondary" style={{ fontSize: 12 }}>{t('prof.scenario.costDesc')}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('prof.scenario.costDesc')}</Text>
                         </div>
                         <div style={{ marginBottom: 24 }}>
                             <Text strong>{t('prof.scenario.priceIncrease')}</Text>
@@ -272,19 +272,19 @@ const Profitability: React.FC = () => {
                                 value={scenario.priceIncrease}
                                 onChange={(v) => handleScenarioChange('price', v)}
                             />
-                            <Text type="secondary" style={{ fontSize: 12 }}>{t('prof.scenario.priceDesc')}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('prof.scenario.priceDesc')}</Text>
                         </div>
 
                         <Card style={{ background: '#F3F4F6', borderRadius: 12 }} variant="borderless">
-                            <Text type="secondary" style={{ fontSize: 12, textTransform: 'uppercase' }}>{t('prof.impact.title')}</Text>
+                            <Text type="secondary" style={{ fontSize: 13, textTransform: 'uppercase' }}>{t('prof.impact.title')}</Text>
                             <div style={{ marginTop: 8 }}>
                                 <Row gutter={16}>
                                     <Col span={12}>
-                                        <Text style={{ fontSize: 12 }}>{t('prof.impact.costs')}</Text>
+                                        <Text style={{ fontSize: 13 }}>{t('prof.impact.costs')}</Text>
                                         <div style={{ color: '#EF4444', fontWeight: 600 }}>+{scenario.costIncrease}%</div>
                                     </Col>
                                     <Col span={12}>
-                                        <Text style={{ fontSize: 12 }}>{t('prof.impact.revenue')}</Text>
+                                        <Text style={{ fontSize: 13 }}>{t('prof.impact.revenue')}</Text>
                                         <div style={{ color: '#10B981', fontWeight: 600 }}>+{scenario.priceIncrease}%</div>
                                     </Col>
                                 </Row>
@@ -311,7 +311,7 @@ const Profitability: React.FC = () => {
                                     }}>
                                         <div>
                                             <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{item.name || t('prof.unnamed')}</div>
-                                            <div style={{ fontSize: 12, color: '#6B7280' }}>
+                                            <div style={{ fontSize: 13, color: '#6B7280' }}>
                                                 Vol: <span style={{ color: 'black', fontWeight: 500 }}>{item.x}</span> • Margen: <span style={{ color: '#10B981', fontWeight: 500 }}>{formatCurrency(item.y)}</span>
                                             </div>
                                         </div>
@@ -319,7 +319,7 @@ const Profitability: React.FC = () => {
                                             <Tag color={COLORS[item.category]} style={{ borderRadius: 12, border: 0, margin: 0 }}>
                                                 {getTranslatedCategory(item.category).toUpperCase()}
                                             </Tag>
-                                            <Tag style={{ borderRadius: 10, border: 0, margin: 0, fontSize: 10, background: item.source === 'real' ? '#ECFDF5' : '#F3F4F6', color: item.source === 'real' ? '#059669' : '#6B7280' }}>
+                                            <Tag style={{ borderRadius: 10, border: 0, margin: 0, fontSize: 12, background: item.source === 'real' ? '#ECFDF5' : '#F3F4F6', color: item.source === 'real' ? '#059669' : '#6B7280' }}>
                                                 {item.source === 'real' ? t('prof.source.real') : t('prof.source.estimate')}
                                             </Tag>
                                         </div>

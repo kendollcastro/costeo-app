@@ -64,6 +64,7 @@ const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, onClose
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={t('auth.password.changeTitle')}
             onCancel={handleClose}

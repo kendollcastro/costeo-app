@@ -3,7 +3,6 @@ import {
     Button,
     Divider,
     Input,
-    InputNumber,
     Modal,
     Popconfirm,
     Space,
@@ -11,6 +10,7 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../common/NumberField';
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -170,6 +170,7 @@ const PayrollConfigModal: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={t('payroll.configTitle')}
             onCancel={onClose}
@@ -193,7 +194,7 @@ const PayrollConfigModal: React.FC<Props> = ({
                     <Divider titlePlacement="start">{t('payroll.config.add')}</Divider>
                     <Space wrap size={[12, 12]} align="end">
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('payroll.config.employeeRate')} (%)
                             </Text>
                             <InputNumber
@@ -206,7 +207,7 @@ const PayrollConfigModal: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('payroll.config.employerRate')} (%)
                             </Text>
                             <InputNumber
@@ -219,7 +220,7 @@ const PayrollConfigModal: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('payroll.config.meal')}
                             </Text>
                             <InputNumber
@@ -231,7 +232,7 @@ const PayrollConfigModal: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('payroll.config.validFrom')}
                             </Text>
                             <Input
@@ -242,7 +243,7 @@ const PayrollConfigModal: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('payroll.config.validTo')}
                             </Text>
                             <Input

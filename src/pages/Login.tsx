@@ -87,7 +87,7 @@ const Login: React.FC = () => {
                         <Text strong style={{ fontSize: 20, letterSpacing: '-0.02em', color: '#111827', display: 'block', lineHeight: 1.1 }}>
                             SiwaFood
                         </Text>
-                        <Text type="secondary" style={{ fontSize: 12 }}>{t('brand.tagline')}</Text>
+                        <Text type="secondary" style={{ fontSize: 13 }}>{t('brand.tagline')}</Text>
                     </div>
                 </div>
 

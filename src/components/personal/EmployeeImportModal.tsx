@@ -108,6 +108,7 @@ const EmployeeImportModal: React.FC<Props> = ({ open, clientId, currency, onCanc
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={t('personal.import.title')}
             onCancel={handleCancel}
@@ -188,7 +189,7 @@ const EmployeeImportModal: React.FC<Props> = ({ open, clientId, currency, onCanc
                     }}
                 >
                     {allErrors.map((error, index) => (
-                        <div key={`${error.line}-${index}`} style={{ fontSize: 12, color: '#92400E' }}>
+                        <div key={`${error.line}-${index}`} style={{ fontSize: 13, color: '#92400E' }}>
                             {t('personal.import.line')} {error.line}: {error.message}
                         </div>
                     ))}

@@ -31,6 +31,7 @@ import {
     SyncOutlined,
 } from '@ant-design/icons';
 import { useClient } from '../contexts/ClientContext';
+import { useLeaveGuard, useUnsavedChanges } from '../hooks/useLeaveGuard';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import type {
@@ -406,6 +407,8 @@ const Payroll: React.FC = () => {
     const [advances, setAdvances] = useState<Advance[]>([]);
     const [loading, setLoading] = useState(true);
     const [dirty, setDirty] = useState(false);
+    useUnsavedChanges(dirty);
+    const { guardLeave, leaveHolder } = useLeaveGuard();
     const [creating, setCreating] = useState(false);
     const [saving, setSaving] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -787,7 +790,7 @@ const Payroll: React.FC = () => {
                     <div>
                         <Text strong>{employeeName(line)}</Text>
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {employee?.position || '—'}
                                 {employee?.area ? ` · ${areaLabel(employee.area, t)}` : ''}
                             </Text>
@@ -818,14 +821,14 @@ const Payroll: React.FC = () => {
                 <div>
                     <div>{line.days_worked - line.unpaid_days}</div>
                     {line.unpaid_days > 0 && (
-                        <Text type="secondary" style={{ fontSize: 11 }}>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
                             -{line.unpaid_days} {t('payroll.days.unpaid')}
                         </Text>
                     )}
                     {line.holidays_worked > 0 && (
                         <div>
-                            <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 10 }}>
-                                {t('payroll.days.holidays')}: {line.holidays_worked}
+                            <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 12 }}>
+                                {t('payroll.days.holidayShort')}: {line.holidays_worked}
                             </Tag>
                         </div>
                     )}
@@ -844,7 +847,7 @@ const Payroll: React.FC = () => {
                         <div>
                             <div>{line.regular_hours} h</div>
                             {line.overtime_hours > 0 && (
-                                <Text type="secondary" style={{ fontSize: 11 }}>
+                                <Text type="secondary" style={{ fontSize: 12 }}>
                                     +{line.overtime_hours} h
                                 </Text>
                             )}
@@ -960,7 +963,7 @@ const Payroll: React.FC = () => {
                         <div>
                             <Tag color="green">{t('payroll.paid')}</Tag>
                             <div>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {paymentMethodLabel(line.payment_method, t)}
                                     {line.paid_at ? ` · ${formatDateLabel(line.paid_at, language)}` : ''}
                                 </Text>
@@ -1051,6 +1054,7 @@ const Payroll: React.FC = () => {
 
     return (
         <div data-testid="payroll-page">
+            {leaveHolder}
             <div
                 style={{
                     display: 'flex',
@@ -1074,7 +1078,7 @@ const Payroll: React.FC = () => {
                         onClick={() => void load({ preserveDirty: true })}
                         loading={loading}
                     >
-                        {t('payroll.thisPeriod')}
+                        {t('service.refresh')}
                     </Button>
                     {canManage && (
                         <Button
@@ -1108,7 +1112,7 @@ const Payroll: React.FC = () => {
                     <Space wrap>
                         <Button
                             icon={<LeftOutlined />}
-                            onClick={() => setRange(previousQuincena(range))}
+                            onClick={() => guardLeave(() => setRange(previousQuincena(range)))}
                             aria-label={t('payroll.prevPeriod')}
                         >
                             {isMobile ? '' : t('payroll.prevPeriod')}
@@ -1117,7 +1121,7 @@ const Payroll: React.FC = () => {
                             <Text strong style={{ display: 'block' }} data-testid="payroll-period-range">
                                 {periodLabel}
                             </Text>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {t('payroll.payDate')}:{' '}
                                 {period && canManage && !locked ? (
                                     <Input
@@ -1135,12 +1139,12 @@ const Payroll: React.FC = () => {
                         </div>
                         <Button
                             icon={<RightOutlined />}
-                            onClick={() => setRange(nextQuincena(range))}
+                            onClick={() => guardLeave(() => setRange(nextQuincena(range)))}
                             aria-label={t('payroll.nextPeriod')}
                         >
                             {isMobile ? '' : t('payroll.nextPeriod')}
                         </Button>
-                        <Button onClick={() => setRange(currentQuincena())}>
+                        <Button onClick={() => guardLeave(() => setRange(currentQuincena()))}>
                             {t('payroll.thisPeriod')}
                         </Button>
                     </Space>
@@ -1189,7 +1193,7 @@ const Payroll: React.FC = () => {
                 )}
                 {quickLinks.length > 0 && (
                     <div style={{ marginTop: 12 }}>
-                        <Text type="secondary" style={{ fontSize: 12, marginRight: 8 }}>
+                        <Text type="secondary" style={{ fontSize: 13, marginRight: 8 }}>
                             {t('payroll.quickLinks')}:
                         </Text>
                         <Space wrap size={[12, 4]}>
@@ -1232,7 +1236,7 @@ const Payroll: React.FC = () => {
                         <div style={{ textAlign: 'center', marginTop: 16 }}>
                             <Space wrap>
                                 <div>
-                                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('payroll.payDate')}
                                     </Text>
                                     <Input
@@ -1282,7 +1286,7 @@ const Payroll: React.FC = () => {
                                 <Title level={4} style={{ margin: 0 }}>
                                     {t('payroll.period')}
                                 </Title>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {t('payroll.prefillHint')}
                                 </Text>
                             </div>
@@ -1331,7 +1335,7 @@ const Payroll: React.FC = () => {
                                             title={
                                                 <div>
                                                     <div>{t('payroll.approveConfirmTitle')}</div>
-                                                    <div style={{ fontWeight: 400, fontSize: 12, marginTop: 4 }}>
+                                                    <div style={{ fontWeight: 400, fontSize: 13, marginTop: 4 }}>
                                                         {formatTranslation(t('payroll.approveConfirmDesc'), {
                                                             total: formatMoney(totals.net, currency, language),
                                                             count: lines.length,
@@ -1356,7 +1360,7 @@ const Payroll: React.FC = () => {
                                     </span>
                                 )}
                                 {!canApprove && period && !locked && (
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                    <Text type="secondary" style={{ fontSize: 13 }}>
                                         {t('payroll.approveOnlyOwner')}
                                     </Text>
                                 )}
@@ -1364,7 +1368,7 @@ const Payroll: React.FC = () => {
                         </div>
 
                         {showApprove && approveDisabled && (
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 8 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13, marginBottom: 8 }}>
                                 {dirty
                                     ? t('payroll.dirty')
                                     : lines.length === 0
@@ -1458,7 +1462,7 @@ const Payroll: React.FC = () => {
                                         padding: 12,
                                     }}
                                 >
-                                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {item.label}
                                     </Text>
                                     <div
@@ -1475,7 +1479,7 @@ const Payroll: React.FC = () => {
                                 </div>
                             ))}
                         </div>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 10 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 10 }}>
                             {t('payroll.total.employees')}: {lines.length} · {t('payroll.printHint')}
                         </Text>
                     </Card>

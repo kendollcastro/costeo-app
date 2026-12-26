@@ -32,6 +32,7 @@ const ServicePaymentModal: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={t('service.pay.title')}
             onCancel={onCancel}

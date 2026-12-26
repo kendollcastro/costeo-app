@@ -188,7 +188,7 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
                     <Text strong>{name}</Text>
                     {employee?.position ? (
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {employee.position}
                             </Text>
                         </div>
@@ -333,6 +333,7 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={t('settlements.editTitle')}
             onCancel={onClose}
@@ -354,7 +355,7 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
             ) : null}
             {settlement.status === 'draft' && !canApprove && (
                 <div style={{ marginBottom: 12 }}>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
+                    <Text type="secondary" style={{ fontSize: 13 }}>
                         {t('settlements.approveOnlyOwner')}
                     </Text>
                 </div>
@@ -378,7 +379,7 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
             >
                 {infoItems.map(item => (
                     <div key={item.label}>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {item.label}
                         </Text>
                         <div style={{ fontSize: 13 }}>{item.content}</div>
@@ -477,7 +478,7 @@ const SettlementDetailModal: React.FC<DetailModalProps> = ({
 
             {settlement.notes && (
                 <div style={{ marginTop: 12 }}>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('settlements.notes')}
                     </Text>
                     <Text>{settlement.notes}</Text>
@@ -702,7 +703,7 @@ const Settlements: React.FC = () => {
                     <div>
                         <Text strong>{employeeName(row.employee_id)}</Text>
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {employee?.position || '—'}
                             </Text>
                         </div>
@@ -761,6 +762,7 @@ const Settlements: React.FC = () => {
         {
             title: t('settlements.col.actions'),
             key: 'actions',
+            fixed: 'right',
             width: 110,
             render: (_, row) => (
                 <Button

@@ -88,6 +88,7 @@ const ProductOptionsModal: React.FC<ProductOptionsModalProps> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open
             title={product.name}
             onCancel={onClose}

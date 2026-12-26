@@ -574,6 +574,10 @@ const PAYABLE_ERROR_KEYS: Record<string, TranslationKey> = {
     PAYABLE_OVERPAID: 'payables.errors.overpaid',
     PAYABLE_REASON: 'payables.errors.reason',
     PAYABLE_HAS_PAYMENTS: 'payables.errors.hasPayments',
+    RECEIPT_TYPE: 'payables.errors.receiptType',
+    RECEIPT_SIZE: 'payables.errors.receiptSize',
+    RECEIPT_LIMIT: 'payables.errors.receiptLimit',
+    RECEIPT_FILE: 'payables.errors.receiptFile',
 };
 
 export const payableErrorKey = (cause: unknown): TranslationKey => {

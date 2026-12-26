@@ -319,7 +319,7 @@ const Operation: React.FC = () => {
                         aria-label={t('sales.period.from')}
                         style={{ width: 150 }}
                     />
-                    <Text type="secondary" style={{ fontSize: 12 }}>{t('sales.period.to')}</Text>
+                    <Text type="secondary" style={{ fontSize: 13 }}>{t('sales.period.to')}</Text>
                     <Input
                         type="date"
                         value={customDraft.end}
@@ -332,7 +332,7 @@ const Operation: React.FC = () => {
                     </Button>
                 </Space>
             )}
-            <Text type="secondary" style={{ fontSize: 12 }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>
                 {formatSalesDayRange(range.startDay, range.endDay, locale)}
             </Text>
         </div>
@@ -376,7 +376,7 @@ const Operation: React.FC = () => {
                 {periodSelector}
 
                 <div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
+                    <Text type="secondary" style={{ fontSize: 13 }}>
                         <ClockCircleOutlined style={{ marginRight: 4 }} />
                         {syncedAt
                             ? formatTranslation(t('sales.updated'), {
@@ -401,7 +401,7 @@ const Operation: React.FC = () => {
                         {kpiCards.map(card => (
                             <Col key={card.key} xs={12} md={8}>
                                 <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
-                                    <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+                                    <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
                                         {t(card.labelKey)}
                                     </Text>
                                     <Text strong style={{ fontSize: 18, display: 'block', marginTop: 4, lineHeight: 1.3 }}>
@@ -409,13 +409,13 @@ const Operation: React.FC = () => {
                                     </Text>
                                     <div style={{ marginTop: 4, minHeight: 18 }}>
                                         {card.change === null ? (
-                                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                            <Text type="secondary" style={{ fontSize: 13 }}>
                                                 — {t('sales.compare.noData')}
                                             </Text>
                                         ) : (
                                             <Text
                                                 style={{
-                                                    fontSize: 12,
+                                                    fontSize: 13,
                                                     // En notas de crédito bajar es bueno (verde).
                                                     color: (card.key === 'creditNotes'
                                                         ? card.change <= 0
@@ -425,7 +425,7 @@ const Operation: React.FC = () => {
                                                 }}
                                             >
                                                 {`${card.change >= 0 ? '+' : ''}${card.change}% `}
-                                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                                <Text type="secondary" style={{ fontSize: 13 }}>
                                                     {formatTranslation(t('sales.compare.vs'), {
                                                         range: comparisonLabel,
                                                     })}

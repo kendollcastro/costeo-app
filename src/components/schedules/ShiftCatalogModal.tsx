@@ -131,6 +131,7 @@ const ShiftCatalogModal: React.FC<Props> = ({ open, clientId, area, onCancel, on
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={`${t('schedules.catalog')} · ${areaLabel(area, t)}`}
             onCancel={onCancel}

@@ -141,21 +141,21 @@ const IngredientTable: React.FC<IngredientTableProps> = ({
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
                             <div>
-                                <div style={{ fontSize: 10, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.price')}</div>
+                                <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.price')}</div>
                                 <div>{formatCurrency(ing.price)}</div>
                             </div>
                             <div>
-                                <div style={{ fontSize: 10, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.stock')}</div>
+                                <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.stock')}</div>
                                 <div style={{ color: (ing.min_stock || 0) > 0 && (ing.stock || 0) <= (ing.min_stock || 0) ? '#EF4444' : '#111827' }}>
                                     {ing.stock || 0} {ing.unit}
                                 </div>
                             </div>
                             <div>
-                                <div style={{ fontSize: 10, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.yield')}</div>
+                                <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.yield')}</div>
                                 <div style={{ color: ing.yield_percent < 80 ? '#D97706' : '#059669' }}>{ing.yield_percent}%</div>
                             </div>
                             <div>
-                                <div style={{ fontSize: 10, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.realCost')}</div>
+                                <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase' }}>{t('ing.col.realCost')}</div>
                                 <div style={{ fontWeight: 700, color: '#2563EB' }}>
                                     {formatCurrency((ing.price || 0) / ((ing.yield_percent || 100) > 0 ? (ing.yield_percent || 100) / 100 : 1))}
                                 </div>

@@ -7,7 +7,6 @@ import {
     Checkbox,
     Empty,
     Grid,
-    InputNumber,
     Popconfirm,
     Space,
     Table,
@@ -15,6 +14,8 @@ import {
     Typography,
     message,
 } from 'antd';
+import { todayInCostaRica } from '../domain/ventas/periods';
+import { InputNumber } from '../components/common/NumberField';
 import type { ColumnsType } from 'antd/es/table';
 import {
     CheckCircleOutlined,
@@ -27,6 +28,7 @@ import {
     SyncOutlined,
 } from '@ant-design/icons';
 import { useClient } from '../contexts/ClientContext';
+import { useLeaveGuard, useUnsavedChanges } from '../hooks/useLeaveGuard';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import type {
@@ -174,6 +176,8 @@ const ServiceBoard: React.FC = () => {
     const [payouts, setPayouts] = useState<ServicePayout[]>([]);
     const [loading, setLoading] = useState(true);
     const [dirty, setDirty] = useState(false);
+    useUnsavedChanges(dirty);
+    const { guardLeave, leaveHolder } = useLeaveGuard();
     const [savingAttendance, setSavingAttendance] = useState(false);
     const [syncing, setSyncing] = useState(false);
     const [approving, setApproving] = useState(false);
@@ -392,13 +396,23 @@ const ServiceBoard: React.FC = () => {
     const balanced = Math.abs(reparto.diferencia) < 0.005;
     const controlOk = balanced && reparto.total > 0;
 
+    // El reparto se aprueba cuando el periodo ya terminó y todos sus días llegaron de Invu.
+    const periodEnded = days[days.length - 1] < todayInCostaRica();
+    const missingDays = days.filter(day => !dailyByDay[day]);
+
     const approveDisabled = periodLocked
+        || !periodEnded
+        || missingDays.length > 0
         || dirty
         || !balanced
         || reparto.total <= 0
         || positivePayouts.length === 0;
 
-    const approveReason = dirty
+    const approveReason = !periodEnded
+        ? t('service.approve.notEnded')
+        : missingDays.length > 0
+        ? formatTranslation(t('service.approve.missingDays'), { days: missingDays.map(day => formatServicePeriodDay(day, locale)).join(', ') })
+        : dirty
         ? t('service.approve.dirty')
         : reparto.total <= 0
             ? t('service.approve.noData')
@@ -533,7 +547,7 @@ const ServiceBoard: React.FC = () => {
                 <div>
                     <Text strong>{employeeDisplayName(employee)}</Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {employee.area ? areaLabel(employee.area, t) : '—'}
                         </Text>
                     </div>
@@ -547,7 +561,7 @@ const ServiceBoard: React.FC = () => {
                 </div>
             ),
             key: day,
-            width: 132,
+            width: 114,
             align: 'center' as const,
             render: (_, employee) => {
                 const cell = attendance[attendanceKey(employee.id, day)] ?? DEFAULT_ATTENDANCE_CELL;
@@ -578,7 +592,7 @@ const ServiceBoard: React.FC = () => {
                             })}
                             aria-label={`${t('service.attendance.counts')} ${name} ${dayLabel}`}
                         />
-                        <InputNumber<number>
+                        <InputNumber
                             size="small"
                             min={0}
                             max={100}
@@ -594,7 +608,7 @@ const ServiceBoard: React.FC = () => {
                             aria-label={`${t('service.attendance.support')} ${name} ${dayLabel}`}
                         />
                         {!cell.counts && (
-                            <Tag color="red" style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', paddingInline: 4 }}>
+                            <Tag color="red" style={{ marginInlineEnd: 0, fontSize: 12, lineHeight: '16px', paddingInline: 4 }}>
                                 {t('service.attendance.noPay')}
                             </Tag>
                         )}
@@ -608,7 +622,7 @@ const ServiceBoard: React.FC = () => {
         {
             title: t('service.reparto.employee'),
             key: 'employee',
-            width: 220,
+            width: 150,
             fixed: 'left',
             render: (_, employee) => (
                 <div>
@@ -636,7 +650,7 @@ const ServiceBoard: React.FC = () => {
                 </div>
             ),
             key: day,
-            width: 122,
+            width: 108,
             align: 'right' as const,
             render: (_, employee) => {
                 if (attendance[attendanceKey(employee.employee_id, day)]?.outside) {
@@ -734,6 +748,7 @@ const ServiceBoard: React.FC = () => {
 
     return (
         <div data-testid="service-board">
+            {leaveHolder}
             <div
                 style={{
                     display: 'flex',
@@ -806,7 +821,7 @@ const ServiceBoard: React.FC = () => {
                     <Space wrap>
                         <Button
                             icon={<LeftOutlined />}
-                            onClick={() => setStartDay(previousServicePeriodStart(startDay))}
+                            onClick={() => guardLeave(() => setStartDay(previousServicePeriodStart(startDay)))}
                             aria-label={t('service.prevPeriod')}
                         >
                             {isMobile ? '' : t('service.prevPeriod')}
@@ -815,19 +830,19 @@ const ServiceBoard: React.FC = () => {
                             <Text strong style={{ display: 'block' }} data-testid="service-period-range">
                                 {periodLabel}
                             </Text>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {t('service.periodHint')} · {t('service.paymentDate')}:{' '}
                                 {formatDateLabel(paymentDayForPeriod(startDay), language)}
                             </Text>
                         </div>
                         <Button
                             icon={<RightOutlined />}
-                            onClick={() => setStartDay(nextServicePeriodStart(startDay))}
+                            onClick={() => guardLeave(() => setStartDay(nextServicePeriodStart(startDay)))}
                             aria-label={t('service.nextPeriod')}
                         >
                             {isMobile ? '' : t('service.nextPeriod')}
                         </Button>
-                        <Button onClick={() => setStartDay(currentServicePeriodStart())}>
+                        <Button onClick={() => guardLeave(() => setStartDay(currentServicePeriodStart()))}>
                             {t('service.thisPeriod')}
                         </Button>
                     </Space>
@@ -886,7 +901,7 @@ const ServiceBoard: React.FC = () => {
                                 {t('service.daily.title')}
                             </Title>
                             {lastSync && (
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {t('service.daily.lastSync')}:{' '}
                                     {formatDateTimeLabel(lastSync, language)}
                                 </Text>
@@ -924,7 +939,7 @@ const ServiceBoard: React.FC = () => {
                                     >
                                         <Text
                                             type="secondary"
-                                            style={{ display: 'block', fontSize: 12 }}
+                                            style={{ display: 'block', fontSize: 13 }}
                                         >
                                             {formatServicePeriodDay(day, locale)}
                                         </Text>
@@ -944,7 +959,7 @@ const ServiceBoard: React.FC = () => {
                                         {row ? (
                                             <Text
                                                 type="secondary"
-                                                style={{ display: 'block', fontSize: 11, marginTop: 2 }}
+                                                style={{ display: 'block', fontSize: 12, marginTop: 2 }}
                                             >
                                                 {t('service.daily.orders')}: {row.raw_count}
                                             </Text>
@@ -1043,7 +1058,7 @@ const ServiceBoard: React.FC = () => {
                                 columns={attendanceColumns}
                                 dataSource={roster}
                                 pagination={false}
-                                scroll={{ x: 180 + 7 * 132 }}
+                                scroll={{ x: 180 + 7 * 114 }}
                                 locale={{ emptyText: t('service.attendance.empty') }}
                             />
                         </div>
@@ -1067,7 +1082,7 @@ const ServiceBoard: React.FC = () => {
                             columns={repartoColumns}
                             dataSource={reparto.empleados}
                             pagination={false}
-                            scroll={{ x: 1204 }}
+                            scroll={{ x: 1036 }}
                             locale={{
                                 emptyText: (
                                     <div style={{ padding: 24 }}>
@@ -1122,7 +1137,7 @@ const ServiceBoard: React.FC = () => {
                             }}
                         >
                             <div style={{ flex: 1, minWidth: 140 }}>
-                                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                     {t('service.control.total')}
                                 </Text>
                                 <span
@@ -1138,7 +1153,7 @@ const ServiceBoard: React.FC = () => {
                             </div>
                             <Text style={{ fontSize: 20, color: '#9CA3AF' }}>−</Text>
                             <div style={{ flex: 1, minWidth: 140 }}>
-                                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                     {t('service.control.distributed')}
                                 </Text>
                                 <span
@@ -1154,7 +1169,7 @@ const ServiceBoard: React.FC = () => {
                             </div>
                             <Text style={{ fontSize: 20, color: '#9CA3AF' }}>=</Text>
                             <div style={{ flex: 1, minWidth: 140 }}>
-                                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                     {t('service.control.difference')}
                                 </Text>
                                 <span
@@ -1173,7 +1188,7 @@ const ServiceBoard: React.FC = () => {
                         </div>
                         {!balanced && (
                             <div style={{ marginTop: 8 }}>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {t('service.control.mismatchHint')}{' '}
                                     {t('service.control.unassigned')}:{' '}
                                     {formatMoney(reparto.sin_asignar, currency, language)}
@@ -1194,12 +1209,12 @@ const ServiceBoard: React.FC = () => {
                         >
                             <div>
                                 {approveReason && (
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                    <Text type="secondary" style={{ fontSize: 13 }}>
                                         {approveReason}
                                     </Text>
                                 )}
                                 {!canApprove && (
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                    <Text type="secondary" style={{ fontSize: 13 }}>
                                         {t('service.approveOnlyOwner')}
                                     </Text>
                                 )}
@@ -1215,7 +1230,7 @@ const ServiceBoard: React.FC = () => {
                                             title={
                                                 <div>
                                                     <div>{t('service.approve.confirmTitle')}</div>
-                                                    <div style={{ fontWeight: 400, fontSize: 12, marginTop: 4 }}>
+                                                    <div style={{ fontWeight: 400, fontSize: 13, marginTop: 4 }}>
                                                         {t('service.approve.confirmDesc')
                                                             .replace(
                                                                 '{total}',

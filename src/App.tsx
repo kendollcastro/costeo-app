@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useMemo } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { ConfigProvider, Result, Spin, Typography } from 'antd';
 import MainLayout from './layouts/MainLayout';
@@ -7,6 +7,8 @@ import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { ClientProvider, useClient } from './contexts/ClientContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SectionAccessProvider } from './contexts/SectionAccessContext';
+import { useTouchScreen } from './hooks/useTouchScreen';
+import { buildAppTheme } from './theme/appTheme';
 import { useNavigationState } from './hooks/useNavigationState';
 import { getFirstVisibleNavPath, getHomePath } from './config/navigation';
 
@@ -155,26 +157,18 @@ const NavGuard: React.FC<{ navPath: string; children: React.ReactNode }> = ({ na
 };
 
 const App: React.FC = () => {
+  const touch = useTouchScreen();
+  const theme = useMemo(() => buildAppTheme(touch), [touch]);
   return (
     <LanguageProvider>
       <AuthProvider>
         <ClientProvider>
           <SectionAccessProvider>
             <ConfigProvider
-              theme={{
-                token: {
-                  colorPrimary: '#2563EB',
-                  fontFamily: 'Inter, sans-serif',
-                  borderRadius: 6,
-                },
-                components: {
-                  Layout: {
-                    siderBg: '#001529', // Dark Sider
-                    headerBg: '#ffffff',
-                    bodyBg: '#f0f2f5',
-                  }
-                }
-              }}
+              theme={theme}
+              // Sin desenfoque de fondo: en tableta es lento.
+              modal={{ mask: { blur: false } }}
+              drawer={{ mask: { blur: false } }}
             >
               <Router>
                 <Suspense fallback={<PageLoading />}>

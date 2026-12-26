@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Col, Form, Input, InputNumber, Modal, Row } from 'antd';
+import { Col, Form, Input, Modal, Row } from 'antd';
+import { InputNumber } from '../common/NumberField';
 import type { EmployeeSalary } from '../../types';
 import type { SalaryInput } from '../../services/personal';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -55,6 +56,7 @@ const SalaryFormModal: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={salary ? t('personal.salary.edit') : t('personal.salary.add')}
             onCancel={onCancel}
@@ -93,7 +95,7 @@ const SalaryFormModal: React.FC<Props> = ({
                             label={t('personal.salary.monthly')}
                             rules={[{ required: true, message: t('personal.salary.monthly') }]}
                         >
-                            <InputNumber<number>
+                            <InputNumber
                                 min={0}
                                 precision={2}
                                 step={1000}
@@ -107,7 +109,7 @@ const SalaryFormModal: React.FC<Props> = ({
                             name="ccss_reported_monthly"
                             label={t('personal.salary.ccss')}
                         >
-                            <InputNumber<number>
+                            <InputNumber
                                 min={0}
                                 precision={2}
                                 step={1000}

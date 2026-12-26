@@ -10,7 +10,6 @@ import {
     MenuUnfoldOutlined,
     UserOutlined,
     BellOutlined,
-    SearchOutlined,
     BankOutlined,
     LockOutlined,
     LogoutOutlined,
@@ -26,13 +25,18 @@ import {
     getNavHeaderLabelKeys,
     groupNavOptions,
 } from '../config/navigation';
+import { useLeaveGuard } from '../hooks/useLeaveGuard';
+import { useTouchScreen } from '../hooks/useTouchScreen';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 const { useBreakpoint } = Grid;
 
 const MainLayout: React.FC = () => {
-    const [collapsed, setCollapsed] = useState(false);
+    // En tableta el menú arranca angosto: con 260 px las tablas no caben acostadas.
+    const touch = useTouchScreen();
+    const [collapsed, setCollapsed] = useState(touch);
+    const { guardLeave, leaveHolder } = useLeaveGuard();
     const navigate = useNavigate();
     const location = useLocation();
     const { token } = antTheme.useToken();
@@ -190,7 +194,7 @@ const MainLayout: React.FC = () => {
             label: (
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                     <Text style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{userDisplayName}</Text>
-                    <Text style={{ fontSize: 12, color: '#6B7280' }}>{currentUser?.email}</Text>
+                    <Text style={{ fontSize: 13, color: '#6B7280' }}>{currentUser?.email}</Text>
                 </div>
             ),
             disabled: true,
@@ -254,7 +258,7 @@ const MainLayout: React.FC = () => {
                                     <Text style={{ color: 'white', fontSize: 18, fontWeight: 700, fontFamily: 'Inter', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
                                         SiwaFood
                                     </Text>
-                                    <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, lineHeight: 1.2 }}>
+                                    <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12, lineHeight: 1.2 }}>
                                         {t('brand.tagline')}
                                     </Text>
                                 </div>
@@ -266,7 +270,7 @@ const MainLayout: React.FC = () => {
                                 mode="inline"
                                 selectedKeys={selectedKeys}
                                 items={menuItems}
-                                onClick={({ key }) => navigate(key)}
+                                onClick={({ key }) => guardLeave(() => navigate(key))}
                                 style={{ background: 'transparent', borderRight: 0, padding: '0 12px' }}
                             />
                         </div>
@@ -287,7 +291,7 @@ const MainLayout: React.FC = () => {
                                             <Text style={{ color: 'white', fontWeight: 500, fontSize: 13 }} ellipsis>
                                                 {userDisplayName || '—'}
                                             </Text>
-                                            <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>
+                                            <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 13 }}>
                                                 {roleLabel}
                                             </Text>
                                         </div>
@@ -403,7 +407,6 @@ const MainLayout: React.FC = () => {
                                 </Button>
                             </Dropdown>
                         )}
-                        {!isMobile && <Button type="text" aria-label={t('a11y.search')} icon={<SearchOutlined />} />}
                         {!isInvu && (
                             <Dropdown
                                 trigger={['click']}
@@ -432,8 +435,8 @@ const MainLayout: React.FC = () => {
                                                         title={<span style={{ fontSize: 13, fontWeight: 600 }}>{item.title}</span>}
                                                         description={
                                                             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                                                <span style={{ fontSize: 12, lineHeight: 1.3 }}>{item.desc}</span>
-                                                                <span style={{ fontSize: 11, color: '#9CA3AF' }}>{item.time} {t('notif.ago')}</span>
+                                                                <span style={{ fontSize: 13, lineHeight: 1.3 }}>{item.desc}</span>
+                                                                <span style={{ fontSize: 12, color: '#9CA3AF' }}>{item.time} {t('notif.ago')}</span>
                                                             </div>
                                                         }
                                                     />
@@ -469,6 +472,7 @@ const MainLayout: React.FC = () => {
             </Layout>
 
             {isMobile && <MobileNav />}
+            {leaveHolder}
 
             <ChangePasswordModal
                 open={changePasswordOpen}

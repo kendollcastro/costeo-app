@@ -15,6 +15,34 @@ body {
   background-color: #F3F4F6;
 }
 
+/* En iPad y iPhone, Safari acerca la pantalla al tocar un campo con letra
+   menor a 16 px y después hay que alejarla a mano. */
+@media (pointer: coarse) {
+
+  input,
+  textarea,
+  .ant-select-selection-search-input {
+    font-size: 16px !important;
+  }
+
+  /* Ventanas largas: los botones siempre a la vista, aun con la tableta acostada. */
+  .ant-modal {
+    top: 16px !important;
+  }
+
+  .ant-menu-inline-collapsed .ant-menu-item-group-title {
+    display: none;
+  }
+
+  .ant-modal-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: 12px 0;
+    background: #fff;
+  }
+}
+
 /* Modern Inventory Styles */
 .glass-toolbar {
   background: rgba(255, 255, 255, 0.7);

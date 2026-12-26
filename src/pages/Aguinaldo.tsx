@@ -311,7 +311,7 @@ const Aguinaldo: React.FC = () => {
                     <div>
                         <Text strong>{employeeName(line)}</Text>
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {employee?.position || '—'}
                             </Text>
                         </div>
@@ -359,7 +359,7 @@ const Aguinaldo: React.FC = () => {
                     <div>
                         <Tag color="green">{t('payroll.paid')}</Tag>
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {paymentMethodLabel(line.payment_method, t)}
                             </Text>
                         </div>
@@ -447,7 +447,7 @@ const Aguinaldo: React.FC = () => {
                 </div>
                 <Space wrap>
                     <div>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {t('aguinaldo.year')}
                         </Text>
                         <Select<number>
@@ -561,7 +561,7 @@ const Aguinaldo: React.FC = () => {
                             </span>
                         )}
                         {!canApprove && run && run.status === 'draft' && (
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {t('aguinaldo.approveOnlyOwner')}
                             </Text>
                         )}
@@ -650,7 +650,7 @@ const Aguinaldo: React.FC = () => {
                                             padding: 12,
                                         }}
                                     >
-                                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                             {item.label}
                                         </Text>
                                         <div
@@ -673,7 +673,7 @@ const Aguinaldo: React.FC = () => {
                                         padding: 12,
                                     }}
                                 >
-                                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('aguinaldo.employeeCount')}
                                     </Text>
                                     <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>
@@ -681,7 +681,7 @@ const Aguinaldo: React.FC = () => {
                                     </div>
                                 </div>
                             </div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 10 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 10 }}>
                                 {t('aguinaldo.printHint')}
                             </Text>
                         </Card>
@@ -690,6 +690,7 @@ const Aguinaldo: React.FC = () => {
             )}
 
             <Modal
+                maskClosable={false}
                 open={Boolean(breakdownLine)}
                 title={`${t('aguinaldo.breakdownTitle')}${breakdownLine ? ` · ${employeeName(breakdownLine)}` : ''}`}
                 onCancel={() => setBreakdownLine(null)}

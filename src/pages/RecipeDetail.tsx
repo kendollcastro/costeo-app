@@ -4,7 +4,6 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
     Form,
     Input,
-    InputNumber,
     Button,
     Select,
     Card,
@@ -18,6 +17,7 @@ import {
     Grid,
     Empty
 } from 'antd';
+import { InputNumber } from '../components/common/NumberField';
 import {
     MinusCircleOutlined,
     PlusOutlined,
@@ -291,7 +291,7 @@ const RecipeDetail: React.FC = () => {
                             alignItems: 'center'
                         }}>
                             <div>
-                                <Text type="secondary" style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('recipe.label.portions')}</Text>
+                                <Text type="secondary" style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('recipe.label.portions')}</Text>
                                 <Form.Item name="portions" style={{ margin: 0 }}>
                                     <InputNumber min={1} aria-label={t('recipe.label.portions')} variant="borderless" style={{ fontSize: 20, fontWeight: 700, padding: 0, width: '100%' }} />
                                 </Form.Item>
@@ -300,7 +300,7 @@ const RecipeDetail: React.FC = () => {
                             {!isMobile && <Divider type="vertical" style={{ height: 40, margin: '0 12px' }} />}
 
                             <div>
-                                <Text type="secondary" style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('recipe.label.prepTime')}</Text>
+                                <Text type="secondary" style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('recipe.label.prepTime')}</Text>
                                 <Form.Item name="preparation_time" style={{ margin: 0 }}>
                                     <InputNumber min={0} aria-label={t('recipe.label.prepTime')} variant="borderless" style={{ fontSize: 20, fontWeight: 700, padding: 0, width: '100%' }} suffix="m" />
                                 </Form.Item>
@@ -309,7 +309,7 @@ const RecipeDetail: React.FC = () => {
                             {!isMobile && <Divider type="vertical" style={{ height: 40, margin: '0 12px' }} />}
 
                             <div style={{ gridColumn: isMobile ? 'span 2' : 'auto' }}>
-                                <Text type="secondary" style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('recipe.label.monthlySales')}</Text>
+                                <Text type="secondary" style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('recipe.label.monthlySales')}</Text>
                                 <Form.Item name="sales_volume" style={{ margin: 0 }}>
                                     <InputNumber min={0} aria-label={t('recipe.label.monthlySales')} variant="borderless" style={{ fontSize: 20, fontWeight: 700, padding: 0, width: '100%' }} placeholder="0" />
                                 </Form.Item>
@@ -356,7 +356,7 @@ const RecipeDetail: React.FC = () => {
                                                 <div style={{
                                                     width: 24, height: 24, borderRadius: '50%', background: '#E5E7EB',
                                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                    fontWeight: 'bold', fontSize: 12
+                                                    fontWeight: 'bold', fontSize: 13
                                                 }}>
                                                     {index + 1}
                                                 </div>
@@ -384,7 +384,7 @@ const RecipeDetail: React.FC = () => {
                             // Mobile View: Ingredient Cards
                             <div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, padding: '0 4px' }}>
-                                    <Text strong style={{ fontSize: 12, letterSpacing: 1, textTransform: 'uppercase', color: '#6B7280' }}>{t('recipe.section.ingredientsYield')}</Text>
+                                    <Text strong style={{ fontSize: 13, letterSpacing: 1, textTransform: 'uppercase', color: '#6B7280' }}>{t('recipe.section.ingredientsYield')}</Text>
                                     {canEdit && <Button type="link" icon={<PlusOutlined />} onClick={() => {
                                         const items = form.getFieldValue('items') || [];
                                         form.setFieldsValue({ items: [...items, {}] });
@@ -505,7 +505,7 @@ const RecipeDetail: React.FC = () => {
                         <Col lg={8}>
                             <div style={{ position: 'sticky', top: 24 }}>
                                 <Card variant="borderless" style={{ borderRadius: 16, background: '#1F2937', color: 'white' }} bodyStyle={{ padding: 24 }}>
-                                    <Text style={{ color: '#9CA3AF', fontSize: 12, textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600 }}>{t('recipe.sugPrice')}</Text>
+                                    <Text style={{ color: '#9CA3AF', fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600 }}>{t('recipe.sugPrice')}</Text>
                                     <div style={{ fontSize: 48, fontWeight: 800, color: 'white', lineHeight: 1.1, marginBottom: 8 }}>
                                         {formatCurrency(stats.suggestedNetPrice)}
                                     </div>
@@ -578,18 +578,18 @@ const RecipeDetail: React.FC = () => {
                     }}>
                         <div style={{ display: 'flex', gap: 12, justifyContent: 'space-between' }}>
                             <div style={{ flex: 1 }}>
-                                <Text type="secondary" style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5 }}>{t('recipe.totalCost')}</Text>
+                                <Text type="secondary" style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.5 }}>{t('recipe.totalCost')}</Text>
                                 <div style={{ fontSize: 18, fontWeight: 700, color: '#2563EB' }}>{formatCurrency(stats.costPerPortion)}</div>
                             </div>
                             <div style={{ flex: 1, textAlign: 'right' }}>
-                                <Text type="secondary" style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase' }}>{t('recipe.sugPrice')}</Text>
+                                <Text type="secondary" style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase' }}>{t('recipe.sugPrice')}</Text>
                                 <div style={{ fontSize: 24, fontWeight: 800, color: '#111827', lineHeight: 1 }}>{formatCurrency(stats.suggestedNetPrice)}</div>
                             </div>
                         </div>
 
                         {/* Compact Slider Row */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <Text strong style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{t('recipe.label.target')} {stats.targetPercent}%</Text>
+                            <Text strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{t('recipe.label.target')} {stats.targetPercent}%</Text>
                             <Form.Item name="target_cost_percent" style={{ margin: 0, flex: 1 }}>
                                 <Slider
                                     min={10}

@@ -60,6 +60,7 @@ const EmployeeFormModal: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={employee ? `${t('personal.edit')} · ${employee.full_name}` : t('personal.new')}
             onCancel={onCancel}

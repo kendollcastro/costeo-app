@@ -86,7 +86,7 @@ const RecipeList: React.FC<RecipeListProps> = ({ recipes, loading, onDelete, can
                         </div>
 
                         <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase', fontWeight: 500 }}>{t('recipe.label.targetCost')}:</div>
+                            <div style={{ fontSize: 13, color: '#6B7280', textTransform: 'uppercase', fontWeight: 500 }}>{t('recipe.label.targetCost')}:</div>
                             <div style={{
                                 padding: '2px 8px',
                                 borderRadius: 12,

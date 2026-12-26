@@ -8,7 +8,6 @@ import {
     Empty,
     Grid,
     Input,
-    InputNumber,
     Modal,
     Popconfirm,
     Row,
@@ -21,6 +20,7 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../components/common/NumberField';
 import {
     CheckOutlined,
     CloseOutlined,
@@ -363,6 +363,7 @@ const RegisterTab: React.FC<WasteProps> = ({
             item,
             unit: item.unit === 'g' ? 'g' : item.unit === 'ml' ? 'ml' : 'u',
         }));
+        setQuery('');
         setValidation(null);
     };
 
@@ -539,6 +540,29 @@ const RegisterTab: React.FC<WasteProps> = ({
                     onChange={event => setQuery(event.target.value)}
                     allowClear
                 />
+                {recents.length > 0 && (
+                    <div style={{ marginTop: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginBottom: 6 }}>
+                            {t('waste.recent.title')}
+                        </Text>
+                        <Space wrap size={[6, 6]}>
+                            {recents.map(item => (
+                                <Button
+                                    key={`recent-${item.kind}-${item.invu_id}`}
+                                    size="small"
+                                    style={{ minHeight: 36, fontSize: 13 }}
+                                    onClick={() => pickItem(item)}
+                                >
+                                    {item.name}
+                                </Button>
+                            ))}
+                        </Space>
+                    </div>
+                )}
+
+                {/* La lista sale al buscar (o si todavía no hay frecuentes) y se
+                    cierra al elegir: así Cantidad y Guardar quedan a la vista. */}
+                {(query.trim() !== '' || (recents.length === 0 && !form.item)) && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
                     {searchResults.length === 0 ? (
                         <Text type="secondary" style={{ fontSize: 13 }}>
@@ -561,10 +585,10 @@ const RegisterTab: React.FC<WasteProps> = ({
                                                 {item.name}
                                             </span>
                                             {item.code && (
-                                                <span style={{ display: 'block', fontSize: 12, opacity: 0.7 }}>{item.code}</span>
+                                                <span style={{ display: 'block', fontSize: 13, opacity: 0.7 }}>{item.code}</span>
                                             )}
                                         </span>
-                                        <span style={{ fontSize: 12, flexShrink: 0 }}>
+                                        <span style={{ fontSize: 13, flexShrink: 0 }}>
                                             {formatTranslation(t('waste.item.unitCost'), {
                                                 cost: formatMoney(displayPrice(item.unit_cost, item.unit).amount, currency, language),
                                                 unit: t(displayPrice(item.unit_cost, item.unit).unitLabelKey),
@@ -576,25 +600,6 @@ const RegisterTab: React.FC<WasteProps> = ({
                         })
                     )}
                 </div>
-
-                {recents.length > 0 && (
-                    <div style={{ marginTop: 12 }}>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>
-                            {t('waste.recent.title')}
-                        </Text>
-                        <Space wrap size={[6, 6]}>
-                            {recents.map(item => (
-                                <Button
-                                    key={`recent-${item.kind}-${item.invu_id}`}
-                                    size="small"
-                                    style={{ minHeight: 36, fontSize: 13 }}
-                                    onClick={() => pickItem(item)}
-                                >
-                                    {item.name}
-                                </Button>
-                            ))}
-                        </Space>
-                    </div>
                 )}
             </div>
 
@@ -602,7 +607,7 @@ const RegisterTab: React.FC<WasteProps> = ({
                 <Card size="small" style={{ borderRadius: 12 }}>
                     <Text strong style={{ fontSize: 14 }}>{form.item.name}</Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {formatTranslation(t('waste.item.unitCost'), {
                                 cost: formatMoney(displayPrice(form.item.unit_cost, form.item.unit).amount, currency, language),
                                 unit: t(displayPrice(form.item.unit_cost, form.item.unit).unitLabelKey),
@@ -622,6 +627,7 @@ const RegisterTab: React.FC<WasteProps> = ({
                         size="large"
                         min={0}
                         step={form.unit === 'u' ? 1 : 0.1}
+                        thousands={form.unit !== 'kg' && form.unit !== 'L'}
                         value={form.quantity}
                         onChange={value => setForm(prev => ({ ...prev, quantity: value }))}
                         style={{ width: '100%', minHeight: 44 }}
@@ -666,7 +672,7 @@ const RegisterTab: React.FC<WasteProps> = ({
                 <Text strong style={{ fontSize: 14 }}>
                     {t('waste.cost.estimate')}: {formatMoney(estimated, currency, language)}
                     {baseQuantity !== null && (
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {' '}({formatQuantity(baseQuantity, form.item.unit, language)})
                         </Text>
                     )}
@@ -737,7 +743,7 @@ const RegisterTab: React.FC<WasteProps> = ({
                                         <Col xs={24} sm={16}>
                                             <Text strong style={{ fontSize: 13 }}>{entry.item_name}</Text>
                                             <div>
-                                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                                <Text type="secondary" style={{ fontSize: 13 }}>
                                                     {formatQuantity(entry.quantity, entry.unit, language)}
                                                     {' · '}{t(REASON_LABEL_KEYS[entry.reason])}
                                                     {' · '}{formatMoney(entry.cost, currency, language)}
@@ -933,13 +939,13 @@ const ReviewTab: React.FC<ReviewTabProps> = ({
                                             <div style={{ minWidth: 0, flex: 1 }}>
                                                 <Text strong style={{ fontSize: 13 }}>{entry.item_name}</Text>
                                                 <div>
-                                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                                    <Text type="secondary" style={{ fontSize: 13 }}>
                                                         {entry.area} · {t(REASON_LABEL_KEYS[entry.reason])}
                                                         {' · '}{formatQuantity(entry.quantity, entry.unit, language)}
                                                     </Text>
                                                 </div>
                                                 <div>
-                                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                                    <Text type="secondary" style={{ fontSize: 13 }}>
                                                         {formatTranslation(t('waste.review.byUser'), {
                                                             name: entry.created_by_name || '—',
                                                         })}
@@ -947,11 +953,11 @@ const ReviewTab: React.FC<ReviewTabProps> = ({
                                                     </Text>
                                                 </div>
                                                 {entry.notes && (
-                                                    <Text style={{ fontSize: 12 }}>{entry.notes}</Text>
+                                                    <Text style={{ fontSize: 13 }}>{entry.notes}</Text>
                                                 )}
                                                 {own && (
                                                     <div>
-                                                        <Text type="warning" style={{ fontSize: 12 }}>
+                                                        <Text type="warning" style={{ fontSize: 13 }}>
                                                             {t('waste.review.own')}
                                                         </Text>
                                                     </div>
@@ -997,6 +1003,7 @@ const ReviewTab: React.FC<ReviewTabProps> = ({
             )}
 
             <Modal
+                maskClosable={false}
                 open={rejectOpen}
                 title={t('waste.review.reject')}
                 onOk={() => void runReject()}
@@ -1044,7 +1051,7 @@ const ReviewTab: React.FC<ReviewTabProps> = ({
                                         <div style={{ flex: 1, minWidth: 180 }}>
                                             <Text strong style={{ fontSize: 13 }}>{row.item_name}</Text>
                                             <div>
-                                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                                <Text type="secondary" style={{ fontSize: 13 }}>
                                                     {row.day} · {row.area} · {t(REASON_LABEL_KEYS[row.reason])}
                                                     {' · '}ID {row.invu_id}
                                                     {' · '}{formatQuantity(row.quantity, row.unit, language)}
@@ -1079,6 +1086,7 @@ const ReviewTab: React.FC<ReviewTabProps> = ({
             )}
 
             <Modal
+                maskClosable={false}
                 open={loadTarget !== null}
                 title={t('waste.load.markLoaded')}
                 onOk={() => void runMarkLoaded()}
@@ -1223,7 +1231,7 @@ const SummaryTab: React.FC<SummaryTabProps> = ({
                             aria-label={t('sales.period.from')}
                             style={{ width: 150 }}
                         />
-                        <Text type="secondary" style={{ fontSize: 12 }}>{t('sales.period.to')}</Text>
+                        <Text type="secondary" style={{ fontSize: 13 }}>{t('sales.period.to')}</Text>
                         <Input
                             type="date"
                             value={customDraft.end}
@@ -1245,7 +1253,7 @@ const SummaryTab: React.FC<SummaryTabProps> = ({
             <Row gutter={[12, 12]}>
                 <Col xs={12} md={6}>
                     <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
-                        <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+                        <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
                             {t('waste.summary.total')}
                         </Text>
                         <Text strong style={{ fontSize: 18, display: 'block', marginTop: 4 }}>
@@ -1256,7 +1264,7 @@ const SummaryTab: React.FC<SummaryTabProps> = ({
                 {canSeeSales && (
                     <Col xs={12} md={6}>
                         <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
-                            <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+                            <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
                                 {t('waste.summary.percent')}
                             </Text>
                             <Text strong style={{ fontSize: 18, display: 'block', marginTop: 4 }}>
@@ -1267,7 +1275,7 @@ const SummaryTab: React.FC<SummaryTabProps> = ({
                 )}
                 <Col xs={12} md={6}>
                     <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
-                        <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+                        <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
                             {t('waste.summary.count')}
                         </Text>
                         <Text strong style={{ fontSize: 18, display: 'block', marginTop: 4 }}>
@@ -1277,7 +1285,7 @@ const SummaryTab: React.FC<SummaryTabProps> = ({
                 </Col>
                 <Col xs={12} md={6}>
                     <Card size="small" style={{ borderRadius: 12, height: '100%' }}>
-                        <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+                        <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
                             {t('waste.summary.pending')}
                         </Text>
                         <Text strong style={{ fontSize: 18, display: 'block', marginTop: 4 }}>

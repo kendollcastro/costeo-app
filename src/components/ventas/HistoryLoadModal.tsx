@@ -131,6 +131,7 @@ const HistoryLoadModal: React.FC<HistoryLoadModalProps> = ({ open, onClose, onCo
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={t('sales.history.title')}
             onCancel={handleClose}
@@ -165,7 +166,7 @@ const HistoryLoadModal: React.FC<HistoryLoadModalProps> = ({ open, onClose, onCo
                     <>
                         <div>
                             <div style={{ marginBottom: 4 }}>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {formatTranslation(t('sales.history.windowDone'), {
                                         done: doneCount,
                                         total: windows.length,
@@ -174,7 +175,7 @@ const HistoryLoadModal: React.FC<HistoryLoadModalProps> = ({ open, onClose, onCo
                             </div>
                             <Progress percent={percent} size="small" />
                             {(currentIndex !== null || activeRangeLabel) && (
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {formatTranslation(t('sales.history.progress'), {
                                         index: (currentIndex ?? doneCount) + 1,
                                         total: windows.length,

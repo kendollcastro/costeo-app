@@ -8,7 +8,6 @@ import {
     Empty,
     Grid,
     Input,
-    InputNumber,
     Modal,
     Row,
     Select,
@@ -19,6 +18,7 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../components/common/NumberField';
 import type { ColumnsType } from 'antd/es/table';
 import {
     CheckOutlined,
@@ -616,13 +616,17 @@ const Closings: React.FC = () => {
     const isConfirmed = savedClosing?.status === 'confirmado';
     const canEditForm = canManage && !isConfirmed && !saving;
 
-    const renderDiffLine = (label: string, counted: number | null, invu: number, diff: number | null, usd = false) => {
+    const renderDiffLine = (label: string, counted: number | null, invu: number, diff: number | null, usd = false, cash = false) => {
         const line = diffLabel(diff, usd);
+        // Lo que se compara en efectivo no es lo contado: se quita el fondo y se
+        // suman retiros y dólares. Sin decirlo, la resta parece mala.
+        const compared = cash && diff !== null ? round2(invu + diff) : null;
         return (
+            <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
                 <Text>{label}</Text>
                 <span>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
+                    <Text type="secondary" style={{ fontSize: 13 }}>
                         {t('closings.compare.counted')} {counted === null ? '—' : money(counted, usd)}
                         {' · '}{t('closings.compare.invu')} {money(invu, usd)}
                     </Text>
@@ -631,6 +635,12 @@ const Closings: React.FC = () => {
                         {line.text}
                     </Text>
                 </span>
+            </div>
+            {compared !== null && counted !== null && Math.abs(compared - counted) > 0.004 && (
+                <Text type="secondary" style={{ fontSize: 13 }}>
+                    {formatTranslation(t('closings.compare.cashHint'), { amount: money(compared) })}
+                </Text>
+            )}
             </div>
         );
     };
@@ -645,7 +655,7 @@ const Closings: React.FC = () => {
                         {order.closed_time || '—'} · {order.table_name || '—'}
                     </Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {order.num_cita || order.order_id}
                             {order.waiter ? ` · ${order.waiter}` : ''}
                             {' · '}{t('closings.detail.cashier')}: {order.cashier || '—'}
@@ -669,7 +679,7 @@ const Closings: React.FC = () => {
                     <div>
                         {order.payments.map((payment, index) => (
                             <div key={index}>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {payment.name}: {money(payment.amount)}
                                 </Text>
                             </div>
@@ -707,7 +717,7 @@ const Closings: React.FC = () => {
                         <Row gutter={[12, 12]}>
                             <Col xs={8}>
                                 <Card size="small" style={{ borderRadius: 12 }}>
-                                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('closings.card.squared')}
                                     </Text>
                                     <Text strong style={{ fontSize: 20 }}>{counts.squared}</Text>
@@ -715,7 +725,7 @@ const Closings: React.FC = () => {
                             </Col>
                             <Col xs={8}>
                                 <Card size="small" style={{ borderRadius: 12 }}>
-                                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('closings.card.review')}
                                     </Text>
                                     <Text strong style={{ fontSize: 20, color: '#D97706' }}>{counts.review}</Text>
@@ -723,7 +733,7 @@ const Closings: React.FC = () => {
                             </Col>
                             <Col xs={8}>
                                 <Card size="small" style={{ borderRadius: 12 }}>
-                                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('closings.card.missing')}
                                     </Text>
                                     <Text strong style={{ fontSize: 20, color: '#DC2626' }}>{counts.missing}</Text>
@@ -769,7 +779,7 @@ const Closings: React.FC = () => {
                                                     <Tag color={STATE_TAG_COLORS[row.state]} style={{ marginLeft: 8 }}>
                                                         {t(`closings.state.${row.state}` as TranslationKey)}
                                                     </Tag>
-                                                    <Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>
+                                                    <Text type="secondary" style={{ fontSize: 13, marginLeft: 4 }}>
                                                         {row.orders} {t('sales.card.orders').toLowerCase()}
                                                     </Text>
                                                 </div>
@@ -804,14 +814,14 @@ const Closings: React.FC = () => {
 
                                             {row.invu_changed && (
                                                 <div style={{ marginTop: 6 }}>
-                                                    <Text type="warning" style={{ fontSize: 12 }}>
+                                                    <Text type="warning" style={{ fontSize: 13 }}>
                                                         <WarningOutlined /> {t('closings.invuChanged')}
                                                     </Text>
                                                 </div>
                                             )}
                                             {hint && (
                                                 <div style={{ marginTop: 4 }}>
-                                                    <Text type="warning" style={{ fontSize: 12 }}>
+                                                    <Text type="warning" style={{ fontSize: 13 }}>
                                                         <WarningOutlined />{' '}
                                                         {formatTranslation(t('closings.hint.batchShift'), {
                                                             method: t(`closings.method.${hint.method}` as TranslationKey),
@@ -850,7 +860,7 @@ const Closings: React.FC = () => {
                                                                         <Text
                                                                             key={method}
                                                                             strong
-                                                                            style={{ fontSize: 12, color: line.ok ? '#16A34A' : '#DC2626' }}
+                                                                            style={{ fontSize: 13, color: line.ok ? '#16A34A' : '#DC2626' }}
                                                                         >
                                                                             {t(`closings.method.${method}` as TranslationKey)}: {line.text}
                                                                         </Text>
@@ -1030,6 +1040,7 @@ const Closings: React.FC = () => {
 
             {/* Detalle / registro del día */}
             <Modal
+                maskClosable={false}
                 open={selected !== null}
                 title={selected ? `${formatDateLabel(selected.day, language)}` : ''}
                 onCancel={closeDetail}
@@ -1043,11 +1054,11 @@ const Closings: React.FC = () => {
                             <Tag color={STATE_TAG_COLORS[selected.state]}>
                                 {t(`closings.state.${selected.state}` as TranslationKey)}
                             </Tag>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {selected.orders} {t('sales.card.orders').toLowerCase()}
                             </Text>
                             {selected.closing?.status === 'confirmado' && selected.closing.confirmed_at && (
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {selected.closing.confirmed_by_name || '—'}
                                     {' · '}{formatDateTimeLabel(selected.closing.confirmed_at, language)}
                                 </Text>
@@ -1077,13 +1088,13 @@ const Closings: React.FC = () => {
                                         <Text style={{ fontSize: 13 }}>{savedClosing?.closed_by_name || '—'}</Text>
                                         {savedClosing?.notes && (
                                             <Text style={{ fontSize: 13 }}>
-                                                <Text type="secondary" style={{ fontSize: 12 }}>{t('closings.form.notes')}: </Text>
+                                                <Text type="secondary" style={{ fontSize: 13 }}>{t('closings.form.notes')}: </Text>
                                                 {savedClosing.notes}
                                             </Text>
                                         )}
                                         {savedClosing && (savedClosing.withdrawals ?? 0) > 0 && (
                                             <Text style={{ fontSize: 13 }}>
-                                                <Text type="secondary" style={{ fontSize: 12 }}>{t('closings.form.withdrawals')}: </Text>
+                                                <Text type="secondary" style={{ fontSize: 13 }}>{t('closings.form.withdrawals')}: </Text>
                                                 {money(savedClosing.withdrawals)}
                                                 {savedClosing.withdrawals_note ? ` · ${savedClosing.withdrawals_note}` : ''}
                                             </Text>
@@ -1096,7 +1107,9 @@ const Closings: React.FC = () => {
                                             t('closings.method.cash'),
                                             savedClosing?.cash_counted ?? null,
                                             savedClosing?.invu_cash ?? 0,
-                                            selectedComparison.diffCash
+                                            selectedComparison.diffCash,
+                                            false,
+                                            true
                                         )}
                                         {renderDiffLine(
                                             t('closings.method.cardCrc'),
@@ -1175,7 +1188,7 @@ const Closings: React.FC = () => {
                                             <Row gutter={[8, 8]}>
                                                 {DENOMINATIONS.map(denomination => (
                                                     <Col key={denomination} xs={8} sm={6}>
-                                                        <Text style={{ display: 'block', fontSize: 12 }}>
+                                                        <Text style={{ display: 'block', fontSize: 13 }}>
                                                             {money(denomination)}
                                                         </Text>
                                                         <InputNumber
@@ -1242,7 +1255,7 @@ const Closings: React.FC = () => {
                                             onChange={value => setAmountField({ usdRate: value })}
                                             placeholder={settings ? String(settings.cash_usd_rate) : '—'}
                                         />
-                                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
                                             {t('closings.form.usdEquivalent')}: {money(round2((form.cashUsd ?? 0) * (form.usdRate ?? 0)))}
                                         </Text>
                                     </Col>
@@ -1295,7 +1308,7 @@ const Closings: React.FC = () => {
                                             onChange={value => setAmountField({ cardCrc: value })}
                                             placeholder="—"
                                         />
-                                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
                                             {t('closings.form.dataphoneHelp')}
                                         </Text>
                                     </Col>
@@ -1309,7 +1322,7 @@ const Closings: React.FC = () => {
                                             onChange={value => setAmountField({ cardUsd: value })}
                                             placeholder="—"
                                         />
-                                        <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
                                             {t('closings.form.dataphoneHelp')}
                                         </Text>
                                     </Col>
@@ -1345,7 +1358,9 @@ const Closings: React.FC = () => {
                                                 t('closings.method.cash'),
                                                 savedClosing.cash_counted,
                                                 selected.invu_cash,
-                                                comparison.diffCash
+                                                comparison.diffCash,
+                                                false,
+                                                true
                                             )}
                                             {renderDiffLine(
                                                 t('closings.method.cardCrc'),
@@ -1385,6 +1400,7 @@ const Closings: React.FC = () => {
 
                                 <Space wrap>
                                     <Button
+                                        type={comparison ? 'default' : 'primary'}
                                         icon={<SaveOutlined />}
                                         loading={saving}
                                         disabled={!canEditForm || !settings || missingReasons.length > 0}
@@ -1528,6 +1544,7 @@ const Closings: React.FC = () => {
             </Modal>
 
             <Modal
+                maskClosable={false}
                 open={reopenOpen}
                 title={t('closings.reopen')}
                 onOk={() => void handleReopen()}

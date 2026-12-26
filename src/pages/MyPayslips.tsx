@@ -254,7 +254,7 @@ const MyPayslips: React.FC = () => {
                         )}
                     </Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {formatDateLabel(row.period.pay_date, language)}
                         </Text>
                     </div>
@@ -341,7 +341,7 @@ const MyPayslips: React.FC = () => {
                 <div>
                     <Text strong>{`${t('aguinaldo.title')} ${row.run.year}`}</Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {formatDateLabel(row.run.start_date, language)} –{' '}
                             {formatDateLabel(row.run.end_date, language)}
                         </Text>
@@ -426,7 +426,7 @@ const MyPayslips: React.FC = () => {
                 <div>
                     <Text strong>{formatDateLabel(row.termination_date, language)}</Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {settlementReasonLabel(row.reason, t)}
                         </Text>
                     </div>

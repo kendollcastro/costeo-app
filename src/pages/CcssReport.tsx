@@ -45,7 +45,7 @@ interface CcssRow {
 const cell: React.CSSProperties = {
     border: '1px solid #000',
     padding: '4px 6px',
-    fontSize: 10,
+    fontSize: 12,
 };
 const numCell: React.CSSProperties = { ...cell, textAlign: 'right', whiteSpace: 'nowrap' };
 
@@ -167,7 +167,7 @@ const CcssReport: React.FC = () => {
                 <div>
                     <Text strong>{row.name}</Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {row.employee.position || '—'}
                         </Text>
                     </div>
@@ -227,7 +227,7 @@ const CcssReport: React.FC = () => {
                 </div>
                 <Space wrap>
                     <div>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {t('ccss.month')}
                         </Text>
                         <Input
@@ -307,7 +307,7 @@ const CcssReport: React.FC = () => {
                         </Table.Summary.Row>
                     ) : null)}
                 />
-                <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 12 }}>
+                <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 12 }}>
                     {t('ccss.note')}
                 </Text>
             </Card>
@@ -331,7 +331,7 @@ const CcssReport: React.FC = () => {
                                 <div style={{ fontSize: 15, fontWeight: 600, marginTop: 4 }}>
                                     {t('ccss.printTitle')}
                                 </div>
-                                <div style={{ fontSize: 12, marginTop: 4 }}>
+                                <div style={{ fontSize: 13, marginTop: 4 }}>
                                     {formatDateLabel(monthStart, language)} ·{' '}
                                     {formatTranslation(t('ccss.rates'), {
                                         employee: employeeRate,
@@ -371,7 +371,7 @@ const CcssReport: React.FC = () => {
                                     </tr>
                                 </tfoot>
                             </table>
-                            <div style={{ fontSize: 10, marginTop: 12 }}>{t('ccss.note')}</div>
+                            <div style={{ fontSize: 12, marginTop: 12 }}>{t('ccss.note')}</div>
                         </div>
                     )}
                 </div>,

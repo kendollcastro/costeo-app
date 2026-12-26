@@ -8,7 +8,6 @@ import {
     Empty,
     Form,
     Input,
-    InputNumber,
     Modal,
     Row,
     Select,
@@ -21,6 +20,7 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../components/common/NumberField';
 import type { ColumnsType } from 'antd/es/table';
 import { PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import { useAuth } from '../contexts/AuthContext';
@@ -303,6 +303,7 @@ export const CountsTab: React.FC<{
             )}
 
             <Modal
+                maskClosable={false}
                 open={detail !== null}
                 title={detail ? `${formatDateLabel(detail.count.count_day, language)} · ${detail.count.area}` : ''}
                 footer={null}
@@ -316,14 +317,14 @@ export const CountsTab: React.FC<{
                     <Space direction="vertical" size={12} style={{ width: '100%' }}>
                         <Space wrap>
                             <Tag color={STATUS_TAG[detail.count.status]}>{t(`stock.status.${detail.count.status}` as TranslationKey)}</Tag>
-                            <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.counts.submittedBy')}: {detail.count.submitted_by_name || '—'}</Text>
-                            <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.counts.missing')}: {detail.count.missing}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.counts.submittedBy')}: {detail.count.submitted_by_name || '—'}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.counts.missing')}: {detail.count.missing}</Text>
                         </Space>
 
                         {detail.count.log && (
                             <Card size="small" title={t('stock.counts.log')}>
                                 {detail.count.log.split('\n').map((line, index) => (
-                                    <div key={index}><Text style={{ fontSize: 12 }}>{line}</Text></div>
+                                    <div key={index}><Text style={{ fontSize: 13 }}>{line}</Text></div>
                                 ))}
                             </Card>
                         )}
@@ -342,7 +343,7 @@ export const CountsTab: React.FC<{
                                         render: (_, row) => (
                                             <span>
                                                 <Text style={{ fontSize: 13 }}>{row.name}</Text>
-                                                {row.note && <div><Text type="secondary" style={{ fontSize: 12 }}>{row.note}</Text></div>}
+                                                {row.note && <div><Text type="secondary" style={{ fontSize: 13 }}>{row.note}</Text></div>}
                                             </span>
                                         ),
                                     },
@@ -417,7 +418,7 @@ export const CountsTab: React.FC<{
                             </div>
                         )}
                         {detail.uncounted.length > 0 && (
-                            <Text type="warning" style={{ fontSize: 12 }}>{t('stock.counts.orderMissing')}</Text>
+                            <Text type="warning" style={{ fontSize: 13 }}>{t('stock.counts.orderMissing')}</Text>
                         )}
 
                         {canReview && (() => {
@@ -459,6 +460,7 @@ export const CountsTab: React.FC<{
             </Modal>
 
             <Modal
+                maskClosable={false}
                 open={action !== null}
                 title={action ? t(REVIEW_ACTION_LABEL[action.kind as 'revisar' | 'reabrir' | 'anular']) : ''}
                 onOk={() => void runAction()}
@@ -545,9 +547,9 @@ export const TotalsTab: React.FC = () => {
                     {r.is_subrecipe && <Tag style={{ marginLeft: 6 }}>{t('stock.totals.subrecipe')}</Tag>}
                     {r.invu_code === '' && <Tag color="default" style={{ marginLeft: 6 }}>{t('stock.totals.noInvu')}</Tag>}
                     {r.missing_presentations > 0 && (
-                        <div><Text type="warning" style={{ fontSize: 12 }}>{formatTranslation(t('stock.totals.missingPresentations'), { count: r.missing_presentations })}</Text></div>
+                        <div><Text type="warning" style={{ fontSize: 13 }}>{formatTranslation(t('stock.totals.missingPresentations'), { count: r.missing_presentations })}</Text></div>
                     )}
-                    {showMissingArea(r) && <div><Text type="warning" style={{ fontSize: 12 }}>{t('stock.totals.incomplete')}</Text></div>}
+                    {showMissingArea(r) && <div><Text type="warning" style={{ fontSize: 13 }}>{t('stock.totals.incomplete')}</Text></div>}
                 </span>
             ),
         },
@@ -599,7 +601,7 @@ export const TotalsTab: React.FC = () => {
                     };
                 })}
             />
-            {selected.length > 0 && <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.totals.onePerArea')}</Text>}
+            {selected.length > 0 && <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.totals.onePerArea')}</Text>}
             {countsError ? null : selected.length === 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.totals.none')} />
             ) : totalsError ? (
@@ -807,7 +809,7 @@ const ProductsTab: React.FC = () => {
     return (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Alert type="info" showIcon message={t('stock.products.factorHelp')} />
-            <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.products.noDelete')}</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.products.noDelete')}</Text>
             <Space wrap>
                 <Input {...inputProps} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('stock.products.search')} allowClear style={{ minWidth: 220, minHeight: 44 }} />
                 <Select
@@ -841,6 +843,7 @@ const ProductsTab: React.FC = () => {
             />
 
             <Drawer
+                maskClosable={false}
                 open={drawerOpen}
                 title={editing ? t('stock.products.edit') : t('stock.products.add')}
                 width={520}
@@ -927,6 +930,7 @@ const ProductsTab: React.FC = () => {
             </Drawer>
 
             <Modal
+                maskClosable={false}
                 open={logOpen}
                 title={t('stock.products.log')}
                 onCancel={() => setLogOpen(false)}
@@ -947,11 +951,11 @@ const ProductsTab: React.FC = () => {
                     pagination={{ pageSize: 10, size: 'small', hideOnSinglePage: true }}
                     locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.products.logEmpty')} /> }}
                     columns={[
-                        { title: t('stock.products.logDate'), key: 'date', render: (_, row) => <Text style={{ fontSize: 12 }}>{formatDateLabel(row.changed_at, language)}</Text> },
-                        { title: t('stock.products.logWho'), key: 'who', render: (_, row) => <Text style={{ fontSize: 12 }}>{row.changed_by_name || '—'}</Text> },
-                        { title: t('stock.products.logProduct'), key: 'product', render: (_, row) => <Text style={{ fontSize: 12 }}>{row.product_name}</Text> },
-                        { title: t('stock.products.logDetail'), key: 'detail', render: (_, row) => <Text style={{ fontSize: 12 }}>{row.detail}</Text> },
-                        { title: t('stock.products.logReason'), key: 'reason', render: (_, row) => <Text style={{ fontSize: 12 }}>{row.reason || '—'}</Text> },
+                        { title: t('stock.products.logDate'), key: 'date', render: (_, row) => <Text style={{ fontSize: 13 }}>{formatDateLabel(row.changed_at, language)}</Text> },
+                        { title: t('stock.products.logWho'), key: 'who', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.changed_by_name || '—'}</Text> },
+                        { title: t('stock.products.logProduct'), key: 'product', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.product_name}</Text> },
+                        { title: t('stock.products.logDetail'), key: 'detail', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.detail}</Text> },
+                        { title: t('stock.products.logReason'), key: 'reason', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.reason || '—'}</Text> },
                     ]}
                 />
             </Modal>

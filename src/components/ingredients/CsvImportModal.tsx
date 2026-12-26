@@ -89,6 +89,7 @@ const CsvImportModal: React.FC<CsvImportModalProps> = ({ visible, onClose, onSuc
 
     return (
         <Modal
+            maskClosable={false}
             title={t('csv.title')}
             open={visible}
             onCancel={handleClose}
@@ -122,7 +123,7 @@ const CsvImportModal: React.FC<CsvImportModalProps> = ({ visible, onClose, onSuc
                     <InboxOutlined style={{ fontSize: 40, color: '#2563EB' }} />
                 </p>
                 <p className="ant-upload-text" style={{ fontWeight: 600 }}>{t('csv.drop')}</p>
-                <p className="ant-upload-hint" style={{ fontSize: 12 }}>{t('csv.dropHint')}</p>
+                <p className="ant-upload-hint" style={{ fontSize: 13 }}>{t('csv.dropHint')}</p>
             </Dragger>
 
             {error && (
@@ -146,7 +147,7 @@ const CsvImportModal: React.FC<CsvImportModalProps> = ({ visible, onClose, onSuc
                         rowKey={(_, index) => String(index)}
                     />
                     {rows.length > 5 && (
-                        <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
+                        <Text type="secondary" style={{ fontSize: 13, display: 'block', marginTop: 8 }}>
                             {t('csv.showingFirst')} 5 {t('csv.of')} {rows.length}
                         </Text>
                     )}

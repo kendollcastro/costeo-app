@@ -4,11 +4,11 @@ import {
     Checkbox,
     Divider,
     Input,
-    InputNumber,
     Modal,
     Space,
     Typography,
 } from 'antd';
+import { InputNumber } from '../common/NumberField';
 import { useLanguage } from '../../contexts/LanguageContext';
 import type { Advance, Employee, PayrollLine, PersonalAccount } from '../../types';
 import { employeeDisplayName, formatDateLabel, formatMoney } from '../../utils/personal';
@@ -118,6 +118,7 @@ const PayrollLineModal: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={`${t('payroll.editTitle')}${employee ? ` · ${employeeDisplayName(employee)}` : ''}`}
             onCancel={onCancel}
@@ -135,7 +136,7 @@ const PayrollLineModal: React.FC<Props> = ({
 
             <Space wrap size={[16, 12]}>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('payroll.days.worked')}
                     </Text>
                     <InputNumber
@@ -149,7 +150,7 @@ const PayrollLineModal: React.FC<Props> = ({
                 </div>
                 {!isHourly && !isProfessional && (
                     <div>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {t('payroll.days.unpaid')}
                         </Text>
                         <InputNumber
@@ -163,7 +164,7 @@ const PayrollLineModal: React.FC<Props> = ({
                     </div>
                 )}
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('payroll.days.holidays')}
                     </Text>
                     <InputNumber
@@ -176,7 +177,7 @@ const PayrollLineModal: React.FC<Props> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('payroll.hours.regular')}
                     </Text>
                     <InputNumber
@@ -190,7 +191,7 @@ const PayrollLineModal: React.FC<Props> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('payroll.hours.overtime')}
                     </Text>
                     <InputNumber
@@ -205,7 +206,7 @@ const PayrollLineModal: React.FC<Props> = ({
                 </div>
                 {!isProfessional && (
                     <div>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {t('payroll.otherIncome')}
                         </Text>
                         <InputNumber
@@ -219,7 +220,7 @@ const PayrollLineModal: React.FC<Props> = ({
                     </div>
                 )}
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('payroll.otherDeductions')}
                     </Text>
                     <InputNumber
@@ -254,7 +255,7 @@ const PayrollLineModal: React.FC<Props> = ({
                 </Space>
             )}
             <div style={{ marginTop: 10 }}>
-                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                     {t('payroll.col.accounts')}
                 </Text>
                 <InputNumber
@@ -288,7 +289,7 @@ const PayrollLineModal: React.FC<Props> = ({
                 </Space>
             )}
             <div style={{ marginTop: 10 }}>
-                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                     {t('payroll.col.advances')}
                 </Text>
                 <InputNumber

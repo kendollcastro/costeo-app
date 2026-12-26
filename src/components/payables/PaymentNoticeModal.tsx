@@ -41,6 +41,7 @@ const PaymentNoticeModal: React.FC<PaymentNoticeModalProps> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={title}
             onCancel={onClose}

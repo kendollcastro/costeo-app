@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../contexts/ClientContext', () => ({
@@ -69,6 +69,14 @@ const shared = (bills: VendorBillRow[]) => ({
     vendors: [vendor], bills, recentPayments: [], credits: [], expenses: [], expensePayments: [],
 });
 
+/** Guardar pago abre el repaso; recién al confirmar ahí se registra. */
+const pressPay = async () => {
+    await userEvent.click(screen.getByRole('button', { name: /payables.pay.confirm/ }));
+    expect(serviceMocks.registerVendorPayment).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'payables.pay.confirm' }));
+};
+
 const amountInputs = () => screen.getAllByRole('spinbutton');
 
 const setBillAmount = (input: HTMLElement, value: string) => {
@@ -104,7 +112,7 @@ describe('Pagar — aviso de pago', () => {
 
         await screen.findByText('F-1');
         setBillAmount(amountInputs()[1], '1000');
-        await userEvent.click(screen.getByRole('button', { name: /payables.pay.confirm/ }));
+        await pressPay();
 
         const input = await confirmPay();
         expect(input.allocations).toEqual([{ bill_id: 'b1', amount: 1000 }]);
@@ -128,7 +136,7 @@ describe('Pagar — aviso de pago', () => {
 
         await screen.findByText('F-1');
         setBillAmount(amountInputs()[1], '400');
-        await userEvent.click(screen.getByRole('button', { name: /payables.pay.confirm/ }));
+        await pressPay();
 
         const input = await confirmPay();
         expect(input.allocations).toEqual([{ bill_id: 'b1', amount: 400 }]);
@@ -150,7 +158,7 @@ describe('Pagar — aviso de pago', () => {
 
         await screen.findByText('F-1');
         setBillAmount(amountInputs()[1], '1000');
-        await userEvent.click(screen.getByRole('button', { name: /payables.pay.confirm/ }));
+        await pressPay();
 
         await confirmPay();
         await waitFor(() => expect(screen.queryByText('payables.notify.title')).toBeNull());
@@ -171,7 +179,7 @@ describe('Pagar — aviso de pago', () => {
 
         await screen.findByText('F-1');
         setBillAmount(amountInputs()[1], '1000');
-        await userEvent.click(screen.getByRole('button', { name: /payables.pay.confirm/ }));
+        await pressPay();
 
         await confirmPay();
         expect(await screen.findByText('payables.notify.noPhone')).toBeInTheDocument();

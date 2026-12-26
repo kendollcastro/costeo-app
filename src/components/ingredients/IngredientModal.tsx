@@ -55,6 +55,7 @@ const IngredientModal: React.FC<IngredientModalProps> = ({ visible, onClose, onS
 
     return (
         <Modal
+            maskClosable={false}
             title={editingIngredient ? t('ing.modal.title.edit') : t('ing.modal.title.new')}
             open={visible}
             onCancel={onClose}
@@ -139,8 +140,8 @@ const IngredientModal: React.FC<IngredientModalProps> = ({ visible, onClose, onS
                             items={editingIngredient.price_history!.slice().reverse().map(h => ({
                                 children: (
                                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                                        <Text style={{ fontSize: 12 }}>{formatCurrency(h.price)}/{editingIngredient.unit}</Text>
-                                        <Text type="secondary" style={{ fontSize: 12 }}>{new Date(h.date).toLocaleDateString()}</Text>
+                                        <Text style={{ fontSize: 13 }}>{formatCurrency(h.price)}/{editingIngredient.unit}</Text>
+                                        <Text type="secondary" style={{ fontSize: 13 }}>{new Date(h.date).toLocaleDateString()}</Text>
                                     </div>
                                 )
                             }))}

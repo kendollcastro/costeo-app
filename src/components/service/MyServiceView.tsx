@@ -141,7 +141,7 @@ const MyServiceView: React.FC = () => {
                 <div>
                     <Text strong>{formatServicePeriodRange(row.period.start_day, locale)}</Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {t('service.paymentDate')}:{' '}
                             {formatDateLabel(paymentDayForPeriod(row.period.start_day), language)}
                         </Text>

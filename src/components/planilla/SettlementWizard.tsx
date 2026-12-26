@@ -4,7 +4,6 @@ import {
     Button,
     Checkbox,
     Input,
-    InputNumber,
     Modal,
     Select,
     Space,
@@ -12,6 +11,7 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../common/NumberField';
 import {
     CheckCircleOutlined,
     PrinterOutlined,
@@ -468,6 +468,7 @@ const SettlementWizard: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={editing ? t('settlements.editTitle') : t('settlements.wizardTitle')}
             onCancel={handleClose}
@@ -490,7 +491,7 @@ const SettlementWizard: React.FC<Props> = ({
                 <Space direction="vertical" size={14} style={{ width: '100%' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.employee')}
                             </Text>
                             <Select<string>
@@ -507,7 +508,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.reason')}
                             </Text>
                             <Select<SettlementReason>
@@ -522,7 +523,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.exitDate')}
                             </Text>
                             <Input
@@ -533,7 +534,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.hireDate')}
                             </Text>
                             <Input
@@ -546,7 +547,7 @@ const SettlementWizard: React.FC<Props> = ({
                     </div>
 
                     <div style={{ border: '1px solid #F3F4F6', borderRadius: 12, padding: 12 }}>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {t('settlements.seniority')}
                         </Text>
                         <Text strong>
@@ -562,7 +563,7 @@ const SettlementWizard: React.FC<Props> = ({
                     >
                         {t('settlements.withResponsibility')}
                     </Checkbox>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
+                    <Text type="secondary" style={{ fontSize: 13 }}>
                         {t('settlements.withResponsibilityHint')}
                     </Text>
                     {requiresManualSeverance && (
@@ -596,7 +597,7 @@ const SettlementWizard: React.FC<Props> = ({
                             {headerEmployee} · {settlementReasonLabel(reason, t)}
                         </Text>
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
                                 {t('settlements.exitDate')}: {formatDateLabel(terminationDate, language)}
                                 {' · '}
                                 {t('settlements.hireDate')}: {formatDateLabel(hireDate || null, language)}
@@ -614,7 +615,7 @@ const SettlementWizard: React.FC<Props> = ({
                         }}
                     >
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.salary')}
                             </Text>
                             <InputNumber
@@ -627,7 +628,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.pendingDays')}
                             </Text>
                             <InputNumber
@@ -641,7 +642,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.regularHours')}
                             </Text>
                             <InputNumber
@@ -654,7 +655,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.overtimeHours')}
                             </Text>
                             <InputNumber
@@ -667,7 +668,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.holidays')}
                             </Text>
                             <InputNumber
@@ -680,7 +681,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.aguinaldoIncome')}
                             </Text>
                             <InputNumber
@@ -691,12 +692,12 @@ const SettlementWizard: React.FC<Props> = ({
                                 style={{ width: '100%' }}
                                 aria-label={t('settlements.aguinaldoIncome')}
                             />
-                            <Text type="secondary" style={{ fontSize: 11 }}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
                                 {t('settlements.aguinaldoIncomeHint')}
                             </Text>
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.vacationDays')}
                             </Text>
                             <InputNumber
@@ -710,12 +711,12 @@ const SettlementWizard: React.FC<Props> = ({
                                 placeholder={String(round2(seniorityDays / 30))}
                                 aria-label={t('settlements.vacationDays')}
                             />
-                            <Text type="secondary" style={{ fontSize: 11 }}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
                                 {t('settlements.vacationDaysHint')}
                             </Text>
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.otherIncome')}
                             </Text>
                             <InputNumber
@@ -728,7 +729,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.meal')}
                             </Text>
                             <InputNumber
@@ -741,7 +742,7 @@ const SettlementWizard: React.FC<Props> = ({
                             />
                         </div>
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.otherDeductions')}
                             </Text>
                             <InputNumber
@@ -763,7 +764,7 @@ const SettlementWizard: React.FC<Props> = ({
                                 message={t('settlements.manualSeveranceNote')}
                                 style={{ marginBottom: 10 }}
                             />
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('settlements.manualSeverance')}
                             </Text>
                             <InputNumber
@@ -777,11 +778,11 @@ const SettlementWizard: React.FC<Props> = ({
                                 status={manualSeveranceMissing ? 'error' : undefined}
                                 aria-label={t('settlements.manualSeverance')}
                             />
-                            <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+                            <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
                                 {t('settlements.manualSeveranceHint')}
                             </Text>
                             {manualSeveranceMissing && (
-                                <Text type="danger" style={{ fontSize: 12 }}>
+                                <Text type="danger" style={{ fontSize: 13 }}>
                                     {t('settlements.manualSeveranceRequired')}
                                 </Text>
                             )}
@@ -789,7 +790,7 @@ const SettlementWizard: React.FC<Props> = ({
                     )}
 
                     <div style={{ marginTop: 12 }}>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {t('settlements.notes')}
                         </Text>
                         <Input.TextArea

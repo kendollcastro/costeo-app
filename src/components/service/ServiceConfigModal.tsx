@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { InputNumber, Modal, Space, Typography, message } from 'antd';
+import { Modal, Space, Typography, message } from 'antd';
+import { InputNumber } from '../common/NumberField';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { updateServiceConfig } from '../../services/service';
 import type { ServiceConfig } from '../../types';
@@ -64,6 +65,7 @@ const ServiceConfigModal: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={t('service.config.title')}
             onCancel={onCancel}
@@ -78,7 +80,7 @@ const ServiceConfigModal: React.FC<Props> = ({
                     <Text strong style={{ display: 'block', marginBottom: 4 }}>
                         {t('service.config.salon')}
                     </Text>
-                    <InputNumber<number>
+                    <InputNumber
                         min={0}
                         max={100}
                         step={5}
@@ -94,7 +96,7 @@ const ServiceConfigModal: React.FC<Props> = ({
                     <Text strong style={{ display: 'block', marginBottom: 4 }}>
                         {t('service.config.cocina')}
                     </Text>
-                    <InputNumber<number>
+                    <InputNumber
                         min={0}
                         max={100}
                         step={5}

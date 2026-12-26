@@ -72,7 +72,7 @@ const MobileIngredientCard: React.FC<MobileIngredientCardProps> = ({
                         ))}
                     </Select>
                     <div style={{ display: 'flex', justifyContent: 'space-between', paddingLeft: 11 }}>
-                        <Text type="secondary" style={{ fontSize: 12 }}>{ingredient ? formatCurrency(ingredient.price) + ' / ' + ingredient.unit : '-'}</Text>
+                        <Text type="secondary" style={{ fontSize: 13 }}>{ingredient ? formatCurrency(ingredient.price) + ' / ' + ingredient.unit : '-'}</Text>
                         <Text strong style={{ color: '#2563EB' }}>{formatCurrency(cost)}</Text>
                     </div>
                 </div>
@@ -81,7 +81,7 @@ const MobileIngredientCard: React.FC<MobileIngredientCardProps> = ({
             <Row gutter={8}>
                 <Col span={8}>
                     <div style={{ background: '#F9FAFB', padding: '4px 8px', borderRadius: 8 }}>
-                        <Text type="secondary" style={{ fontSize: 10, display: 'block' }}>QTY</Text>
+                        <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>QTY</Text>
                         <InputNumber
                             value={quantity}
                             onChange={(val) => onUpdate('quantity', val)}
@@ -93,7 +93,7 @@ const MobileIngredientCard: React.FC<MobileIngredientCardProps> = ({
                 </Col>
                 <Col span={8}>
                     <div style={{ background: '#F9FAFB', padding: '4px 8px', borderRadius: 8 }}>
-                        <Text type="secondary" style={{ fontSize: 10, display: 'block' }}>UNIT</Text>
+                        <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>UNIT</Text>
                         <Select
                             value={unit || 'g'}
                             onChange={(val) => onUpdate('unit', val)}
@@ -108,7 +108,7 @@ const MobileIngredientCard: React.FC<MobileIngredientCardProps> = ({
                 </Col>
                 <Col span={8}>
                     <div style={{ background: '#F9FAFB', padding: '4px 8px', borderRadius: 8 }}>
-                        <Text type="secondary" style={{ fontSize: 10, display: 'block' }}>YIELD %</Text>
+                        <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>YIELD %</Text>
                         <InputNumber
                             value={yieldPercent || 100}
                             disabled

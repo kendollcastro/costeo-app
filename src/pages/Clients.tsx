@@ -48,6 +48,7 @@ const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ cl
     return (
         <>
             <Modal
+                maskClosable={false}
                 title={`${t('clients.diagnose')} — ${client.name}`}
                 open
                 onCancel={onClose}
@@ -62,14 +63,14 @@ const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ cl
                     {showCostStats && (
                         <Col span={12}>
                             <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
-                                <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.foodCost')}</Text>
+                                <Text style={{ fontSize: 12, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.foodCost')}</Text>
                                 <Text strong style={{ fontSize: 20, color: report.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>{report.avgFoodCost}%</Text>
                             </div>
                         </Col>
                     )}
                     <Col span={12}>
                         <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
-                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.avgMargin')}</Text>
+                            <Text style={{ fontSize: 12, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.avgMargin')}</Text>
                             <Text strong style={{ fontSize: 20, color: '#10B981' }}>{report.avgMargin}%</Text>
                         </div>
                     </Col>
@@ -77,13 +78,13 @@ const DiagnosticModal: React.FC<{ client: Client; onClose: () => void }> = ({ cl
                         <>
                             <Col span={12}>
                                 <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
-                                    <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.lowStock')}</Text>
+                                    <Text style={{ fontSize: 12, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.lowStock')}</Text>
                                     <Text strong style={{ fontSize: 20, color: report.lowStockCount > 0 ? '#EF4444' : '#111827' }}>{report.lowStockCount}</Text>
                                 </div>
                             </Col>
                             <Col span={12}>
                                 <div style={{ background: '#F9FAFB', borderRadius: 10, padding: 12 }}>
-                                    <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.inventoryValue')}</Text>
+                                    <Text style={{ fontSize: 12, textTransform: 'uppercase', color: '#6B7280', display: 'block' }}>{t('clients.inventoryValue')}</Text>
                                     <Text strong style={{ fontSize: 20 }}>{formatClientMoney(client, report.inventoryValue, language)}</Text>
                                 </div>
                             </Col>
@@ -140,7 +141,7 @@ const ClientCard: React.FC<{
                     </div>
                     <div>
                         <Title level={5} style={{ margin: 0, fontWeight: 700 }}>{client.name}</Title>
-                        <Space size={6} style={{ fontSize: 12, color: '#6B7280' }}>
+                        <Space size={6} style={{ fontSize: 13, color: '#6B7280' }}>
                             {client.location && <span><GlobalOutlined style={{ marginRight: 4 }} />{client.location}</span>}
                             <span>{client.currency.toUpperCase()}</span>
                         </Space>
@@ -153,7 +154,7 @@ const ClientCard: React.FC<{
                 <Row gutter={[8, 8]} style={{ marginBottom: 16 }}>
                     <Col span={12}>
                         <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
-                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
+                            <Text style={{ fontSize: 12, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
                                 {t('clients.foodCost')}
                             </Text>
                             <Text strong style={{ fontSize: 18, color: summary.avgFoodCost > 35 ? '#EF4444' : '#10B981' }}>
@@ -163,7 +164,7 @@ const ClientCard: React.FC<{
                     </Col>
                     <Col span={12}>
                         <div style={{ background: '#F9FAFB', borderRadius: 10, padding: '10px 12px' }}>
-                            <Text style={{ fontSize: 11, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
+                            <Text style={{ fontSize: 12, textTransform: 'uppercase', color: '#6B7280', letterSpacing: '0.5px', display: 'block' }}>
                                 {t('clients.inventoryValue')}
                             </Text>
                             <Text strong style={{ fontSize: 18 }}>{formatClientMoney(client, summary.inventoryValue, language)}</Text>
@@ -333,6 +334,7 @@ const AssignUserModal: React.FC<{
     return (
         <>
             <Modal
+                maskClosable={false}
                 title={<span><UserAddOutlined style={{ marginRight: 8 }} />{t('auth.assign.title')}</span>}
                 open
                 onCancel={() => {
@@ -380,6 +382,7 @@ const AssignUserModal: React.FC<{
                 </Form>
             </Modal>
             <Modal
+                maskClosable={false}
                 open={Boolean(pending)}
                 title={t('auth.assign.confirmTitle')}
                 onCancel={() => {
@@ -544,6 +547,7 @@ const Clients: React.FC = () => {
             )}
 
             <Modal
+                maskClosable={false}
                 title={t('clients.newTitle')}
                 open={modalVisible}
                 onCancel={() => setModalVisible(false)}

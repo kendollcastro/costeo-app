@@ -333,7 +333,7 @@ const Personal: React.FC = () => {
                     <Text strong>{employeeDisplayName(employee)}</Text>
                     {employee.display_name && employee.full_name !== employee.display_name && (
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>{employee.full_name}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>{employee.full_name}</Text>
                         </div>
                     )}
                 </div>
@@ -377,7 +377,8 @@ const Personal: React.FC = () => {
         {
             title: t('personal.col.actions'),
             key: 'actions',
-            width: 180,
+            fixed: 'right',
+            width: 170,
             render: (_, employee) => (
                 <Space size={4} wrap>
                     <Button size="small" icon={<UserOutlined />} onClick={() => openDetail(employee)}>
@@ -665,6 +666,7 @@ const Personal: React.FC = () => {
             />
 
             <Modal
+                maskClosable={false}
                 open={Boolean(detailEmployee)}
                 title={detailEmployee ? employeeDisplayName(detailEmployee) : t('personal.detail.title')}
                 onCancel={closeDetail}
@@ -821,6 +823,7 @@ const Personal: React.FC = () => {
             </Modal>
 
             <Modal
+                maskClosable={false}
                 open={Boolean(detailEmployee && linkConfirmProfile)}
                 title={t('profileLink.linkTitle')}
                 onCancel={() => setLinkConfirmProfile(null)}
@@ -844,6 +847,7 @@ const Personal: React.FC = () => {
             </Modal>
 
             <Modal
+                maskClosable={false}
                 open={unlinkConfirmOpen}
                 title={t('profileLink.unlinkTitle')}
                 onCancel={() => setUnlinkConfirmOpen(false)}

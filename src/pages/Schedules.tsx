@@ -31,6 +31,7 @@ import {
 } from '@ant-design/icons';
 import { useClient } from '../contexts/ClientContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useUnsavedChanges } from '../hooks/useLeaveGuard';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import type { Employee, Schedule, ShiftCatalogItem } from '../types';
@@ -107,6 +108,7 @@ const Schedules: React.FC = () => {
     const [copying, setCopying] = useState(false);
     const [catalogOpen, setCatalogOpen] = useState(false);
     const [dirty, setDirty] = useState(false);
+    useUnsavedChanges(dirty);
     const [selectedDay, setSelectedDay] = useState<string>(() => currentWeekStart());
     const [otherTarget, setOtherTarget] = useState<{ employeeId: string; day: string } | null>(null);
     const [otherLabel, setOtherLabel] = useState('');
@@ -439,8 +441,11 @@ const Schedules: React.FC = () => {
     const shiftOptions = useMemo(
         () => [
             ...FIXED_SHIFT_STATES.map(state => ({ value: state, label: fixedStateLabel(state) })),
-            ...catalog.map(item => ({ value: item.label, label: item.label })),
+            ...catalog
+                .filter(item => !FIXED_SHIFT_STATES.some(state => fixedStateLabel(state).toLowerCase() === item.label.trim().toLowerCase()))
+                .map(item => ({ value: item.label, label: item.label })),
             { value: '__otro__', label: t('schedules.otherShift') },
+            { value: '', label: t('schedules.emptyCell') },
         ],
         [catalog, t, fixedStateLabel]
     );
@@ -450,13 +455,13 @@ const Schedules: React.FC = () => {
             title: t('schedules.employee'),
             key: 'employee',
             fixed: 'left',
-            width: 190,
+            width: 150,
             render: (_, employee) => (
                 <div>
                     <Text strong>{employeeDisplayName(employee)}</Text>
                     {employee.position && (
                         <div>
-                            <Text type="secondary" style={{ fontSize: 11 }}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
                                 {employee.position}
                             </Text>
                         </div>
@@ -467,17 +472,18 @@ const Schedules: React.FC = () => {
         ...weekDays.map(day => ({
             title: (
                 <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: 11, textTransform: 'uppercase' as const }}>
+                    <div style={{ fontSize: 12, textTransform: 'uppercase' as const }}>
                         {formatDayName(day, locale)}
                     </div>
-                    <div style={{ fontSize: 11, color: '#6B7280', fontWeight: 400 }}>
+                    <div style={{ fontSize: 12, color: '#6B7280', fontWeight: 400 }}>
                         {formatDayShort(day, locale)}
                     </div>
                 </div>
             ),
             key: day,
-            width: 108,
+            width: 112,
             align: 'center' as const,
+            onCell: () => ({ style: { padding: 3 } }),
             render: (_: unknown, employee: Employee) => {
                 const rawValue = entries[cellKey(employee.id, day)] ?? '';
                 const value = rawValue === '' ? undefined : rawValue;
@@ -493,7 +499,8 @@ const Schedules: React.FC = () => {
                             variant="borderless"
                             value={value}
                             disabled={cellsDisabled}
-                            allowClear
+                            suffixIcon={null}
+                            popupMatchSelectWidth={false}
                             placeholder="—"
                             options={options}
                             onChange={next => handleCellChange(employee.id, day, next)}
@@ -517,11 +524,11 @@ const Schedules: React.FC = () => {
                                     </span>
                                 );
                             }}
-                            style={{ width: '100%', color: color?.fg }}
+                            style={{ width: '100%', color: color?.fg, fontSize: 13, paddingInline: 4 }}
                             aria-label={`${employeeDisplayName(employee)} ${day}`}
                         />
                         {unrecognized && (
-                            <div style={{ fontSize: 11, color: '#92400E', padding: '0 6px 3px' }}>
+                            <div style={{ fontSize: 12, color: '#92400E', padding: '0 6px 3px' }}>
                                 <WarningOutlined /> {t('schedules.hoursWarning')}
                             </div>
                         )}
@@ -659,7 +666,7 @@ const Schedules: React.FC = () => {
                 </div>
 
                 {!loadError && schedule?.status === 'published' && schedule.published_at && (
-                    <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
                         {publisherName
                             ? `${t('schedules.publishedBy')} ${publisherName} · `
                             : ''}
@@ -741,7 +748,7 @@ const Schedules: React.FC = () => {
                                                 {formatTranslation(t('schedules.otherShift.hours'), { hours: weekHoursOf(employee.id) })}
                                             </Text>
                                             {employee.position && (
-                                                <Text type="secondary" style={{ fontSize: 12, marginLeft: 8 }}>
+                                                <Text type="secondary" style={{ fontSize: 13, marginLeft: 8 }}>
                                                     {employee.position}
                                                 </Text>
                                             )}
@@ -819,7 +826,7 @@ const Schedules: React.FC = () => {
                                             </div>
                                         )}
                                         {unrecognized && (
-                                            <div style={{ marginTop: 4, fontSize: 12, color: '#92400E' }}>
+                                            <div style={{ marginTop: 4, fontSize: 13, color: '#92400E' }}>
                                                 <WarningOutlined /> {t('schedules.hoursWarning')}
                                             </div>
                                         )}
@@ -838,7 +845,7 @@ const Schedules: React.FC = () => {
                         columns={columns}
                         dataSource={gridEmployees}
                         pagination={false}
-                        scroll={{ x: 190 + 7 * 108 + 68 }}
+                        scroll={{ x: 150 + 7 * 112 + 68 }}
                         locale={{
                             emptyText: (
                                 <div style={{ padding: 24 }}>
@@ -917,6 +924,7 @@ const Schedules: React.FC = () => {
             </Card>
 
             <Modal
+                maskClosable={false}
                 open={pendingChange !== null}
                 title={t('schedules.dirtyTitle')}
                 onOk={() => {
@@ -940,6 +948,7 @@ const Schedules: React.FC = () => {
             />
 
             <Modal
+                maskClosable={false}
                 open={otherTarget !== null}
                 title={t('schedules.otherShift.title')}
                 onOk={() => void applyOtherShift()}

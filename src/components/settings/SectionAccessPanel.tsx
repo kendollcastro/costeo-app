@@ -121,7 +121,7 @@ const SectionAccessPanel: React.FC = () => {
                     aria-label={`${sectionLabel(section)} ${roleLabel(role)}`}
                 />
                 {!configurable && (
-                    <Text style={{ fontSize: 12, color: '#6B7280', lineHeight: 1.25 }}>
+                    <Text style={{ fontSize: 13, color: '#6B7280', lineHeight: 1.25 }}>
                         {t('access.locked')}
                     </Text>
                 )}

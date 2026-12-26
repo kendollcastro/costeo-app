@@ -5,7 +5,6 @@ import {
     Card,
     Empty,
     Input,
-    InputNumber,
     Modal,
     Popconfirm,
     Select,
@@ -17,6 +16,7 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../components/common/NumberField';
 import type { ColumnsType } from 'antd/es/table';
 import {
     DeleteOutlined,
@@ -112,6 +112,7 @@ const AccountModal: React.FC<AccountModalProps> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={account ? t('accounts.edit') : t('accounts.new')}
             onCancel={onCancel}
@@ -130,7 +131,7 @@ const AccountModal: React.FC<AccountModalProps> = ({
         >
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.employee')}
                     </Text>
                     <Select<string>
@@ -146,7 +147,7 @@ const AccountModal: React.FC<AccountModalProps> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.date')}
                     </Text>
                     <Input
@@ -157,7 +158,7 @@ const AccountModal: React.FC<AccountModalProps> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.description')}
                     </Text>
                     <Input
@@ -167,7 +168,7 @@ const AccountModal: React.FC<AccountModalProps> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.amount')}
                     </Text>
                     <InputNumber
@@ -180,7 +181,7 @@ const AccountModal: React.FC<AccountModalProps> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.estado')}
                     </Text>
                     <Select<PersonalAccountStatus>
@@ -226,6 +227,7 @@ const AdvanceModal: React.FC<AdvanceModalProps> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={advance ? t('advances.edit') : t('advances.new')}
             onCancel={onCancel}
@@ -243,7 +245,7 @@ const AdvanceModal: React.FC<AdvanceModalProps> = ({
         >
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.employee')}
                     </Text>
                     <Select<string>
@@ -259,7 +261,7 @@ const AdvanceModal: React.FC<AdvanceModalProps> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.date')}
                     </Text>
                     <Input
@@ -270,7 +272,7 @@ const AdvanceModal: React.FC<AdvanceModalProps> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.description')}
                     </Text>
                     <Input
@@ -280,7 +282,7 @@ const AdvanceModal: React.FC<AdvanceModalProps> = ({
                     />
                 </div>
                 <div>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                         {t('accounts.amount')}
                     </Text>
                     <InputNumber
@@ -570,25 +572,26 @@ const PersonalAccounts: React.FC = () => {
             title: t('accounts.col.date'),
             dataIndex: 'fecha',
             key: 'fecha',
-            width: 130,
+            width: 112,
             render: (value: string) => formatDateLabel(value, language),
         },
         {
             title: t('accounts.col.employee'),
             key: 'employee',
-            width: 200,
+            width: 116,
             render: (_, row) => employeeName(row.employee_id),
         },
         {
             title: t('accounts.col.description'),
             dataIndex: 'descripcion',
             key: 'descripcion',
+            width: 170,
         },
         {
             title: t('accounts.col.amount'),
             dataIndex: 'monto',
             key: 'monto',
-            width: 130,
+            width: 122,
             align: 'right',
             render: (value: number) => (
                 <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -600,7 +603,7 @@ const PersonalAccounts: React.FC = () => {
             title: t('accounts.col.status'),
             dataIndex: 'estado',
             key: 'estado',
-            width: 130,
+            width: 112,
             render: (status: PersonalAccountStatus) => (
                 <Tag color={accountStatusColor(status)}>{accountStatusLabel(status, t)}</Tag>
             ),
@@ -622,7 +625,8 @@ const PersonalAccounts: React.FC = () => {
         accountColumns.push({
             title: t('accounts.col.actions'),
             key: 'actions',
-            width: 130,
+            fixed: 'right',
+            width: 104,
             render: (_, row) => {
                 const locked = accountLocked(row);
                 const canDelete = personalAccountCanBeDeleted(row);
@@ -670,25 +674,26 @@ const PersonalAccounts: React.FC = () => {
             title: t('accounts.col.date'),
             dataIndex: 'fecha',
             key: 'fecha',
-            width: 130,
+            width: 112,
             render: (value: string) => formatDateLabel(value, language),
         },
         {
             title: t('accounts.col.employee'),
             key: 'employee',
-            width: 200,
+            width: 116,
             render: (_, row) => employeeName(row.employee_id),
         },
         {
             title: t('accounts.col.description'),
             dataIndex: 'descripcion',
             key: 'descripcion',
+            width: 170,
         },
         {
             title: t('accounts.col.amount'),
             dataIndex: 'monto',
             key: 'monto',
-            width: 130,
+            width: 122,
             align: 'right',
             render: (value: number) => (
                 <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -700,7 +705,7 @@ const PersonalAccounts: React.FC = () => {
             title: t('accounts.col.status'),
             dataIndex: 'estado',
             key: 'estado',
-            width: 130,
+            width: 112,
             render: (status: 'pendiente' | 'rebajado') => (
                 <Tag color={advanceStatusColor(status)}>{advanceStatusLabel(status, t)}</Tag>
             ),
@@ -711,7 +716,8 @@ const PersonalAccounts: React.FC = () => {
         advanceColumns.push({
             title: t('accounts.col.actions'),
             key: 'actions',
-            width: 130,
+            fixed: 'right',
+            width: 104,
             render: (_, row) => {
                 const locked = advanceLocked(row);
                 return (
@@ -1050,7 +1056,7 @@ const PersonalAccounts: React.FC = () => {
             >
                 <Space wrap size={[12, 12]} style={{ marginBottom: 12 }}>
                     <div>
-                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                             {t('accounts.filter.employee')}
                         </Text>
                         <Select<string>
@@ -1063,7 +1069,7 @@ const PersonalAccounts: React.FC = () => {
                     </div>
                     {activeTab === 'accounts' && (
                         <div>
-                            <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                 {t('accounts.filter.status')}
                             </Text>
                             <Select<PersonalAccountStatus | 'all'>
@@ -1098,7 +1104,7 @@ const PersonalAccounts: React.FC = () => {
                                     columns={accountColumns}
                                     dataSource={filteredAccounts}
                                     pagination={{ pageSize: 20, hideOnSinglePage: true }}
-                                    scroll={{ x: 850 }}
+                                    scroll={{ x: 830 }}
                                     locale={{
                                         emptyText: (
                                             <Empty
@@ -1121,7 +1127,7 @@ const PersonalAccounts: React.FC = () => {
                                     columns={advanceColumns}
                                     dataSource={filteredAdvances}
                                     pagination={{ pageSize: 20, hideOnSinglePage: true }}
-                                    scroll={{ x: 750 }}
+                                    scroll={{ x: 736 }}
                                     locale={{
                                         emptyText: (
                                             <Empty
@@ -1169,6 +1175,7 @@ const PersonalAccounts: React.FC = () => {
             )}
 
             <Modal
+                maskClosable={false}
                 open={Boolean(pendingAssignment)}
                 title={t('accounts.unmatched.confirmTitle')}
                 onCancel={() => {

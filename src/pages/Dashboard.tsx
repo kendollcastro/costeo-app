@@ -38,7 +38,7 @@ const MetricCard: React.FC<MetricCardProps> = ({ title, value, prefix = '', suff
         >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <Text style={{
-                    fontSize: 12,
+                    fontSize: 13,
                     textTransform: 'uppercase',
                     letterSpacing: '1px',
                     color: gradient ? 'rgba(255,255,255,0.9)' : '#6B7280',
@@ -162,11 +162,11 @@ const Dashboard: React.FC = () => {
                     </div>
                     <div style={{ display: 'flex', gap: 12 }}>
                         <div style={{ textAlign: 'right', paddingRight: 16, borderRight: '1px solid #E5E7EB' }}>
-                            <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase' }}>{t('dash.active_menu')}</div>
+                            <div style={{ fontSize: 13, color: '#6B7280', textTransform: 'uppercase' }}>{t('dash.active_menu')}</div>
                             <div style={{ fontWeight: 600, fontSize: 16 }}>{recipeCount} {t('nav.recipes')}</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: 12, color: '#6B7280', textTransform: 'uppercase' }}>{t('dash.avg_margin')}</div>
+                            <div style={{ fontSize: 13, color: '#6B7280', textTransform: 'uppercase' }}>{t('dash.avg_margin')}</div>
                             <div style={{ fontWeight: 600, fontSize: 16, color: '#10B981' }}>{avgMargin}%</div>
                         </div>
                     </div>
@@ -235,8 +235,8 @@ const Dashboard: React.FC = () => {
                                         </linearGradient>
                                     </defs>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F3F4F6" />
-                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#9CA3AF', fontSize: 12 }} dy={10} />
-                                    <YAxis axisLine={false} tickLine={false} tick={{ fill: '#9CA3AF', fontSize: 12 }} />
+                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#9CA3AF', fontSize: 13 }} dy={10} />
+                                    <YAxis axisLine={false} tickLine={false} tick={{ fill: '#9CA3AF', fontSize: 13 }} />
                                     <Tooltip
                                         contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
                                         cursor={{ stroke: '#E5E7EB', strokeWidth: 1 }}
@@ -289,7 +289,7 @@ const Dashboard: React.FC = () => {
                                         <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: i < 2 ? '1px solid #F9FAFB' : 'none' }}>
                                             <div>
                                                 <Text strong style={{ display: 'block', fontSize: 14 }}>{item.name}</Text>
-                                                <Text type="secondary" style={{ fontSize: 12 }}>{formatCurrency(item.price)}/{item.unit}</Text>
+                                                <Text type="secondary" style={{ fontSize: 13 }}>{formatCurrency(item.price)}/{item.unit}</Text>
                                             </div>
                                             {hasChange ? (
                                                 <Tag
@@ -314,7 +314,7 @@ const Dashboard: React.FC = () => {
 
                         {/* Mini Top Recipes List */}
                         <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #F3F4F6' }}>
-                            <Text strong type="secondary" style={{ fontSize: 12, textTransform: 'uppercase' }}>{t('dash.top_performers')}</Text>
+                            <Text strong type="secondary" style={{ fontSize: 13, textTransform: 'uppercase' }}>{t('dash.top_performers')}</Text>
                             <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
                                 {sales.slice().sort((a, b) => b.quantity - a.quantity).slice(0, 3).map(({ recipe, quantity }) => (
                                     <Link key={recipe.id} to={`/recipes/${recipe.id}`} style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }} className="hover:opacity-75 transition-opacity">

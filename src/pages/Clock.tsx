@@ -229,7 +229,7 @@ const Clock: React.FC = () => {
                     <div>
                         <Text strong>{row.label}</Text>
                         <div>
-                            <Text type="secondary" style={{ fontSize: 11 }}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
                                 #{row.clockUserId}
                             </Text>
                         </div>
@@ -246,10 +246,10 @@ const Clock: React.FC = () => {
         ...weekDays.map(day => ({
             title: (
                 <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: 11, textTransform: 'uppercase' as const }}>
+                    <div style={{ fontSize: 12, textTransform: 'uppercase' as const }}>
                         {formatDayName(day, locale)}
                     </div>
-                    <div style={{ fontSize: 11, color: '#6B7280', fontWeight: 400 }}>
+                    <div style={{ fontSize: 12, color: '#6B7280', fontWeight: 400 }}>
                         {formatDayShort(day, locale)}
                     </div>
                 </div>
@@ -440,7 +440,7 @@ const Clock: React.FC = () => {
                             {parsed.errors.map((error, index) => (
                                 <div
                                     key={`${error.line}-${index}`}
-                                    style={{ fontSize: 12, color: '#92400E' }}
+                                    style={{ fontSize: 13, color: '#92400E' }}
                                 >
                                     {t('personal.import.line')} {error.line}: {error.message}
                                 </div>

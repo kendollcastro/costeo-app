@@ -70,7 +70,7 @@ const SalesItemsTable: React.FC<SalesItemsTableProps> = ({ items }) => {
             key: 'rank',
             width: 48,
             render: (rank: number) => (
-                <Text type="secondary" style={{ fontSize: 12 }}>{rank}</Text>
+                <Text type="secondary" style={{ fontSize: 13 }}>{rank}</Text>
             ),
         },
         {
@@ -83,7 +83,7 @@ const SalesItemsTable: React.FC<SalesItemsTableProps> = ({ items }) => {
                     <Text strong style={{ fontSize: 13 }}>{name}</Text>
                     {row.subcategory && (
                         <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>{row.subcategory}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>{row.subcategory}</Text>
                         </div>
                     )}
                 </div>

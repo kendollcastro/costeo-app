@@ -31,6 +31,7 @@ const PaymentMethodModal: React.FC<Props> = ({
 
     return (
         <Modal
+            maskClosable={false}
             open={open}
             title={title}
             onCancel={onCancel}

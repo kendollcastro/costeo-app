@@ -144,6 +144,7 @@ const PurchaseModal: React.FC<PurchaseModalProps> = ({ visible, onClose, onSucce
 
     return (
         <Modal
+            maskClosable={false}
             title={t('inv.purchase.modalTitle')}
             open={visible}
             onCancel={onClose}

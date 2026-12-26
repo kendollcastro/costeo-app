@@ -216,7 +216,7 @@ const MySchedule: React.FC = () => {
                                                 </Tag>
                                             )}
                                         </div>
-                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                        <Text type="secondary" style={{ fontSize: 13 }}>
                                             {formatDateLabel(day, language)}
                                         </Text>
                                     </div>

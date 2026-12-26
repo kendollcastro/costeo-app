@@ -11,6 +11,7 @@ import ChangePasswordModal from '../auth/ChangePasswordModal';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClient } from '../../contexts/ClientContext';
+import { useLeaveGuard } from '../../hooks/useLeaveGuard';
 import { useNavigationState } from '../../hooks/useNavigationState';
 import {
     findActiveNavOption,
@@ -30,6 +31,7 @@ const MobileNav: React.FC = () => {
     const { role, visibleOptions, accessLoading } = useNavigationState();
     const { signOut } = useAuth();
     const { clients, activeClient, selectClient, loading: clientLoading } = useClient();
+    const { guardLeave, leaveHolder } = useLeaveGuard();
     const [moreOpen, setMoreOpen] = useState(false);
     const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
@@ -58,6 +60,7 @@ const MobileNav: React.FC = () => {
 
     return (
         <>
+            {leaveHolder}
             <nav style={{
                 position: 'fixed',
                 bottom: 0,
@@ -78,6 +81,10 @@ const MobileNav: React.FC = () => {
                         <Link
                             key={item.path}
                             to={item.path}
+                            onClick={event => {
+                                event.preventDefault();
+                                guardLeave(() => navigate(item.path));
+                            }}
                             aria-current={isActive ? 'page' : undefined}
                             style={{
                                 display: 'flex',

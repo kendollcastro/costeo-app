@@ -175,7 +175,7 @@ const Pos: React.FC = () => {
                 <Text strong ellipsis style={{ fontSize: isMobile ? 13 : 14 }}>
                     {recipe.name}
                 </Text>
-                <Text type="secondary" style={{ fontSize: 12 }}>
+                <Text type="secondary" style={{ fontSize: 13 }}>
                     {formatCurrency(recipe.price_per_portion || 0)}
                 </Text>
                 <Tag color="blue" style={{ alignSelf: 'flex-start', margin: 0 }}>
@@ -289,7 +289,7 @@ const Pos: React.FC = () => {
                                         <Text strong ellipsis style={{ display: 'block' }}>
                                             {item.recipe_name}
                                         </Text>
-                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                        <Text type="secondary" style={{ fontSize: 13 }}>
                                             {formatCurrency(item.unit_price)} × {item.quantity}
                                         </Text>
                                     </div>
@@ -332,6 +332,7 @@ const Pos: React.FC = () => {
 
             {/* Payment Modal */}
             <Modal
+                maskClosable={false}
                 title={t('pos.payment.title')}
                 open={payOpen}
                 onCancel={() => setPayOpen(false)}
@@ -395,6 +396,7 @@ const Pos: React.FC = () => {
 
             {/* Success Modal */}
             <Modal
+                maskClosable={false}
                 open={successOpen}
                 onCancel={() => setSuccessOpen(false)}
                 footer={[

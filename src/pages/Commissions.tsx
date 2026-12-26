@@ -8,7 +8,6 @@ import {
     Col,
     Empty,
     Input,
-    InputNumber,
     Modal,
     Row,
     Select,
@@ -21,8 +20,10 @@ import {
     Typography,
     message,
 } from 'antd';
+import { InputNumber } from '../components/common/NumberField';
 import type { ColumnsType } from 'antd/es/table';
 import {
+    PlusOutlined,
     CheckOutlined,
     CopyOutlined,
     PrinterOutlined,
@@ -269,6 +270,7 @@ const RegisterTab: React.FC<RegisterTabProps> = ({
     const [selectedOrder, setSelectedOrder] = useState<CommissionOrderCandidate | null>(null);
     const [providerQuery, setProviderQuery] = useState('');
     const [selectedProvider, setSelectedProvider] = useState<CommissionProvider | null>(null);
+    const [newProviderOpen, setNewProviderOpen] = useState(false);
     const [newProviderName, setNewProviderName] = useState('');
     const [newProviderCompany, setNewProviderCompany] = useState('');
     const [similarConfirmed, setSimilarConfirmed] = useState(false);
@@ -473,7 +475,7 @@ const RegisterTab: React.FC<RegisterTabProps> = ({
                                                 {order.closed_time || '—'} · {order.table_name || '—'}
                                                 {' · '}{order.waiter || '—'}
                                             </span>
-                                            <span style={{ display: 'block', fontSize: 12, opacity: 0.75 }}>
+                                            <span style={{ display: 'block', fontSize: 13, opacity: 0.75 }}>
                                                 {order.invoice || order.num_cita} · {order.guests} pers.
                                             </span>
                                         </span>
@@ -481,20 +483,20 @@ const RegisterTab: React.FC<RegisterTabProps> = ({
                                             <span style={{ display: 'block', fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>
                                                 {money(order.total)}
                                             </span>
-                                            <span style={{ display: 'block', fontSize: 12, opacity: 0.75 }}>
+                                            <span style={{ display: 'block', fontSize: 13, opacity: 0.75 }}>
                                                 Base {money(order.base)}
                                             </span>
                                         </span>
                                     </span>
                                     {order.registered_provider && (
-                                        <span style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                        <span style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
                                             {formatTranslation(t('commissions.alreadyRegistered'), {
                                                 name: order.registered_provider,
                                             })}
                                         </span>
                                     )}
                                     {!order.registered_provider && order.base <= 0 && (
-                                        <span style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+                                        <span style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
                                             {t('commissions.noBase')}
                                         </span>
                                     )}
@@ -530,6 +532,11 @@ const RegisterTab: React.FC<RegisterTabProps> = ({
                     ))}
                 </Space>
 
+                {!newProviderOpen ? (
+                    <Button icon={<PlusOutlined />} style={{ minHeight: 44, marginTop: 12 }} onClick={() => setNewProviderOpen(true)}>
+                        {t('commissions.newProvider')}
+                    </Button>
+                ) : (
                 <Card size="small" title={t('commissions.newProvider')} style={{ marginTop: 12 }}>
                     <Space direction="vertical" size={8} style={{ width: '100%' }}>
                         <Row gutter={[8, 8]}>
@@ -584,6 +591,7 @@ const RegisterTab: React.FC<RegisterTabProps> = ({
                         </Button>
                     </Space>
                 </Card>
+                )}
             </div>
 
             <Row gutter={[12, 12]}>
@@ -768,7 +776,7 @@ const PayableTab: React.FC<PayableTabProps> = ({
                                 </Tag>
                             )}
                             <div>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <Text type="secondary" style={{ fontSize: 13 }}>
                                     {group.count} · {t('commissions.payable.total')}: {money(group.total)}
                                 </Text>
                             </div>
@@ -811,7 +819,7 @@ const PayableTab: React.FC<PayableTabProps> = ({
                                 </Text>
                                 {changed.has(item.id) && (
                                     <div>
-                                        <Text type="danger" style={{ fontSize: 12 }}>
+                                        <Text type="danger" style={{ fontSize: 13 }}>
                                             <WarningOutlined /> {t('commissions.payable.changed')}
                                         </Text>
                                     </div>
@@ -942,6 +950,7 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, today, money, onClo
 
     return (
         <Modal
+            maskClosable={false}
             open
             title={`${t('commissions.pay.title')} — ${group.providerName}`}
             onCancel={onClose}
@@ -1025,7 +1034,7 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, today, money, onClo
                                     </Text>
                                     {isChanged && (
                                         <div>
-                                            <Text type="danger" style={{ fontSize: 12 }}>
+                                            <Text type="danger" style={{ fontSize: 13 }}>
                                                 <WarningOutlined /> {t('commissions.payable.changed')}
                                             </Text>
                                         </div>
@@ -1208,7 +1217,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                 <div>
                     <Text style={{ fontSize: 13 }}>{commission.day}</Text>
                     {commission.group_name && (
-                        <div><Text type="secondary" style={{ fontSize: 12 }}>{commission.group_name}</Text></div>
+                        <div><Text type="secondary" style={{ fontSize: 13 }}>{commission.group_name}</Text></div>
                     )}
                 </div>
             ),
@@ -1221,7 +1230,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                 <div>
                     <Text style={{ fontSize: 13 }}>{providerNameOf(commission.provider_id)}</Text>
                     <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {commission.table_name || '—'} · {commission.waiter || '—'} · {commission.invoice || commission.num_cita}
                         </Text>
                     </div>
@@ -1252,7 +1261,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                         {t(`commissions.status.${commission.status}` as TranslationKey)}
                     </Tag>
                     {commission.status === 'pagada' && (
-                        <Text type="secondary" style={{ fontSize: 12 }}>
+                        <Text type="secondary" style={{ fontSize: 13 }}>
                             {commission.paid_date}
                         </Text>
                     )}
@@ -1358,6 +1367,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
             />
 
             <Modal
+                maskClosable={false}
                 open={actionTarget !== null}
                 title={actionTarget?.action === 'void' ? t('commissions.void') : t('commissions.unmark')}
                 onOk={() => void runAction()}
@@ -1468,7 +1478,7 @@ const ProvidersTab: React.FC<ProvidersTabProps> = ({ canPay, providers, onChange
                 <div>
                     <Text strong style={{ fontSize: 13 }}>{provider.name}</Text>
                     {provider.company && (
-                        <div><Text type="secondary" style={{ fontSize: 12 }}>{provider.company}</Text></div>
+                        <div><Text type="secondary" style={{ fontSize: 13 }}>{provider.company}</Text></div>
                     )}
                 </div>
             ),
@@ -1519,6 +1529,7 @@ const ProvidersTab: React.FC<ProvidersTabProps> = ({ canPay, providers, onChange
             />
 
             <Modal
+                maskClosable={false}
                 open={editing !== null}
                 title={editing?.name}
                 onOk={() => void handleSave()}
@@ -1732,7 +1743,7 @@ const StatementPrintView: React.FC<StatementPrintViewProps> = ({
             <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>
                 {formatTranslation(t('commissions.statement.title'), { provider: providerName })}
             </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                     <tr>
                         {[

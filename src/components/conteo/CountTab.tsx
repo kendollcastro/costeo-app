@@ -746,6 +746,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
             )}
 
             <Modal
+                maskClosable={false}
                 open={extraOpen}
                 title={t('stock.extra.title')}
                 onOk={() => void handleAddExtra()}
@@ -762,6 +763,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
             </Modal>
 
             <Modal
+                maskClosable={false}
                 open={missingOpen}
                 title={t('stock.submitConfirmTitle')}
                 onOk={() => void doSubmit(missingProducts.length > 0)}

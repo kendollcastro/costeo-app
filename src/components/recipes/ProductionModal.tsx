@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, InputNumber, Typography, message, Alert } from 'antd';
+import { Modal, Typography, message, Alert } from 'antd';
+import { InputNumber } from '../common/NumberField';
 import { CarryOutOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { recordRecipeProduction } from '../../services/recipes';
@@ -51,6 +52,7 @@ const ProductionModal: React.FC<ProductionModalProps> = ({ recipeId, recipeName,
 
     return (
         <Modal
+            maskClosable={false}
             title={t('prod.title')}
             open={visible}
             onCancel={onClose}
