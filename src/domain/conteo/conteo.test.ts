@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { COUNT_LAST_GROUP_KEY, countProgress, groupCountProducts, type CountProductLike } from './products';
-import { parseCountQty, qtyState, qtyText } from './qty';
+import { formatQtyNumber, parseCountQty, quantitiesEqual, qtyState, qtyText } from './qty';
+import { resolveCorrectionAction } from './revision';
 import { formatOrderListText } from './order';
 import { dropPending, mergePending, type PendingChange } from './pending';
 
@@ -97,6 +98,34 @@ describe('order list text', () => {
         expect(text).toContain('• Tomate: 1 kg · Pedir 3 kg');
         expect(text).toContain('Carnes');
         expect(text).toContain('• Res: 2 kg · Pedir 5 kg');
+    });
+});
+
+describe('qty equality and format', () => {
+    it('treats leaving the field unchanged as no change', () => {
+        expect(quantitiesEqual(5, 5)).toBe(true);
+        expect(quantitiesEqual(null, null)).toBe(true);
+        expect(quantitiesEqual(0, 0)).toBe(true);
+        expect(quantitiesEqual(5, 6)).toBe(false);
+        expect(quantitiesEqual(null, 0)).toBe(false);
+        expect(quantitiesEqual(0, null)).toBe(false);
+    });
+
+    it('formats numbers with a local format and up to 4 decimals', () => {
+        const es = (value: number) => new Intl.NumberFormat('es-CR', { maximumFractionDigits: 4 }).format(value);
+        expect(formatQtyNumber(0.75, 'es')).toBe(es(0.75));
+        expect(formatQtyNumber(0.75, 'es')).toBe('0,75');
+        expect(formatQtyNumber(1234.56789, 'es')).toBe(es(1234.56789));
+        expect(formatQtyNumber(1234.5, 'en')).toBe(new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(1234.5));
+    });
+});
+
+describe('correction action', () => {
+    it('edits a submitted count directly and only reopens a reviewed one', () => {
+        expect(resolveCorrectionAction('enviado')).toBe('edit');
+        expect(resolveCorrectionAction('revisado')).toBe('reopen');
+        expect(resolveCorrectionAction('abierto')).toBe('none');
+        expect(resolveCorrectionAction('anulado')).toBe('none');
     });
 });
 

@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     Button,
     Card,
     Col,
+    Drawer,
     Empty,
+    Form,
     Input,
     InputNumber,
     Modal,
@@ -21,11 +23,7 @@ import {
     message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import {
-    MinusOutlined,
-    PlusOutlined,
-    SaveOutlined,
-} from '@ant-design/icons';
+import { MinusOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import { useAuth } from '../contexts/AuthContext';
 import { useClient } from '../contexts/ClientContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -34,9 +32,16 @@ import { formatDateLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
 import { round2 } from '../utils/currency';
 import { countProgress, groupCountProducts } from '../domain/conteo/products';
-import { parseCountQty, qtyState } from '../domain/conteo/qty';
+import { formatQtyNumber, parseCountQty, quantitiesEqual, qtyState } from '../domain/conteo/qty';
 import { formatOrderListText } from '../domain/conteo/order';
-import { mergePending, type PendingChange } from '../domain/conteo/pending';
+import { resolveCorrectionAction } from '../domain/conteo/revision';
+import {
+    SaveQueue,
+    pendingStorageKey,
+    type PendingChange,
+    type SaveQueueErrorInfo,
+    type SaveStatus,
+} from '../domain/conteo/saveQueue';
 import {
     createCountProduct,
     deleteCountExtra,
@@ -44,6 +49,7 @@ import {
     getCountLines,
     getCountProducts,
     getOpenCount,
+    getStockCount,
     getStockCountTotals,
     getStockCounts,
     getStockOrderList,
@@ -55,7 +61,6 @@ import {
     submitStockCount,
     updateCountProduct,
     type CountProductInput,
-    type ReviewAction,
 } from '../services/stockCounts';
 import type {
     CountArea,
@@ -81,15 +86,26 @@ const STATUS_TAG: Record<StockCountStatus, string> = {
     anulado: 'default',
 };
 
+const REVIEW_ACTION_LABEL: Record<'revisar' | 'reabrir' | 'anular', TranslationKey> = {
+    revisar: 'stock.counts.review',
+    reabrir: 'stock.counts.reopen',
+    anular: 'stock.counts.void',
+};
+
 const inputProps = { size: 'large' as const, style: { minHeight: 44 } };
 
 const money = (value: number, language: 'en' | 'es') => formatMoney(value, 'crc', language);
 
-const queueKey = (clientId: string, userId: string, countId: string): string =>
-    `siwafood-stockcount|${clientId}|${userId}|${countId}`;
-
-const areaLabel = (area: CountArea, t: (k: TranslationKey) => string): string =>
-    area === 'Cocina' ? t('area.kitchen') : t('area.floor');
+const readPending = (storage: Storage, key: string): PendingChange[] => {
+    try {
+        const raw = storage.getItem(key);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? (parsed as PendingChange[]) : [];
+    } catch {
+        return [];
+    }
+};
 
 // ---------------- Página ----------------
 
@@ -102,12 +118,33 @@ const StockCount: React.FC = () => {
     const canReview = can('stock.review');
 
     const [tab, setTab] = useState(canCount ? 'count' : 'counts');
+    const [editCountId, setEditCountId] = useState<string | null>(null);
     const [refreshKey, setRefreshKey] = useState(0);
     const bump = () => setRefreshKey(k => k + 1);
 
+    const openForEdit = (count: StockCount) => {
+        setEditCountId(count.id);
+        setTab('count');
+    };
+
     const tabItems = [
-        ...(canCount ? [{ key: 'count', label: t('stock.tab.count'), children: <CountTab key={refreshKey} onChanged={bump} /> }] : []),
-        ...(canView ? [{ key: 'counts', label: t('stock.tab.counts'), children: <CountsTab key={refreshKey} canReview={canReview} onChanged={bump} /> }] : []),
+        ...(canCount ? [{
+            key: 'count',
+            label: t('stock.tab.count'),
+            children: (
+                <CountTab
+                    key={`${refreshKey}-${editCountId ?? 'open'}`}
+                    editCountId={editCountId}
+                    onFinishEdit={() => { setEditCountId(null); bump(); }}
+                    onChanged={bump}
+                />
+            ),
+        }] : []),
+        ...(canView ? [{
+            key: 'counts',
+            label: t('stock.tab.counts'),
+            children: <CountsTab key={refreshKey} canReview={canReview} onCorrect={openForEdit} onChanged={bump} />,
+        }] : []),
         ...(canReview ? [{ key: 'totals', label: t('stock.tab.totals'), children: <TotalsTab key={refreshKey} /> }] : []),
         ...(canReview ? [{ key: 'products', label: t('stock.tab.products'), children: <ProductsTab key={refreshKey} /> }] : []),
     ];
@@ -125,8 +162,19 @@ const StockCount: React.FC = () => {
 
 // ---------------- Contar ----------------
 
-const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
-    const { t } = useLanguage();
+const STATUS_LABEL = (status: SaveStatus, t: (k: TranslationKey) => string): string => {
+    if (status === 'saving') return t('stock.save.saving');
+    if (status === 'offline') return t('stock.save.offline');
+    if (status === 'saved') return t('stock.save.saved');
+    return t('stock.save.dirty');
+};
+
+const CountTab: React.FC<{
+    editCountId: string | null;
+    onFinishEdit: () => void;
+    onChanged: () => void;
+}> = ({ editCountId, onFinishEdit, onChanged }) => {
+    const { t, language } = useLanguage();
     const { activeClient } = useClient();
     const { session } = useAuth();
     const { role } = useCan();
@@ -139,154 +187,123 @@ const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     const [products, setProducts] = useState<CountProduct[]>([]);
     const [count, setCount] = useState<StockCount | null>(null);
     const [values, setValues] = useState<Map<string, number>>(new Map());
-    const [, setPending] = useState<PendingChange[]>([]);
+    const [invalidIds, setInvalidIds] = useState<Set<string>>(new Set());
     const [extras, setExtras] = useState<StockCountExtra[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [query, setQuery] = useState('');
     const [onlyUncounted, setOnlyUncounted] = useState(false);
-    const [status, setStatus] = useState<'saved' | 'saving' | 'offline'>('saved');
+    const [status, setStatus] = useState<SaveStatus>('saved');
     const [extraOpen, setExtraOpen] = useState(false);
     const [extraDraft, setExtraDraft] = useState({ name: '', unit: '', qty: '', note: '' });
-    const [missingOpen, setMissingOpen] = useState<{ ids: string[]; submitting: boolean } | null>(null);
+    const [missingOpen, setMissingOpen] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    const [saveError, setSaveError] = useState<SaveQueueErrorInfo | null>(null);
 
-    const pendingRef = useRef<PendingChange[]>([]);
-    const saveTimer = useRef<number | null>(null);
-    const flushingRef = useRef(false);
+    const queueRef = useRef<SaveQueue | null>(null);
+    const loadRequestRef = useRef(0);
 
-    const persistQueue = useCallback((next: PendingChange[]) => {
-        if (!clientId || !userId || !count) return;
-        try {
-            const key = queueKey(clientId, userId, count.id);
-            if (next.length === 0) localStorage.removeItem(key);
-            else localStorage.setItem(key, JSON.stringify(next));
-        } catch { /* localStorage no disponible */ }
-    }, [clientId, userId, count]);
+    // Datos frescos para callbacks estables.
+    const countIdRef = useRef<string | null>(null);
+    countIdRef.current = count?.id ?? null;
 
-    const readQueue = useCallback((countId: string): PendingChange[] => {
-        try {
-            const raw = localStorage.getItem(queueKey(clientId, userId, countId));
-            if (!raw) return [];
-            const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed as PendingChange[] : [];
-        } catch {
-            return [];
-        }
-    }, [clientId, userId]);
-
-    // Carga inicial: productos del área, conteo abierto y sus líneas.
     const load = useCallback(async () => {
+        const requestId = ++loadRequestRef.current;
         if (!clientId) return;
         setLoading(true);
+        setLoadError(false);
         try {
-            const [allProducts, open] = await Promise.all([
-                getCountProducts(clientId, area),
-                getOpenCount(clientId, area),
+            const target = editCountId
+                ? await getStockCount(editCountId)
+                : await getOpenCount(clientId, area);
+            const effectiveArea = target?.area ?? area;
+            const [allProducts, lines, extrasRows] = await Promise.all([
+                getCountProducts(clientId, effectiveArea),
+                target ? getCountLines(target.id) : Promise.resolve([]),
+                target ? getCountExtras(target.id) : Promise.resolve([]),
             ]);
+            // Ignorá cargas tardías (área o conteo anterior).
+            if (requestId !== loadRequestRef.current) return;
+            setArea(effectiveArea);
             setProducts(allProducts);
-            setCount(open);
-            if (open) {
-                const [lines, extrasRows] = await Promise.all([
-                    getCountLines(open.id),
-                    getCountExtras(open.id),
-                ]);
-                const base = new Map<string, number>();
-                lines.forEach(line => base.set(line.product_id, line.qty));
-                // La cola local gana sobre lo del servidor (cambios sin guardar).
-                const queued = readQueue(open.id);
-                for (const change of queued) {
+            setCount(target);
+            setExtras(extrasRows);
+            const base = new Map<string, number>();
+            lines.forEach(line => base.set(line.product_id, line.qty));
+            if (target) {
+                const pending = readPending(localStorage, pendingStorageKey(clientId, userId, target.id));
+                for (const change of pending) {
                     if (change.qty === null) base.delete(change.product_id);
                     else base.set(change.product_id, change.qty);
                 }
-                setValues(base);
-                setPending(queued);
-                pendingRef.current = queued;
-                setExtras(extrasRows);
-            } else {
-                setValues(new Map());
-                setPending([]);
-                pendingRef.current = [];
-                setExtras([]);
             }
-            setStatus('saved');
+            setValues(base);
+            setInvalidIds(new Set());
         } catch (cause) {
+            if (requestId !== loadRequestRef.current) return;
             console.error(cause);
-            message.error(t('stock.errors.generic'));
+            setLoadError(true);
         } finally {
-            setLoading(false);
+            if (requestId === loadRequestRef.current) setLoading(false);
         }
-    }, [clientId, area, readQueue, t]);
+    }, [clientId, userId, area, editCountId]);
 
     useEffect(() => {
         void load();
     }, [load]);
 
-    const flush = useCallback(async () => {
-        if (flushingRef.current) return;
-        const batch = pendingRef.current;
-        if (!count || batch.length === 0) return;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-            setStatus('offline');
-            return;
-        }
-        flushingRef.current = true;
-        setStatus('saving');
-        try {
-            await saveCountLines(count.id, batch.map(change => ({
-                product_id: change.product_id,
-                qty: change.qty,
-                counted_at: change.counted_at,
-            })));
-            // Se quitan de la cola solo los que se enviaron con ese mismo valor:
-            // un valor más nuevo que haya llegado mientras tanto se conserva.
-            const sent = new Map(batch.map(change => [change.product_id, change.qty]));
-            const remaining = pendingRef.current.filter(change => {
-                const sentQty = sent.get(change.product_id);
-                return !(sent.has(change.product_id) && sentQty === change.qty);
-            });
-            pendingRef.current = remaining;
-            setPending(remaining);
-            persistQueue(remaining);
-            setStatus('saved');
-        } catch (cause) {
-            console.error(cause);
-            setStatus('offline');
-            // La cola queda en memoria y en localStorage para reintentar.
-        } finally {
-            flushingRef.current = false;
-        }
-    }, [count, persistQueue]);
-
-    const scheduleFlush = useCallback((next: PendingChange[]) => {
-        pendingRef.current = next;
-        setPending(next);
-        persistQueue(next);
-        if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-        saveTimer.current = window.setTimeout(() => { void flush(); }, 1000);
-    }, [flush, persistQueue]);
-
-    // Reintento al volver la conexión y al reabrir.
+    // Cola independiente por conteo (clientId + userId + countId).
     useEffect(() => {
-        const retry = () => { void flush(); };
-        window.addEventListener('online', retry);
-        return () => window.removeEventListener('online', retry);
-    }, [flush]);
-
-    const setProductQty = (productId: string, qty: number | null) => {
         if (!count) return;
+        const queue = new SaveQueue({
+            countId: count.id,
+            storageKey: pendingStorageKey(clientId, userId, count.id),
+            storage: localStorage,
+            send: (id, changes) => saveCountLines(id, changes).then(() => undefined),
+            onStatus: setStatus,
+            onError: setSaveError,
+        });
+        queueRef.current = queue;
+        // Reenvía lo que quedó pendiente de una sesión anterior.
+        void queue.resume();
+        return () => {
+            queueRef.current = null;
+            // Al desmontar o cambiar de conteo, los pendientes van a SU conteo.
+            queue.dispose();
+        };
+    }, [count, clientId, userId]);
+
+    const setProductQty = useCallback((productId: string, qty: number | null) => {
         setValues(prev => {
             const next = new Map(prev);
             if (qty === null) next.delete(productId);
             else next.set(productId, qty);
             return next;
         });
-        const change: PendingChange = { product_id: productId, qty, counted_at: new Date().toISOString() };
-        scheduleFlush(mergePending(pendingRef.current, [change]));
-    };
+        queueRef.current?.enqueue([{
+            product_id: productId,
+            qty,
+            counted_at: new Date().toISOString(),
+        }]);
+    }, []);
+
+    const setProductValidity = useCallback((productId: string, invalid: boolean) => {
+        setInvalidIds(prev => {
+            const has = prev.has(productId);
+            if (invalid === has) return prev;
+            const next = new Set(prev);
+            if (invalid) next.add(productId);
+            else next.delete(productId);
+            return next;
+        });
+    }, []);
 
     const countedIds = useMemo(() => new Set(values.keys()), [values]);
     const progress = useMemo(() => countProgress(products, countedIds), [products, countedIds]);
-    const groups = useMemo(() => groupCountProducts(products, t('stock.products.countLast')), [products, t]);
+    const groups = useMemo(
+        () => groupCountProducts(products, t('stock.products.countLast')),
+        [products, t]
+    );
 
     const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase();
@@ -303,9 +320,8 @@ const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     const handleStart = async () => {
         if (!clientId) return;
         try {
-            const id = await startStockCount(clientId, area);
+            await startStockCount(clientId, area);
             await load();
-            if (id) message.success(t('stock.continue'));
         } catch (cause) {
             message.error(t(stockCountError(cause).key));
         }
@@ -339,26 +355,25 @@ const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
         () => products.filter(product => product.active && !values.has(product.id)),
         [products, values]
     );
+    const invalidNames = useMemo(
+        () => products.filter(product => invalidIds.has(product.id)).map(product => product.name),
+        [products, invalidIds]
+    );
 
     const doSubmit = async (allowMissing: boolean) => {
         if (!count) return;
         setSubmitting(true);
         try {
-            const missing = await submitStockCount(count.id, allowMissing);
+            await submitStockCount(count.id, allowMissing);
             message.success(t('stock.submitted'));
-            if (missing > 0) message.info(formatTranslation(t('stock.errors.missing'), { count: missing }));
-            pendingRef.current = [];
-            persistQueue([]);
+            queueRef.current?.discard();
             setCount(null);
             setValues(new Map());
             onChanged();
         } catch (cause) {
             const info = stockCountError(cause);
-            if (info.key === 'stock.errors.missing') {
-                setMissingOpen({ ids: missingProducts.map(product => product.id), submitting: false });
-            } else {
-                message.error(t(info.key));
-            }
+            if (info.key === 'stock.errors.missing') setMissingOpen(false);
+            message.error(t(info.key));
         } finally {
             setSubmitting(false);
         }
@@ -366,69 +381,108 @@ const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
 
     const handleSubmit = async () => {
         if (!count) return;
-        // Primero vaciar la cola; si queda algo sin guardar, no se deja enviar.
-        await flush();
-        if (pendingRef.current.length > 0) {
+        // Espera el envío en curso y vacía la cola antes de seguir.
+        await queueRef.current?.flush();
+        if (queueRef.current?.hasPending() || saveError) {
             message.warning(t('stock.submitPending'));
             return;
         }
-        const anyLine = values.size > 0;
-        if (!anyLine) {
+        if (invalidIds.size > 0) {
+            message.warning(formatTranslation(t('stock.invalidBlocks'), { names: invalidNames.join(', ') }));
+            return;
+        }
+        if (values.size === 0) {
             message.warning(t('stock.submitEmpty'));
             return;
         }
         if (missingProducts.length > 0) {
-            setMissingOpen({ ids: missingProducts.map(product => product.id), submitting: false });
+            setMissingOpen(true);
             return;
         }
         await doSubmit(false);
     };
 
-    const missingNames = useMemo(() => {
-        if (!missingOpen) return [];
-        const set = new Set(missingOpen.ids);
-        return products.filter(product => set.has(product.id)).map(product => product.name);
-    }, [missingOpen, products]);
-
     if (loading) {
         return <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}><Spin size="large" /></div>;
     }
 
-    const statusLabel = status === 'saving'
-        ? t('stock.save.saving')
-        : status === 'offline'
-            ? t('stock.save.offline')
-            : t('stock.save.saved');
+    if (loadError) {
+        return (
+            <Alert
+                type="error"
+                showIcon
+                message={t('stock.loadFail')}
+                action={<Button size="small" style={{ minHeight: 36 }} onClick={() => void load()}>{t('payment.retry')}</Button>}
+            />
+        );
+    }
+
+    const isEditing = Boolean(count && count.status !== 'abierto');
+    const areaLocked = lockedArea !== null || isEditing;
 
     return (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Space wrap>
-                {!lockedArea && (
-                    <Select
-                        value={area}
-                        onChange={value => { setArea(value); }}
-                        style={{ minWidth: 160, minHeight: 44 }}
-                        aria-label={t('stock.area.label')}
-                        options={AREAS.map(a => ({ value: a, label: areaLabel(a, t) }))}
-                    />
-                )}
+                <Select
+                    value={area}
+                    onChange={value => setArea(value)}
+                    disabled={areaLocked}
+                    style={{ minWidth: 160, minHeight: 44 }}
+                    aria-label={t('stock.area.label')}
+                    options={AREAS.map(a => ({ value: a, label: a }))}
+                />
                 {!count && (
                     <Button type="primary" icon={<PlusOutlined />} style={{ minHeight: 48 }} onClick={() => void handleStart()}>
                         {t('stock.start')}
                     </Button>
                 )}
-                {count && (
+                {count && !isEditing && (
                     <>
-                        <Button icon={<SaveOutlined />} style={{ minHeight: 48 }} loading={status === 'saving'} onClick={() => void flush()}>
+                        <Button icon={<SaveOutlined />} style={{ minHeight: 48 }} loading={status === 'saving'} onClick={() => void queueRef.current?.flush()}>
                             {t('stock.saveNow')}
                         </Button>
                         <Button type="primary" loading={submitting} style={{ minHeight: 48 }} onClick={() => void handleSubmit()}>
                             {t('stock.submit')}
                         </Button>
-                        <Text type="secondary" style={{ fontSize: 13 }}>{statusLabel}</Text>
                     </>
                 )}
+                {count && isEditing && (
+                    <Button
+                        type="primary"
+                        icon={<SaveOutlined />}
+                        loading={status === 'saving'}
+                        style={{ minHeight: 48 }}
+                        onClick={() => { void queueRef.current?.flush().then(onFinishEdit); }}
+                    >
+                        {t('stock.counts.finishEdit')}
+                    </Button>
+                )}
+                <Text type="secondary" style={{ fontSize: 13 }}>{STATUS_LABEL(status, t)}</Text>
             </Space>
+
+            {saveError && (
+                <Alert
+                    type="error"
+                    showIcon
+                    message={t('stock.closed.title')}
+                    description={(
+                        <div>
+                            <div>{t('stock.closed.message')}</div>
+                            {saveError.pending.map(change => (
+                                <div key={change.product_id}>
+                                    <Text style={{ fontSize: 12 }}>
+                                        {products.find(p => p.id === change.product_id)?.name ?? change.product_id}
+                                        {change.qty === null ? ` · ${t('stock.clearCount')}` : ` · ${change.qty}`}
+                                    </Text>
+                                </div>
+                            ))}
+                            <Button size="small" danger style={{ marginTop: 8 }} onClick={() => { queueRef.current?.discard(); setSaveError(null); }}>
+                                {t('stock.closed.discard')}
+                            </Button>
+                        </div>
+                    )}
+                />
+            )}
 
             {count && (
                 <div style={{ position: 'sticky', top: 0, zIndex: 5, background: 'var(--ant-color-bg-container, #fff)', padding: '8px 0' }}>
@@ -460,12 +514,18 @@ const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                         </Button>
                     </Space>
 
+                    {invalidIds.size > 0 && (
+                        <Alert type="warning" showIcon message={formatTranslation(t('stock.invalidBlocks'), { names: invalidNames.join(', ') })} />
+                    )}
+
                     {extras.length > 0 && (
                         <Card size="small" title={t('stock.extra.list')}>
                             <Space direction="vertical" size={4} style={{ width: '100%' }}>
                                 {extras.map(extra => (
                                     <div key={extra.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                                        <Text style={{ fontSize: 13 }}>{extra.name} · {extra.qty} {extra.unit}</Text>
+                                        <Text style={{ fontSize: 13 }}>
+                                            {extra.name} · {formatQtyNumber(extra.qty, language)} {extra.unit}
+                                        </Text>
                                         <Button size="small" danger style={{ minHeight: 32 }} onClick={() => void handleDeleteExtra(extra.id)}>
                                             {t('stock.extra.delete')}
                                         </Button>
@@ -486,7 +546,9 @@ const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                                         key={product.id}
                                         product={product}
                                         qty={values.has(product.id) ? values.get(product.id)! : null}
-                                        onChange={qty => setProductQty(product.id, qty)}
+                                        language={language}
+                                        onChange={setProductQty}
+                                        onValidity={setProductValidity}
                                     />
                                 ))}
                             </Space>
@@ -512,61 +574,82 @@ const CountTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
             </Modal>
 
             <Modal
-                open={missingOpen !== null}
+                open={missingOpen}
                 title={t('stock.missingTitle')}
-                onOk={() => { setMissingOpen(m => (m ? { ...m, submitting: true } : m)); void doSubmit(true); }}
-                onCancel={() => setMissingOpen(null)}
+                onOk={() => void doSubmit(true)}
+                onCancel={() => setMissingOpen(false)}
                 okText={t('stock.submit')}
                 okButtonProps={{ loading: submitting }}
                 cancelText={t('sales.history.close')}
             >
                 <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                    <Text>{formatTranslation(t('stock.submitMissing'), { count: missingNames.length })}</Text>
-                    {missingNames.map(name => <Text key={name} type="secondary" style={{ fontSize: 13 }}>• {name}</Text>)}
+                    <Text>{formatTranslation(t('stock.submitMissing'), { count: missingProducts.length })}</Text>
+                    {missingProducts.map(product => <Text key={product.id} type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text>)}
                 </Space>
             </Modal>
         </Space>
     );
 };
 
-// ---------------- Fila de producto ----------------
+// ---------------- Fila de producto (memorizada) ----------------
 
-const ProductRow: React.FC<{
+interface ProductRowProps {
     product: CountProduct;
     qty: number | null;
-    onChange: (qty: number | null) => void;
-}> = ({ product, qty, onChange }) => {
+    language: 'en' | 'es';
+    onChange: (productId: string, qty: number | null) => void;
+    onValidity: (productId: string, invalid: boolean) => void;
+}
+
+const ProductRowBase: React.FC<ProductRowProps> = ({
+    product, qty, language, onChange, onValidity,
+}) => {
     const { t } = useLanguage();
-    // El texto del campo sigue al valor; los botones de −/+/"No hay"/"Sin contar"
-    // lo actualizan a la par (sin efecto que re-sincronice).
     const [text, setText] = useState(qty === null ? '' : String(qty));
     const [invalid, setInvalid] = useState(false);
 
     const state = qtyState(qty, product.min_qty, product.max_qty);
     const color = state === 'low' ? '#DC2626' : state === 'high' ? '#D97706' : state === 'empty' ? '#6B7280' : '#111827';
 
-    const commit = (raw: string) => {
+    const reportValidity = (isInvalid: boolean) => {
+        setInvalid(isInvalid);
+        onValidity(product.id, isInvalid);
+    };
+
+    const handleText = (raw: string) => {
+        setText(raw);
         const parsed = parseCountQty(raw);
+        reportValidity(parsed.status === 'invalid');
+    };
+
+    const commit = () => {
+        const parsed = parseCountQty(text);
         if (parsed.status === 'empty') {
-            setInvalid(false);
-            onChange(null);
+            reportValidity(false);
+            // Salir sin cambios no guarda nada.
+            if (qty !== null) onChange(product.id, null);
             return;
         }
         if (parsed.status === 'invalid') {
-            setInvalid(true);
+            reportValidity(true);
             return;
         }
-        setInvalid(false);
-        setText(String(parsed.value));
-        onChange(parsed.value);
+        reportValidity(false);
+        if (!quantitiesEqual(qty, parsed.value)) onChange(product.id, parsed.value);
     };
 
     const bump = (delta: number) => {
         const base = qty ?? 0;
         const next = round2(Math.max(0, base + delta * product.step));
         setText(String(next));
-        setInvalid(false);
-        onChange(next);
+        reportValidity(false);
+        onChange(product.id, next);
+    };
+
+    const setValue = (value: number | null) => {
+        setText(value === null ? '' : String(value));
+        reportValidity(false);
+        onChange(product.id, value);
     };
 
     return (
@@ -586,27 +669,25 @@ const ProductRow: React.FC<{
                         <Button style={{ minWidth: 44, minHeight: 44 }} icon={<MinusOutlined />} onClick={() => bump(-1)} aria-label="-" />
                         <Input
                             value={text}
-                            onChange={e => { setText(e.target.value); }}
-                            onBlur={() => commit(text)}
-                            onPressEnter={() => commit(text)}
+                            onChange={e => handleText(e.target.value)}
+                            onBlur={commit}
+                            onPressEnter={commit}
                             style={{ width: 96, minHeight: 44, textAlign: 'center', color, borderColor: invalid ? '#DC2626' : undefined }}
                             inputMode="decimal"
                             aria-label={product.name}
                         />
                         <Button style={{ minWidth: 44, minHeight: 44 }} icon={<PlusOutlined />} onClick={() => bump(1)} aria-label="+" />
                     </Space.Compact>
-                    {invalid && (
-                        <div><Text type="danger" style={{ fontSize: 12 }}>{t('stock.errors.lines')}</Text></div>
-                    )}
+                    {invalid && <div><Text type="danger" style={{ fontSize: 12 }}>{t('stock.errors.lines')}</Text></div>}
                 </Col>
                 <Col xs={24} md={6} style={{ textAlign: 'right' }}>
                     <Space wrap size={[6, 6]}>
                         <Tag color={state === 'low' ? 'red' : state === 'high' ? 'orange' : state === 'empty' ? 'default' : 'green'}>
-                            {qty === null ? t('stock.uncounted') : `${qty} ${product.count_unit}`}
+                            {qty === null ? t('stock.uncounted') : `${formatQtyNumber(qty, language)} ${product.count_unit}`}
                         </Tag>
-                        <Button size="small" style={{ minHeight: 36 }} onClick={() => { setText('0'); setInvalid(false); onChange(0); }}>{t('stock.noItem')}</Button>
+                        <Button size="small" style={{ minHeight: 36 }} onClick={() => setValue(0)}>{t('stock.noItem')}</Button>
                         {qty !== null && (
-                            <Button size="small" style={{ minHeight: 36 }} onClick={() => { setText(''); setInvalid(false); onChange(null); }}>{t('stock.clearCount')}</Button>
+                            <Button size="small" style={{ minHeight: 36 }} onClick={() => setValue(null)}>{t('stock.clearCount')}</Button>
                         )}
                     </Space>
                 </Col>
@@ -615,9 +696,30 @@ const ProductRow: React.FC<{
     );
 };
 
+const ProductRow = memo(ProductRowBase, (prev, next) =>
+    prev.product === next.product
+    && prev.qty === next.qty
+    && prev.language === next.language
+    && prev.onChange === next.onChange
+    && prev.onValidity === next.onValidity
+);
+
 // ---------------- Conteos ----------------
 
-const CountsTab: React.FC<{ canReview: boolean; onChanged: () => void }> = ({ canReview, onChanged }) => {
+interface CountDetail {
+    count: StockCount;
+    lines: { product_id: string; name: string; count_unit: string; qty: number; invu_qty: number }[];
+    extras: StockCountExtra[];
+    uncounted: CountProduct[];
+    orderRows: StockOrderRow[];
+    orderError: boolean;
+}
+
+const CountsTab: React.FC<{
+    canReview: boolean;
+    onCorrect: (count: StockCount) => void;
+    onChanged: () => void;
+}> = ({ canReview, onCorrect, onChanged }) => {
     const { t, language } = useLanguage();
     const { activeClient } = useClient();
     const { session } = useAuth();
@@ -627,24 +729,19 @@ const CountsTab: React.FC<{ canReview: boolean; onChanged: () => void }> = ({ ca
 
     const [counts, setCounts] = useState<StockCount[]>([]);
     const [loading, setLoading] = useState(true);
-    const [detail, setDetail] = useState<StockCount | null>(null);
-    const [lines, setLines] = useState<{ product_id: string; qty: number; invu_qty: number; name: string; count_unit: string }[]>([]);
-    const [orderRows, setOrderRows] = useState<StockOrderRow[]>([]);
-    const [productsById, setProductsById] = useState<Map<string, CountProduct>>(new Map());
-    const [action, setAction] = useState<{ count: StockCount; kind: ReviewAction | 'correct' } | null>(null);
+    const [detail, setDetail] = useState<CountDetail | null>(null);
+    const [action, setAction] = useState<{ count: StockCount; kind: 'revisar' | 'reabrir' | 'anular' | 'correct' } | null>(null);
     const [reason, setReason] = useState('');
     const [acting, setActing] = useState(false);
+    const detailRequestRef = useRef(0);
 
     const load = useCallback(async () => {
         if (!clientId) return;
         setLoading(true);
         try {
-            const [rows, allProducts] = await Promise.all([getStockCounts(clientId), getCountProducts(clientId)]);
-            setCounts(rows);
-            setProductsById(new Map(allProducts.map(p => [p.id, p])));
+            setCounts(await getStockCounts(clientId));
         } catch (cause) {
-            console.error(cause);
-            message.error(t('stock.errors.generic'));
+            message.error(t(stockCountError(cause).key));
         } finally {
             setLoading(false);
         }
@@ -653,35 +750,48 @@ const CountsTab: React.FC<{ canReview: boolean; onChanged: () => void }> = ({ ca
     useEffect(() => { void load(); }, [load]);
 
     const openDetail = async (count: StockCount) => {
-        setDetail(count);
+        const requestId = ++detailRequestRef.current;
+        setDetail({ count, lines: [], extras: [], uncounted: [], orderRows: [], orderError: false });
         try {
-            const [lineRows, order] = await Promise.all([
+            const [lineRows, extrasRows, products, orderRows] = await Promise.all([
                 getCountLines(count.id),
-                getStockOrderList(count.id).catch(() => [] as StockOrderRow[]),
+                getCountExtras(count.id),
+                getCountProducts(clientId, count.area),
+                getStockOrderList(count.id).then(rows => ({ rows, error: false })).catch(() => ({ rows: [], error: true })),
             ]);
-            setLines(lineRows.map(line => {
-                const product = productsById.get(line.product_id);
-                return {
-                    product_id: line.product_id,
-                    qty: line.qty,
-                    invu_qty: line.invu_qty,
-                    name: product?.name ?? line.product_id,
-                    count_unit: product?.count_unit ?? '',
-                };
-            }));
-            setOrderRows(order);
+            if (requestId !== detailRequestRef.current) return;
+            const countedIds = new Set(lineRows.map(line => line.product_id));
+            const byId = new Map(products.map(product => [product.id, product]));
+            setDetail({
+                count,
+                lines: lineRows.map(line => {
+                    const product = byId.get(line.product_id);
+                    return {
+                        product_id: line.product_id,
+                        name: product?.name ?? line.product_id,
+                        count_unit: product?.count_unit ?? '',
+                        qty: line.qty,
+                        invu_qty: line.invu_qty,
+                    };
+                }),
+                extras: extrasRows,
+                uncounted: products.filter(product => product.active && !countedIds.has(product.id)),
+                orderRows: orderRows.rows,
+                orderError: orderRows.error,
+            });
         } catch (cause) {
+            if (requestId !== detailRequestRef.current) return;
             message.error(t(stockCountError(cause).key));
+            setDetail(null);
         }
     };
 
     const runAction = async () => {
-        if (!action) return;
-        const needsReason = action.kind !== 'revisar';
-        if (needsReason && !reason.trim()) return;
+        if (!action || action.kind === 'correct') return;
+        if (action.kind !== 'revisar' && !reason.trim()) return;
         setActing(true);
         try {
-            await reviewStockCount(action.count.id, action.kind as ReviewAction, reason.trim());
+            await reviewStockCount(action.count.id, action.kind, reason.trim());
             message.success(
                 action.kind === 'revisar' ? t('stock.counts.reviewed')
                     : action.kind === 'reabrir' ? t('stock.counts.reopened')
@@ -699,10 +809,10 @@ const CountsTab: React.FC<{ canReview: boolean; onChanged: () => void }> = ({ ca
         }
     };
 
-    const copyOrder = async (count: StockCount) => {
+    const copyOrder = async () => {
+        if (!detail || detail.orderError || detail.orderRows.length === 0) return;
         try {
-            const rows = detail?.id === count.id ? orderRows : await getStockOrderList(count.id);
-            await navigator.clipboard.writeText(formatOrderListText(rows, {
+            await navigator.clipboard.writeText(formatOrderListText(detail.orderRows, {
                 title: t('stock.counts.orderList'),
                 orderVerb: t('stock.counts.orderVerb'),
             }));
@@ -714,15 +824,11 @@ const CountsTab: React.FC<{ canReview: boolean; onChanged: () => void }> = ({ ca
 
     const columns: ColumnsType<StockCount> = [
         { title: t('stock.counts.day'), key: 'day', render: (_, c) => <Text style={{ fontSize: 13 }}>{formatDateLabel(c.count_day, language)}</Text> },
-        { title: t('stock.counts.area'), key: 'area', render: (_, c) => <Text style={{ fontSize: 13 }}>{areaLabel(c.area, t)}</Text> },
+        { title: t('stock.counts.area'), key: 'area', render: (_, c) => <Text style={{ fontSize: 13 }}>{c.area}</Text> },
         { title: t('stock.counts.status'), key: 'status', render: (_, c) => <Tag color={STATUS_TAG[c.status]}>{t(`stock.status.${c.status}` as TranslationKey)}</Tag> },
         { title: t('stock.counts.submittedBy'), key: 'submitted', render: (_, c) => <Text style={{ fontSize: 13 }}>{c.submitted_by_name || '—'}</Text> },
         { title: t('stock.counts.missing'), key: 'missing', align: 'right', render: (_, c) => <Text style={{ fontSize: 13 }}>{c.missing}</Text> },
-        {
-            title: '', key: 'actions', render: (_, c) => (
-                <Button size="small" style={{ minHeight: 32 }} onClick={() => void openDetail(c)}>{t('stock.counts.detail')}</Button>
-            ),
-        },
+        { title: '', key: 'actions', render: (_, c) => <Button size="small" style={{ minHeight: 32 }} onClick={() => void openDetail(c)}>{t('stock.counts.detail')}</Button> },
     ];
 
     return (
@@ -739,72 +845,126 @@ const CountsTab: React.FC<{ canReview: boolean; onChanged: () => void }> = ({ ca
 
             <Modal
                 open={detail !== null}
-                title={detail ? `${formatDateLabel(detail.count_day, language)} · ${areaLabel(detail.area, t)}` : ''}
+                title={detail ? `${formatDateLabel(detail.count.count_day, language)} · ${detail.count.area}` : ''}
                 footer={null}
-                width={720}
-                onCancel={() => setDetail(null)}
+                width={760}
+                onCancel={() => { detailRequestRef.current += 1; setDetail(null); }}
                 destroyOnHidden
             >
                 {detail && (
                     <Space direction="vertical" size={12} style={{ width: '100%' }}>
                         <Space wrap>
-                            <Tag color={STATUS_TAG[detail.status]}>{t(`stock.status.${detail.status}` as TranslationKey)}</Tag>
-                            <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.counts.submittedBy')}: {detail.submitted_by_name || '—'}</Text>
-                            <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.counts.missing')}: {detail.missing}</Text>
-                            <Button size="small" style={{ minHeight: 32 }} onClick={() => void copyOrder(detail)}>{t('stock.counts.copy')}</Button>
+                            <Tag color={STATUS_TAG[detail.count.status]}>{t(`stock.status.${detail.count.status}` as TranslationKey)}</Tag>
+                            <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.counts.submittedBy')}: {detail.count.submitted_by_name || '—'}</Text>
+                            <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.counts.missing')}: {detail.count.missing}</Text>
                         </Space>
 
-                        {detail.log && (
+                        {detail.count.log && (
                             <Card size="small" title={t('stock.counts.log')}>
-                                {detail.log.split('\n').map((line, index) => (
+                                {detail.count.log.split('\n').map((line, index) => (
                                     <div key={index}><Text style={{ fontSize: 12 }}>{line}</Text></div>
                                 ))}
                             </Card>
                         )}
 
-                        {lines.length === 0 ? (
+                        {detail.lines.length === 0 ? (
                             <Text type="secondary">{t('stock.counts.emptyLines')}</Text>
                         ) : (
                             <Table
                                 rowKey="product_id"
                                 size="small"
                                 pagination={{ pageSize: 15, size: 'small', hideOnSinglePage: true }}
-                                dataSource={lines}
+                                dataSource={detail.lines}
                                 columns={[
                                     { title: t('stock.counts.counted'), key: 'name', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.name}</Text> },
-                                    { title: t('stock.counts.invu'), key: 'invu', align: 'right', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.qty} {row.count_unit} → {row.invu_qty}</Text> },
+                                    { title: t('stock.counts.invu'), key: 'invu', align: 'right', render: (_, row) => <Text style={{ fontSize: 13 }}>{formatQtyNumber(row.qty, language)} {row.count_unit} → {formatQtyNumber(row.invu_qty, language)}</Text> },
                                 ]}
                             />
                         )}
 
+                        {detail.extras.length > 0 && (
+                            <div>
+                                <Text strong style={{ fontSize: 13 }}>{t('stock.counts.extrasTitle')}</Text>
+                                {detail.extras.map(extra => (
+                                    <div key={extra.id}><Text style={{ fontSize: 13 }}>• {extra.name} · {formatQtyNumber(extra.qty, language)} {extra.unit}</Text></div>
+                                ))}
+                            </div>
+                        )}
+
+                        {detail.uncounted.length > 0 && (
+                            <div>
+                                <Text strong style={{ fontSize: 13 }}>{t('stock.counts.uncountedTitle')}</Text>
+                                {detail.uncounted.map(product => (
+                                    <div key={product.id}><Text type="secondary" style={{ fontSize: 13 }}>• {product.name}</Text></div>
+                                ))}
+                            </div>
+                        )}
+
+                        <Row justify="space-between" align="middle" gutter={[8, 8]}>
+                            <Col>
+                                <Text strong style={{ fontSize: 13 }}>{t('stock.counts.orderList')}</Text>
+                            </Col>
+                            <Col>
+                                <Button
+                                    size="small"
+                                    style={{ minHeight: 36 }}
+                                    disabled={detail.orderError || detail.orderRows.length === 0}
+                                    onClick={() => void copyOrder()}
+                                >
+                                    {t('stock.counts.copy')}
+                                </Button>
+                            </Col>
+                        </Row>
+                        {detail.orderError ? (
+                            <Alert type="error" showIcon message={t('stock.counts.orderFail')} />
+                        ) : detail.orderRows.length === 0 ? (
+                            <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.counts.orderList')}</Text>
+                        ) : (
+                            <Table<StockOrderRow>
+                                rowKey="product_id"
+                                size="small"
+                                pagination={false}
+                                dataSource={detail.orderRows}
+                                columns={[
+                                    { title: t('stock.products.section'), key: 'section', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.section}</Text> },
+                                    { title: t('stock.totals.product'), key: 'name', render: (_, row) => <Text style={{ fontSize: 13 }}>{row.name}</Text> },
+                                    { title: t('stock.counts.counted'), key: 'qty', align: 'right', render: (_, row) => <Text style={{ fontSize: 13 }}>{formatQtyNumber(row.qty, language)} {row.count_unit}</Text> },
+                                    { title: t('stock.counts.orderVerb'), key: 'to_order', align: 'right', render: (_, row) => <Text strong style={{ fontSize: 13 }}>{formatQtyNumber(row.to_order, language)} {row.count_unit}</Text> },
+                                ]}
+                            />
+                        )}
+                        {detail.uncounted.length > 0 && (
+                            <Text type="warning" style={{ fontSize: 12 }}>{t('stock.counts.orderMissing')}</Text>
+                        )}
+
                         {canReview && (
                             <Space wrap>
-                                {detail.status === 'enviado' && (
+                                {detail.count.status === 'enviado' && (
                                     <Button
                                         type="primary"
-                                        disabled={detail.submitted_by === userId}
+                                        disabled={detail.count.submitted_by === userId}
                                         style={{ minHeight: 44 }}
-                                        onClick={() => { setAction({ count: detail, kind: 'revisar' }); setReason(''); }}
+                                        onClick={() => { onCorrect(detail.count); detailRequestRef.current += 1; setDetail(null); }}
                                     >
+                                        {t('stock.counts.correct')}
+                                    </Button>
+                                )}
+                                {detail.count.status === 'enviado' && (
+                                    <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'revisar' }); setReason(''); }}>
                                         {t('stock.counts.review')}
                                     </Button>
                                 )}
-                                {(detail.status === 'enviado' || detail.status === 'revisado') && (
-                                    <>
-                                        <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail, kind: 'correct' }); setReason(''); }}>
-                                            {t('stock.counts.correct')}
-                                        </Button>
-                                        <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail, kind: 'reabrir' }); setReason(''); }}>
-                                            {t('stock.counts.reopen')}
-                                        </Button>
-                                    </>
+                                {resolveCorrectionAction(detail.count.status) === 'reopen' && (
+                                    <Button style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'reabrir' }); setReason(''); }}>
+                                        {t('stock.counts.reopen')}
+                                    </Button>
                                 )}
-                                {detail.status !== 'anulado' && (
-                                    <Button danger style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail, kind: 'anular' }); setReason(''); }}>
+                                {detail.count.status !== 'anulado' && (
+                                    <Button danger style={{ minHeight: 44 }} onClick={() => { setAction({ count: detail.count, kind: 'anular' }); setReason(''); }}>
                                         {t('stock.counts.void')}
                                     </Button>
                                 )}
-                                {detail.status === 'enviado' && detail.submitted_by === userId && (
+                                {detail.count.status === 'enviado' && detail.count.submitted_by === userId && (
                                     <Text type="warning" style={{ fontSize: 13 }}>{t('stock.counts.ownReview')}</Text>
                                 )}
                             </Space>
@@ -815,14 +975,16 @@ const CountsTab: React.FC<{ canReview: boolean; onChanged: () => void }> = ({ ca
 
             <Modal
                 open={action !== null}
-                title={action?.kind === 'correct' ? t('stock.counts.correct') : t(`stock.counts.${action?.kind}` as TranslationKey)}
+                title={action ? t(REVIEW_ACTION_LABEL[action.kind as 'revisar' | 'reabrir' | 'anular']) : ''}
                 onOk={() => void runAction()}
                 onCancel={() => setAction(null)}
-                okText={action?.kind === 'correct' ? t('stock.counts.correcting') : t('stock.counts.review')}
+                okText={action ? t(REVIEW_ACTION_LABEL[action.kind as 'revisar' | 'reabrir' | 'anular']) : ''}
                 okButtonProps={{ disabled: action?.kind !== 'revisar' && !reason.trim(), loading: acting }}
                 cancelText={t('sales.history.close')}
             >
-                <Text strong style={{ display: 'block', marginBottom: 6 }}>{t('stock.counts.reason')} *</Text>
+                <Text strong style={{ display: 'block', marginBottom: 6 }}>
+                    {t('stock.counts.reason')}{action?.kind !== 'revisar' ? ' *' : ''}
+                </Text>
                 <Input.TextArea rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={300} autoFocus />
             </Modal>
         </Space>
@@ -839,27 +1001,38 @@ const TotalsTab: React.FC = () => {
     const [selected, setSelected] = useState<string[]>([]);
     const [rows, setRows] = useState<StockCountTotalRow[]>([]);
     const [loading, setLoading] = useState(false);
+    const requestRef = useRef(0);
 
     useEffect(() => {
         if (!clientId) return;
-        void getStockCounts(clientId).then(setCounts).catch(() => setCounts([]));
+        void getStockCounts(clientId)
+            .then(all => setCounts(all.filter(c => c.status === 'enviado' || c.status === 'revisado')))
+            .catch(() => setCounts([]));
     }, [clientId]);
 
     const load = useCallback(async () => {
+        const requestId = ++requestRef.current;
         if (selected.length === 0) { setRows([]); return; }
         setLoading(true);
         try {
-            setRows(await getStockCountTotals(selected));
+            const result = await getStockCountTotals(selected);
+            if (requestId !== requestRef.current) return;
+            setRows(result);
         } catch (cause) {
+            if (requestId !== requestRef.current) return;
             message.error(t(stockCountError(cause).key));
             setRows([]);
         } finally {
-            setLoading(false);
+            if (requestId === requestRef.current) setLoading(false);
         }
     }, [selected, t]);
 
     useEffect(() => { void load(); }, [load]);
 
+    const noCostCount = useMemo(
+        () => rows.filter(row => row.unit_cost === null || row.unit_cost === 0).length,
+        [rows]
+    );
     const total = useMemo(
         () => round2(rows.reduce((sum, row) => sum + (row.value ?? 0), 0)),
         [rows]
@@ -876,17 +1049,17 @@ const TotalsTab: React.FC = () => {
                 </span>
             ),
         },
-        { title: t('stock.totals.qty'), key: 'qty', align: 'right', render: (_, r) => <Text style={{ fontSize: 13 }}>{r.invu_qty} {r.invu_unit}</Text> },
+        { title: t('stock.totals.qty'), key: 'qty', align: 'right', render: (_, r) => <Text style={{ fontSize: 13 }}>{formatQtyNumber(r.invu_qty, language)} {r.invu_unit}</Text> },
         { title: t('stock.totals.areas'), key: 'areas', render: (_, r) => <Text style={{ fontSize: 13 }}>{r.areas}</Text> },
         {
             title: t('stock.totals.cost'), key: 'cost', align: 'right',
-            render: (_, r) => r.unit_cost === null
+            render: (_, r) => (r.unit_cost === null || r.unit_cost === 0)
                 ? <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.totals.noCost')}</Text>
                 : <Text style={{ fontSize: 13 }}>{money(r.unit_cost, language)}</Text>,
         },
         {
             title: t('stock.totals.value'), key: 'value', align: 'right',
-            render: (_, r) => r.value === null
+            render: (_, r) => (r.value === null || r.value === 0)
                 ? <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.totals.noCost')}</Text>
                 : <Text strong style={{ fontSize: 13 }}>{money(r.value, language)}</Text>,
         },
@@ -900,12 +1073,17 @@ const TotalsTab: React.FC = () => {
                 value={selected}
                 onChange={setSelected}
                 placeholder={t('stock.totals.pick')}
-                style={{ minWidth: 320, minHeight: 44 }}
-                options={counts.map(c => ({
-                    value: c.id,
-                    label: `${formatDateLabel(c.count_day, language)} · ${areaLabel(c.area, t)} · ${t(`stock.status.${c.status}` as TranslationKey)}`,
-                }))}
+                style={{ minWidth: 340, minHeight: 44 }}
+                options={counts.map(c => {
+                    const areaTaken = selected.some(id => id !== c.id && counts.find(x => x.id === id)?.area === c.area);
+                    return {
+                        value: c.id,
+                        label: `${formatDateLabel(c.count_day, language)} · ${c.area} · ${t(`stock.status.${c.status}` as TranslationKey)}`,
+                        disabled: areaTaken,
+                    };
+                })}
             />
+            {selected.length > 0 && <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.totals.onePerArea')}</Text>}
             {selected.length === 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.totals.none')} />
             ) : (
@@ -919,7 +1097,14 @@ const TotalsTab: React.FC = () => {
                         pagination={{ pageSize: 15, size: 'small', hideOnSinglePage: true }}
                         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.totals.empty')} /> }}
                     />
-                    <Text strong>{t('stock.totals.total')}: {money(total, language)}</Text>
+                    <Space wrap>
+                        <Text strong>{t('stock.totals.total')}: {money(total, language)}</Text>
+                        {noCostCount > 0 && (
+                            <Text type="secondary" style={{ fontSize: 13 }}>
+                                {formatTranslation(t('stock.totals.noCostCount'), { count: noCostCount })}
+                            </Text>
+                        )}
+                    </Space>
                 </>
             )}
         </Space>
@@ -928,7 +1113,26 @@ const TotalsTab: React.FC = () => {
 
 // ---------------- Productos ----------------
 
-const emptyProduct = (area: CountArea): CountProductInput => ({
+interface ProductFormValues {
+    area: CountArea;
+    section: string;
+    sort_order: number;
+    name: string;
+    count_unit: string;
+    invu_code: string;
+    invu_name: string;
+    invu_unit: InvuUnit;
+    factor: number;
+    step: number;
+    min_qty: number | null;
+    max_qty: number | null;
+    shared: boolean;
+    count_last: boolean;
+    active: boolean;
+    note: string;
+}
+
+const emptyProduct = (area: CountArea): ProductFormValues => ({
     area,
     section: '',
     sort_order: 0,
@@ -955,8 +1159,9 @@ const ProductsTab: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [query, setQuery] = useState('');
     const [editing, setEditing] = useState<CountProduct | null>(null);
-    const [draft, setDraft] = useState<CountProductInput>(emptyProduct('Cocina'));
+    const [drawerOpen, setDrawerOpen] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [form] = Form.useForm<ProductFormValues>();
 
     const load = useCallback(async () => {
         if (!clientId) return;
@@ -979,30 +1184,30 @@ const ProductsTab: React.FC = () => {
 
     const openNew = () => {
         setEditing(null);
-        setDraft(emptyProduct('Cocina'));
+        form.setFieldsValue(emptyProduct('Cocina'));
+        setDrawerOpen(true);
     };
 
     const openEdit = (product: CountProduct) => {
         setEditing(product);
-        setDraft({
-            area: product.area, section: product.section, sort_order: product.sort_order, name: product.name,
-            count_unit: product.count_unit, invu_code: product.invu_code, invu_name: product.invu_name,
-            invu_unit: product.invu_unit, factor: product.factor, step: product.step, min_qty: product.min_qty,
-            max_qty: product.max_qty, shared: product.shared, count_last: product.count_last, active: product.active, note: product.note,
-        });
+        form.setFieldsValue({ ...product });
+        setDrawerOpen(true);
     };
 
     const save = async () => {
-        if (!draft.name.trim() || !draft.count_unit.trim() || draft.factor <= 0 || saving) return;
+        const values = await form.validateFields();
+        if (saving) return;
         setSaving(true);
         try {
-            if (editing) await updateCountProduct(editing.id, draft);
-            else await createCountProduct(clientId, draft);
+            const input: CountProductInput = values;
+            if (editing) await updateCountProduct(editing.id, input);
+            else await createCountProduct(clientId, input);
             message.success(t('stock.products.saved'));
+            setDrawerOpen(false);
             setEditing(null);
-            setDraft(emptyProduct('Cocina'));
             await load();
         } catch (cause) {
+            if (cause instanceof Error && cause.message.includes('required')) return;
             message.error(t(stockCountError(cause).key));
         } finally {
             setSaving(false);
@@ -1011,62 +1216,27 @@ const ProductsTab: React.FC = () => {
 
     const columns: ColumnsType<CountProduct> = [
         { title: t('stock.products.name'), key: 'name', render: (_, p) => <Text style={{ fontSize: 13 }}>{p.name}</Text> },
-        { title: t('stock.counts.area'), key: 'area', render: (_, p) => <Text style={{ fontSize: 13 }}>{areaLabel(p.area, t)}</Text> },
+        { title: t('stock.counts.area'), key: 'area', render: (_, p) => <Text style={{ fontSize: 13 }}>{p.area}</Text> },
         { title: t('stock.products.section'), key: 'section', render: (_, p) => <Text style={{ fontSize: 13 }}>{p.section}</Text> },
         { title: t('stock.products.invuCode'), key: 'code', render: (_, p) => <Text style={{ fontSize: 13 }}>{p.invu_code || '—'}</Text> },
         { title: t('stock.products.factor'), key: 'factor', align: 'right', render: (_, p) => <Text style={{ fontSize: 13 }}>{p.factor}</Text> },
         {
-            title: t('stock.products.active'), key: 'active', render: (_, p) => (
-                <Tag color={p.active ? 'green' : 'default'}>{p.active ? t('stock.products.active') : t('stock.products.inactive')}</Tag>
-            ),
+            title: t('stock.products.active'), key: 'active',
+            render: (_, p) => <Tag color={p.active ? 'green' : 'default'}>{p.active ? t('stock.products.active') : t('stock.products.inactive')}</Tag>,
         },
         { title: '', key: 'actions', render: (_, p) => <Button size="small" style={{ minHeight: 32 }} onClick={() => openEdit(p)}>{t('stock.products.edit')}</Button> },
     ];
+
+    const label = (text: string) => <Text strong style={{ fontSize: 13 }}>{text}</Text>;
 
     return (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Alert type="info" showIcon message={t('stock.products.factorHelp')} />
             <Text type="secondary" style={{ fontSize: 12 }}>{t('stock.products.noDelete')}</Text>
-            <Row gutter={[12, 12]}>
-                <Col xs={24} md={18}>
-                    <Row gutter={[8, 8]}>
-                        <Col xs={12} md={8}><Input {...inputProps} value={draft.name} onChange={e => setDraft(p => ({ ...p, name: e.target.value }))} placeholder={t('stock.products.name')} maxLength={160} /></Col>
-                        <Col xs={12} md={4}>
-                            <Select value={draft.area} onChange={v => setDraft(p => ({ ...p, area: v }))} style={{ width: '100%', minHeight: 44 }} options={AREAS.map(a => ({ value: a, label: areaLabel(a, t) }))} />
-                        </Col>
-                        <Col xs={12} md={6}><Input {...inputProps} value={draft.section} onChange={e => setDraft(p => ({ ...p, section: e.target.value }))} placeholder={t('stock.products.section')} maxLength={80} /></Col>
-                        <Col xs={12} md={6}><Input {...inputProps} value={draft.count_unit} onChange={e => setDraft(p => ({ ...p, count_unit: e.target.value }))} placeholder={t('stock.products.countUnit')} maxLength={40} /></Col>
-                        <Col xs={12} md={8}><Input {...inputProps} value={draft.invu_code} onChange={e => setDraft(p => ({ ...p, invu_code: e.target.value }))} placeholder={t('stock.products.invuCode')} maxLength={60} /></Col>
-                        <Col xs={12} md={8}><Input {...inputProps} value={draft.invu_name} onChange={e => setDraft(p => ({ ...p, invu_name: e.target.value }))} placeholder={t('stock.products.invuName')} maxLength={160} /></Col>
-                        <Col xs={12} md={8}>
-                            <Select value={draft.invu_unit} onChange={v => setDraft(p => ({ ...p, invu_unit: v }))} style={{ width: '100%', minHeight: 44 }} options={INVU_UNITS.map(u => ({ value: u, label: u }))} />
-                        </Col>
-                        <Col xs={8} md={4}><InputNumber {...inputProps} style={{ width: '100%', minHeight: 44 }} value={draft.factor} onChange={v => setDraft(p => ({ ...p, factor: v ?? 0 }))} placeholder={t('stock.products.factor')} min={0} /></Col>
-                        <Col xs={8} md={4}><InputNumber {...inputProps} style={{ width: '100%', minHeight: 44 }} value={draft.step} onChange={v => setDraft(p => ({ ...p, step: v ?? 1 }))} placeholder={t('stock.products.step')} min={0} /></Col>
-                        <Col xs={8} md={4}><InputNumber {...inputProps} style={{ width: '100%', minHeight: 44 }} value={draft.min_qty} onChange={v => setDraft(p => ({ ...p, min_qty: v }))} placeholder={t('stock.products.min')} min={0} /></Col>
-                        <Col xs={8} md={4}><InputNumber {...inputProps} style={{ width: '100%', minHeight: 44 }} value={draft.max_qty} onChange={v => setDraft(p => ({ ...p, max_qty: v }))} placeholder={t('stock.products.max')} min={0} /></Col>
-                        <Col xs={8} md={4}><InputNumber {...inputProps} style={{ width: '100%', minHeight: 44 }} value={draft.sort_order} onChange={v => setDraft(p => ({ ...p, sort_order: v ?? 0 }))} placeholder={t('stock.products.sortOrder')} /></Col>
-                        <Col xs={24} md={12}>
-                            <Space wrap>
-                                <Switch checked={draft.shared} onChange={v => setDraft(p => ({ ...p, shared: v }))} /> <Text style={{ fontSize: 13 }}>{t('stock.products.shared')}</Text>
-                                <Switch checked={draft.count_last} onChange={v => setDraft(p => ({ ...p, count_last: v }))} /> <Text style={{ fontSize: 13 }}>{t('stock.products.countLast')}</Text>
-                                <Switch checked={draft.active} onChange={v => setDraft(p => ({ ...p, active: v }))} /> <Text style={{ fontSize: 13 }}>{t('stock.products.active')}</Text>
-                            </Space>
-                        </Col>
-                    </Row>
-                </Col>
-                <Col xs={24} md={6}>
-                    <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                        <Input {...inputProps} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('stock.products.search')} allowClear />
-                        <Button type="primary" icon={<SaveOutlined />} loading={saving} style={{ width: '100%', minHeight: 44 }} onClick={() => void save()}>
-                            {editing ? t('stock.products.edit') : t('stock.products.add')}
-                        </Button>
-                        {editing && (
-                            <Button icon={<PlusOutlined />} style={{ width: '100%', minHeight: 44 }} onClick={openNew}>{t('stock.products.add')}</Button>
-                        )}
-                    </Space>
-                </Col>
-            </Row>
+            <Space wrap>
+                <Input {...inputProps} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('stock.products.search')} allowClear style={{ minWidth: 220, minHeight: 44 }} />
+                <Button type="primary" icon={<PlusOutlined />} style={{ minHeight: 44 }} onClick={openNew}>{t('stock.products.add')}</Button>
+            </Space>
             <Table<CountProduct>
                 rowKey="id"
                 size="small"
@@ -1076,6 +1246,92 @@ const ProductsTab: React.FC = () => {
                 pagination={{ pageSize: 15, size: 'small', hideOnSinglePage: true }}
                 locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} /> }}
             />
+
+            <Drawer
+                open={drawerOpen}
+                title={editing ? t('stock.products.edit') : t('stock.products.add')}
+                width={520}
+                onClose={() => { setDrawerOpen(false); setEditing(null); }}
+                footer={(
+                    <div style={{ textAlign: 'right' }}>
+                        <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>
+                            {t('stock.products.save')}
+                        </Button>
+                    </div>
+                )}
+                destroyOnHidden
+            >
+                <Form form={form} layout="vertical" initialValues={emptyProduct('Cocina')}>
+                    <Form.Item name="name" label={label(t('stock.products.name'))} rules={[{ required: true }]}>
+                        <Input maxLength={160} />
+                    </Form.Item>
+                    <Form.Item name="area" label={label(t('stock.counts.area'))} extra={editing ? t('stock.products.areaLocked') : undefined}>
+                        <Select disabled={Boolean(editing)} options={AREAS.map(a => ({ value: a, label: a }))} />
+                    </Form.Item>
+                    <Form.Item name="section" label={label(t('stock.products.section'))}>
+                        <Input maxLength={80} />
+                    </Form.Item>
+                    <Form.Item name="count_unit" label={label(t('stock.products.countUnit'))} rules={[{ required: true }]}>
+                        <Input maxLength={40} />
+                    </Form.Item>
+                    <Form.Item name="invu_code" label={label(t('stock.products.invuCode'))}>
+                        <Input maxLength={60} />
+                    </Form.Item>
+                    <Form.Item name="invu_name" label={label(t('stock.products.invuName'))}>
+                        <Input maxLength={160} />
+                    </Form.Item>
+                    <Form.Item name="invu_unit" label={label(t('stock.products.invuUnit'))}>
+                        <Select options={INVU_UNITS.map(u => ({ value: u, label: u }))} />
+                    </Form.Item>
+                    <Form.Item
+                        name="factor"
+                        label={label(t('stock.products.factor'))}
+                        rules={[{ required: true, type: 'number', min: 0.000001, message: t('stock.products.errFactor') }]}
+                    >
+                        <InputNumber min={0.000001} style={{ width: '100%' }} />
+                    </Form.Item>
+                    <Form.Item
+                        name="step"
+                        label={label(t('stock.products.step'))}
+                        rules={[{ required: true, type: 'number', min: 0.000001, message: t('stock.products.errStep') }]}
+                    >
+                        <InputNumber min={0.000001} style={{ width: '100%' }} />
+                    </Form.Item>
+                    <Row gutter={8}>
+                        <Col span={12}>
+                            <Form.Item name="min_qty" label={label(t('stock.products.min'))}>
+                                <InputNumber min={0} style={{ width: '100%' }} />
+                            </Form.Item>
+                        </Col>
+                        <Col span={12}>
+                            <Form.Item
+                                name="max_qty"
+                                label={label(t('stock.products.max'))}
+                                dependencies={['min_qty']}
+                                rules={[{
+                                    validator: (_, value) => {
+                                        const min = form.getFieldValue('min_qty');
+                                        if (value !== null && value !== undefined && min !== null && min !== undefined && value < min) {
+                                            return Promise.reject(new Error(t('stock.products.errMaxMin')));
+                                        }
+                                        return Promise.resolve();
+                                    },
+                                }]}
+                            >
+                                <InputNumber min={0} style={{ width: '100%' }} />
+                            </Form.Item>
+                        </Col>
+                    </Row>
+                    <Form.Item name="sort_order" label={label(t('stock.products.sortOrder'))}>
+                        <InputNumber style={{ width: '100%' }} />
+                    </Form.Item>
+                    <Space size={16} wrap>
+                        <Space><Form.Item name="shared" valuePropName="checked" noStyle><Switch /></Form.Item><Text style={{ fontSize: 13 }}>{t('stock.products.shared')}</Text></Space>
+                        <Space><Form.Item name="count_last" valuePropName="checked" noStyle><Switch /></Form.Item><Text style={{ fontSize: 13 }}>{t('stock.products.countLast')}</Text></Space>
+                        <Space><Form.Item name="active" valuePropName="checked" noStyle><Switch /></Form.Item><Text style={{ fontSize: 13 }}>{t('stock.products.active')}</Text></Space>
+                    </Space>
+                </Form>
+            </Drawer>
         </Space>
     );
 };

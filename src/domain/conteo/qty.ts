@@ -40,3 +40,15 @@ export const qtyState = (
 /** Texto de una cantidad: null = "sin contar" (nunca 0). */
 export const qtyText = (qty: number | null, emptyLabel: string): string =>
     qty === null ? emptyLabel : String(qty);
+
+/** ¿El valor nuevo es el mismo que el actual? (salir del campo sin cambios). */
+export const quantitiesEqual = (a: number | null, b: number | null): boolean => {
+    if (a === null || b === null) return a === b;
+    return Math.abs(a - b) < 1e-9;
+};
+
+/** Número con formato local, máximo 4 decimales. */
+export const formatQtyNumber = (value: number, language: 'en' | 'es' = 'es'): string =>
+    new Intl.NumberFormat(language === 'en' ? 'en-US' : 'es-CR', {
+        maximumFractionDigits: 4,
+    }).format(Number.isFinite(value) ? value : 0);
