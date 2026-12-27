@@ -85,6 +85,10 @@ export const mapCountProduct = (row: Row): CountProduct => ({
     active: row.active !== false,
     note: asString(row.note),
     parts: asParts(row.parts),
+    vendor_id: asNullableString(row.vendor_id),
+    order_unit: asString(row.order_unit),
+    units_per_order: asNullableNumber(row.units_per_order),
+    in_orders: row.in_orders !== false,
 });
 
 export const mapStockCount = (row: Row): StockCount => ({
@@ -543,6 +547,14 @@ const COUNT_ERROR_KEYS: Record<string, TranslationKey> = {
     COUNT_LIMITS: 'stock.errors.limits',
     COUNT_PRODUCT: 'stock.errors.product',
     COUNT_DUPLICATE: 'stock.errors.duplicate',
+    PURCHASE_CLOSED: 'stock.buy.err.closed',
+    PURCHASE_COUNT: 'stock.buy.err.count',
+    PURCHASE_OLD: 'stock.buy.err.old',
+    PURCHASE_UNIT: 'stock.buy.err.unit',
+    PURCHASE_VENDOR: 'stock.buy.err.vendor',
+    PURCHASE_EMPTY: 'stock.buy.err.empty',
+    PURCHASE_SENT: 'stock.buy.err.sent',
+    PURCHASE_DRAFT: 'stock.buy.err.draft',
 };
 
 export interface StockCountErrorInfo {

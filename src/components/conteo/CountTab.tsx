@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Empty, Grid, Input, Modal, Popconfirm, Select, Space, Spin, Switch, Typography, message } from 'antd';
-import { PlusOutlined, SaveOutlined } from '@ant-design/icons';
+import { PlusOutlined, SaveOutlined, SettingOutlined } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClient } from '../../contexts/ClientContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -40,7 +40,9 @@ import CountKeyboard from './CountKeyboard';
 import ProductRow from './ProductRow';
 import ProductOptionsModal from './ProductOptionsModal';
 import AddProductModal from './AddProductModal';
-import type { CountArea, CountProduct, StockCount, StockCountExtra } from '../../types';
+import ListSettingsDrawer from './ListSettingsDrawer';
+import { getOrderVendors, setProductOrdering } from '../../services/purchases';
+import type { CountArea, CountProduct, OrderVendor, StockCount, StockCountExtra } from '../../types';
 import type { TranslationKey } from '../../i18n/translations';
 
 const { Text } = Typography;
@@ -76,9 +78,11 @@ export interface CountTabProps {
     editCountId: string | null;
     onFinishEdit: () => void;
     onChanged: () => void;
+    /** Conteo enviado: pasa a la lista de compras. */
+    onSubmitted?: (countId: string) => void;
 }
 
-const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChanged }) => {
+const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChanged, onSubmitted }) => {
     const { t, language } = useLanguage();
     const { activeClient } = useClient();
     const { session } = useAuth();
@@ -108,6 +112,8 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     const [padTarget, setPadTarget] = useState<string | null>(null);
     const [optionsTarget, setOptionsTarget] = useState<string | null>(null);
     const [addOpen, setAddOpen] = useState(false);
+    const [listOpen, setListOpen] = useState(false);
+    const [vendors, setVendors] = useState<OrderVendor[]>([]);
     const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
     const [wide, setWide] = useState(false);
     const [narrow, setNarrow] = useState(false);
@@ -219,6 +225,14 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
             queue.dispose();
         };
     }, [count, clientId, userId]);
+
+    // Sin proveedores se puede contar igual: solo quedan vacíos los ajustes de pedido.
+    useEffect(() => {
+        if (!clientId) return;
+        let active = true;
+        getOrderVendors(clientId).then(rows => { if (active) setVendors(rows); }).catch(cause => console.error(cause));
+        return () => { active = false; };
+    }, [clientId]);
 
     const setProductQty = useCallback((productId: string, qty: number | null) => {
         if (onlyUncountedRef.current) keptVisibleRef.current.add(productId);
@@ -360,6 +374,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
             queueRef.current?.discard();
             setCount(null);
             setValues(new Map());
+            onSubmitted?.(count.id);
             onChanged();
         } catch (cause) {
             const info = stockCountError(cause);
@@ -432,8 +447,15 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
             : product)));
     };
 
-    const removeProduct = async (reason: string): Promise<boolean> => {
-        if (!optionsProduct) return false;
+    const saveOrdering = async (input: { vendorId: string | null; orderUnit: string; unitsPerOrder: number | null; inOrders: boolean }) => {
+        if (!optionsProduct) return;
+        await setProductOrdering({ id: optionsProduct.id, ...input });
+        setProducts(prev => prev.map(product => (product.id === optionsProduct.id
+            ? { ...product, vendor_id: input.vendorId, order_unit: input.orderUnit, units_per_order: input.unitsPerOrder, in_orders: input.inOrders }
+            : product)));
+    };
+
+    const hideProduct = async (target: CountProduct, reason: string): Promise<boolean> => {
         await queueRef.current?.flush();
         if (!canRemoveProduct({
             hasPending: Boolean(queueRef.current?.hasPending()),
@@ -442,12 +464,12 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
             message.warning(t('stock.opts.pending'));
             return false;
         }
-        await adjustCountProduct(buildAdjustInput(optionsProduct, { active: false, reason }));
-        setProducts(prev => prev.map(product => (product.id === optionsProduct.id ? { ...product, active: false } : product)));
+        await adjustCountProduct(buildAdjustInput(target, { active: false, reason }));
+        setProducts(prev => prev.map(product => (product.id === target.id ? { ...product, active: false } : product)));
         // La base quita la línea solo si el conteo está abierto. En una corrección
         // hay que borrarla aquí: algo que no se ve no puede quedar sumando.
-        if (values.has(optionsProduct.id)) {
-            setProductQty(optionsProduct.id, null);
+        if (values.has(target.id)) {
+            setProductQty(target.id, null);
             await queueRef.current?.flush();
         }
         return true;
@@ -591,9 +613,12 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                         </>
                     )}
                     {!count && (
-                        <Button type="primary" icon={<PlusOutlined />} style={{ minHeight: 48 }} onClick={() => void handleStart()}>
-                            {t('stock.start')}
-                        </Button>
+                        <>
+                            <Button type="primary" icon={<PlusOutlined />} style={{ minHeight: 48 }} onClick={() => void handleStart()}>
+                                {t('stock.start')}
+                            </Button>
+                            <Button icon={<SettingOutlined />} style={{ minHeight: 48 }} onClick={() => setListOpen(true)}>{t('stock.list.title')}</Button>
+                        </>
                     )}
                     {/* Se guarda solo: el botón aparece cuando algo quedó sin guardar. */}
                     {count && !isEditing && status !== 'saved' && (
@@ -686,7 +711,10 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                         padding: '8px 0', marginTop: 8,
                     }}
                 >
-                    <Button style={{ minHeight: 54 }} onClick={() => setAddOpen(true)}>{t('stock.add.button')}</Button>
+                    <Space wrap>
+                        <Button style={{ minHeight: 54 }} onClick={() => setAddOpen(true)}>{t('stock.add.button')}</Button>
+                        <Button icon={<SettingOutlined />} style={{ minHeight: 54 }} onClick={() => setListOpen(true)}>{t('stock.list.title')}</Button>
+                    </Space>
                     <Space wrap>
                         {!isSearching && nextCard ? (
                             <Button
@@ -719,6 +747,18 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                 />
             )}
 
+            {listOpen && (
+                <ListSettingsDrawer
+                    products={products}
+                    vendors={vendors}
+                    online={online}
+                    onClose={() => setListOpen(false)}
+                    onHide={hideProduct}
+                    onShow={restoreProduct}
+                    onOptions={product => setOptionsTarget(product.id)}
+                />
+            )}
+
             {optionsProduct && (
                 <ProductOptionsModal
                     key={optionsProduct.id}
@@ -729,7 +769,9 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                     onClose={() => setOptionsTarget(null)}
                     onSaveNote={saveNote}
                     onSaveLimits={saveLimits}
-                    onRemove={removeProduct}
+                    vendors={vendors}
+                    onSaveOrdering={saveOrdering}
+                    onRemove={reason => hideProduct(optionsProduct, reason)}
                 />
             )}
 

@@ -954,6 +954,61 @@ export interface CountProduct {
     note: string;
     /** Mezclas: un producto de Invu repartido en varios. null = no es mezcla. */
     parts: CountProductPart[] | null;
+    /** Cómo se pide: proveedor habitual y unidad de compra (1 kg = 5 paquetes). */
+    vendor_id?: string | null;
+    order_unit?: string;
+    units_per_order?: number | null;
+    in_orders?: boolean;
+}
+
+export type PurchaseListStatus = 'borrador' | 'aprobada' | 'anulada';
+
+export interface PurchaseList {
+    id: string;
+    status: PurchaseListStatus;
+    created_at: string;
+    created_by_name: string;
+    approved_at: string | null;
+    approved_by_name: string;
+    count_ids: string[];
+}
+
+export interface PurchaseItem {
+    id: string;
+    list_id: string;
+    order_id: string | null;
+    /** null = agregado a mano. */
+    product_id: string | null;
+    area: string;
+    section: string;
+    name: string;
+    vendor_id: string | null;
+    /** null = falta decidir cuánto. */
+    qty: number | null;
+    unit: string;
+    have_qty: number | null;
+    have_unit: string;
+    min_qty: number | null;
+    incoming_qty: number;
+}
+
+export interface PurchaseOrder {
+    id: string;
+    list_id: string;
+    vendor_id: string | null;
+    vendor_name: string;
+    sent_at: string | null;
+    sent_by_name: string;
+    received_at: string | null;
+    received_by_name: string;
+    received_note: string;
+}
+
+/** Proveedor para pedir: solo nombre y teléfono. */
+export interface OrderVendor {
+    id: string;
+    name: string;
+    phone: string;
 }
 
 export interface StockCount {

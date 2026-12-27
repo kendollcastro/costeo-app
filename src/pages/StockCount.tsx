@@ -63,6 +63,8 @@ import type {
 } from '../types';
 import type { TranslationKey } from '../i18n/translations';
 import CountTab from '../components/conteo/CountTab';
+import PurchasesTab from '../components/conteo/PurchasesTab';
+import { addCountToPurchaseList } from '../services/purchases';
 
 const { Title, Text } = Typography;
 
@@ -90,7 +92,8 @@ const money = (value: number, language: 'en' | 'es') => formatMoney(value, 'crc'
 
 const StockCount: React.FC = () => {
     const { t } = useLanguage();
-    const { can } = useCan();
+    const { can, role } = useCan();
+    const leaderArea: CountArea | null = role === 'kitchen_lead' ? 'Cocina' : role === 'floor_lead' ? 'Bar' : null;
 
     const canView = can('stock.view');
     const canCount = can('stock.count');
@@ -100,6 +103,18 @@ const StockCount: React.FC = () => {
     const [editCountId, setEditCountId] = useState<string | null>(null);
     const [refreshKey, setRefreshKey] = useState(0);
     const bump = () => setRefreshKey(k => k + 1);
+
+    // El conteo ya quedó enviado: si la lista falla, se arma desde Compras.
+    const buildPurchaseList = async (countId: string) => {
+        try {
+            await addCountToPurchaseList(countId);
+        } catch (cause) {
+            console.error(cause);
+            message.warning(t('stock.buy.autoFail'));
+        }
+        setTab('purchases');
+        bump();
+    };
 
     const openForEdit = (count: StockCount) => {
         setEditCountId(count.id);
@@ -116,8 +131,14 @@ const StockCount: React.FC = () => {
                     editCountId={editCountId}
                     onFinishEdit={() => { setEditCountId(null); bump(); }}
                     onChanged={bump}
+                    onSubmitted={countId => void buildPurchaseList(countId)}
                 />
             ),
+        }] : []),
+        ...(canCount ? [{
+            key: 'purchases',
+            label: t('stock.tab.purchases'),
+            children: <PurchasesTab key={refreshKey} canApprove={canReview} area={leaderArea} />,
         }] : []),
         ...(canView ? [{
             key: 'counts',

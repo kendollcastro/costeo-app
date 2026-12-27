@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Alert, Button, Input, Modal, Typography, message } from 'antd';
+import { Alert, Button, Input, Modal, Select, Switch, Typography, message } from 'antd';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatQtyInput, parseCountQty } from '../../domain/conteo/qty';
 import { stockCountError } from '../../services/stockCounts';
-import type { CountProduct } from '../../types';
+import type { CountProduct, OrderVendor } from '../../types';
 
 const { Text } = Typography;
 
@@ -16,6 +16,8 @@ export interface ProductOptionsModalProps {
     onClose: () => void;
     onSaveNote: (note: string) => Promise<void>;
     onSaveLimits: (input: { min: number | null; max: number | null; note: string }) => Promise<void>;
+    vendors: OrderVendor[];
+    onSaveOrdering: (input: { vendorId: string | null; orderUnit: string; unitsPerOrder: number | null; inOrders: boolean }) => Promise<void>;
     /** Devuelve false si no se pudo (hay cambios pendientes). */
     onRemove: (reason: string) => Promise<boolean>;
 }
@@ -26,7 +28,7 @@ const numberOrNull = (raw: string): number | null => {
 };
 
 const ProductOptionsModal: React.FC<ProductOptionsModalProps> = ({
-    product, note, language, online, onClose, onSaveNote, onSaveLimits, onRemove,
+    product, note, language, online, vendors, onClose, onSaveNote, onSaveLimits, onSaveOrdering, onRemove,
 }) => {
     const { t } = useLanguage();
     const [comment, setComment] = useState(note);
@@ -37,6 +39,11 @@ const ProductOptionsModal: React.FC<ProductOptionsModalProps> = ({
     const [reason, setReason] = useState('');
     const [saving, setSaving] = useState(false);
     const [limitError, setLimitError] = useState(false);
+    const [vendorId, setVendorId] = useState<string | null>(product.vendor_id ?? null);
+    const [orderUnit, setOrderUnit] = useState(product.order_unit ?? '');
+    const [unitsPer, setUnitsPer] = useState(product.units_per_order == null ? '' : formatQtyInput(product.units_per_order, language));
+    const [inOrders, setInOrders] = useState(product.in_orders !== false);
+    const [orderError, setOrderError] = useState(false);
 
     const save = async () => {
         if (saving) return;
@@ -55,10 +62,20 @@ const ProductOptionsModal: React.FC<ProductOptionsModalProps> = ({
             return;
         }
         setLimitError(false);
+        const perUnit = unitsPer.trim() === '' ? null : numberOrNull(unitsPer);
+        // Unidad y equivalencia van juntas: una sin la otra no sirve para calcular.
+        if ((orderUnit.trim() === '') !== (unitsPer.trim() === '') || (unitsPer.trim() !== '' && !perUnit)) {
+            setOrderError(true);
+            return;
+        }
+        setOrderError(false);
+        const orderingChanged = vendorId !== (product.vendor_id ?? null) || orderUnit.trim() !== (product.order_unit ?? '')
+            || perUnit !== (product.units_per_order ?? null) || inOrders !== (product.in_orders !== false);
         setSaving(true);
         try {
             await onSaveNote(comment);
             await onSaveLimits({ min: minValue, max: maxValue, note: fixedNote });
+            if (orderingChanged) await onSaveOrdering({ vendorId, orderUnit: orderUnit.trim(), unitsPerOrder: perUnit, inOrders });
             onClose();
         } catch (cause) {
             console.error(cause);
@@ -123,6 +140,39 @@ const ProductOptionsModal: React.FC<ProductOptionsModalProps> = ({
                     )}
                     <Text strong style={{ display: 'block', fontSize: 14, marginTop: 14, marginBottom: 6 }}>{t('stock.opts.fixedNote')}</Text>
                     <Input value={fixedNote} onChange={e => setFixedNote(e.target.value)} maxLength={300} style={{ minHeight: 48 }} />
+
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48, marginTop: 14, borderTop: '1px solid #EEF1F5', cursor: 'pointer' }}>
+                        <Text strong style={{ fontSize: 14 }}>{t('stock.opts.inOrders')}</Text>
+                        <Switch checked={inOrders} onChange={setInOrders} aria-label={t('stock.opts.inOrders')} />
+                    </label>
+                    {inOrders && (
+                        <>
+                            <Text strong style={{ display: 'block', fontSize: 14, marginBottom: 6 }}>{t('stock.opts.vendor')}</Text>
+                            <Select
+                                value={vendorId ?? undefined}
+                                onChange={value => setVendorId(value ?? null)}
+                                allowClear
+                                placeholder={t('stock.list.noVendor')}
+                                aria-label={t('stock.opts.vendor')}
+                                options={vendors.map(vendor => ({ value: vendor.id, label: vendor.name }))}
+                                style={{ width: '100%', minHeight: 48 }}
+                            />
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
+                                <div>
+                                    <Text strong style={{ display: 'block', fontSize: 14, marginBottom: 6 }}>{t('stock.opts.orderUnit')}</Text>
+                                    <Input value={orderUnit} onChange={e => setOrderUnit(e.target.value)} placeholder={t('stock.opts.orderUnitPlaceholder')} aria-label={t('stock.opts.orderUnit')} maxLength={40} style={{ minHeight: 48 }} />
+                                </div>
+                                <div>
+                                    <Text strong style={{ display: 'block', fontSize: 14, marginBottom: 6 }}>
+                                        {t('stock.opts.unitsPer').replace('{unit}', product.count_unit)}
+                                    </Text>
+                                    <Input value={unitsPer} onChange={e => setUnitsPer(e.target.value)} inputMode="decimal" aria-label={t('stock.opts.unitsPer').replace('{unit}', product.count_unit)} style={{ minHeight: 48 }} />
+                                </div>
+                            </div>
+                            <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 6 }}>{t('stock.opts.orderHelp')}</Text>
+                        </>
+                    )}
+                    {orderError && <Alert type="error" showIcon message={t('stock.opts.orderError')} style={{ marginTop: 10 }} />}
 
                     <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 18, flexWrap: 'wrap' }}>
                         <Button danger style={{ minHeight: 48, marginRight: 'auto' }} onClick={() => setAskingReason(true)}>
