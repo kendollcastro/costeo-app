@@ -1,3 +1,5 @@
+import { fromScale, isBulkUnit } from './qty';
+
 /** Entiende lo que se dice al contar: "dieciocho", "doce y medio", "no hay", "siguiente". */
 export type SpokenAnswer =
     | { kind: 'qty'; value: number }
@@ -95,13 +97,13 @@ export const parseSpokenAnswer = (raw: string, unit: string, name = ''): SpokenA
     if (NOTHING.includes(text)) return { kind: 'qty', value: 0 };
     const command = COMMANDS[text];
     if (command) return { kind: command };
-    const bulk = ['kg', 'litro', 'l'].includes(normalize(unit));
+    const bulk = isBulkUnit(unit);
     const extra = new Set([...words(unit), ...words(name)].filter(word => NUMBERS[word] === undefined && !/\d/.test(word)));
     let total = 0;
     for (const part of text.split(' mas ')) {
         const value = parsePart(part.split(' '), bulk, extra);
         if (value === null) return { kind: 'unknown' };
-        total += value;
+        total += fromScale(value, unit);
     }
     return { kind: 'qty', value: Math.round(total * 1000) / 1000 };
 };

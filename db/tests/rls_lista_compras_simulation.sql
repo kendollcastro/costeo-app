@@ -1,5 +1,5 @@
 -- ============================================================
--- SiwaFood — Simulación transaccional: lista de compras (migración 020)
+-- SiwaFood — Simulación transaccional: lista de compras (migraciones 020 y 021)
 -- Datos ficticios, ROLLBACK total. Necesita dos perfiles.
 -- Resultado esperado: {"ok": true, "failures": []}
 -- ============================================================
@@ -71,6 +71,16 @@ begin
       pg_temp.w_is('lider aprueba', format('select public.review_purchase_list(%L,''aprobar'')', l), '42501%'),
       pg_temp.w_is('llama interna', format('select public.purchase_list_for_edit(%L)', l), '42501%')];
 
+    -- 021: retomar el conteo enviado, completar y volver a enviar
+    perform public.continue_stock_count(c);
+    f := f || array[pg_temp.w_is('retomar dos veces', format('select public.continue_stock_count(%L)', c), '%COUNT_CLOSED'),
+      pg_temp.w_is('lista con conteo abierto', format('select public.add_count_to_purchase_list(%L)', c), '%PURCHASE_COUNT')];
+    perform public.save_count_lines(c, json_build_array(json_build_object('product_id',pz,'qty',1))::jsonb);
+    perform public.submit_stock_count(c, true);
+    l2 := public.add_count_to_purchase_list(c);
+    if l2 <> l or (select qty from public.purchase_list_items where id = it) is distinct from 8
+      or (select qty from public.purchase_list_items where list_id = l and product_id = pz) is distinct from 4 then f := f || 'lista al retomar'::text; end if;
+
     perform pg_temp.w_as(b, 'floor_lead', 'test_ba');
     cb := public.start_stock_count('test_ba','Bar');
     perform public.save_count_lines(cb, json_build_array(json_build_object('product_id',pb,'qty',2))::jsonb);
@@ -93,7 +103,11 @@ begin
       pg_temp.w_is('edita aprobada', format('select public.save_purchase_item(%L,%L,'''',null,1,''kg'')', l, it), '%PURCHASE_CLOSED')];
     select id into o from public.purchase_orders where list_id = l and vendor_id = v;
 
+    perform public.review_stock_count(c, 'revisar');
+    perform pg_temp.w_as(b, 'floor_lead', 'test_ba');
+    f := f || pg_temp.w_is('bar retoma cocina', format('select public.continue_stock_count(%L)', c), '42501%');
     perform pg_temp.w_as(a, 'kitchen_lead', 'test_ba');
+    f := f || pg_temp.w_is('retomar revisado', format('select public.continue_stock_count(%L)', c), '%COUNT_CLOSED');
     f := f || array[pg_temp.w_is('llega sin mandar', format('select public.mark_purchase_order(%L,''llego'')', o), '%PURCHASE_CLOSED'),
       pg_temp.w_is('lider manda', format('select public.mark_purchase_order(%L,''mandado'')', o), 'ok:1')];
     c2 := public.start_stock_count('test_ba','Cocina');

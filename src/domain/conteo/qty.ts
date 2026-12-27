@@ -16,6 +16,18 @@ export const parseCountQty = (raw: string): ParsedQty => {
     return { status: 'ok', value };
 };
 
+const BULK_UNITS = new Set(['kg', 'kgs', 'klg', 'kl', 'kilo', 'kilos', 'kilogramo', 'kilogramos', 'l', 'lt', 'ltr', 'ltrs', 'litro', 'litros']);
+
+/** ¿Se cuenta por peso o volumen? "kg crudo" también. */
+export const isBulkUnit = (unit: string): boolean => BULK_UNITS.has(unit.trim().toLowerCase().replace('.', '').split(/\s+/)[0]);
+
+/**
+ * La balanza da gramos: en un producto por kilo o litro, 100 o más son gramos
+ * o mililitros. Nadie tiene 3000 kg de aguacate; son 3 kg.
+ */
+export const fromScale = (value: number, unit: string): number =>
+    isBulkUnit(unit) && value >= 100 ? Math.round(value) / 1000 : value;
+
 export type QtyState = 'empty' | 'low' | 'normal' | 'high' | 'neutral';
 
 /**

@@ -442,6 +442,24 @@ export const getCountProductLog = async (
 
 // ---------- RPC ----------
 
+/** Vuelve a abrir un conteo enviado y todavía sin revisar, para terminarlo. */
+export const continueStockCount = async (countId: string): Promise<void> => {
+    const { error } = await db().rpc('continue_stock_count', { p_id: countId });
+    if (error) throw new Error(error.message);
+};
+
+/** Último conteo enviado del área desde `since`, aún sin revisar. */
+export const getLastSentCount = async (clientId: string, area: CountArea, since: string): Promise<{ count: StockCount; counted: number } | null> => {
+    const { data, error } = await db().from('stock_counts').select('*, stock_count_lines(count)')
+        .eq('client_id', clientId).eq('area', area).eq('status', 'enviado').gte('count_day', since)
+        .order('submitted_at', { ascending: false }).limit(1).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    const row = data as Row;
+    const lines = row.stock_count_lines as { count: number }[] | undefined;
+    return { count: mapStockCount(row), counted: Number(lines?.[0]?.count ?? 0) };
+};
+
 export const startStockCount = async (clientId: string, area: CountArea): Promise<string> => {
     const { data, error } = await db().rpc('start_stock_count', {
         p_client_id: clientId,

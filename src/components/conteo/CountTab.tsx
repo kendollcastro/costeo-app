@@ -6,6 +6,7 @@ import { useClient } from '../../contexts/ClientContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useCan } from '../../hooks/useCan';
 import { formatDateLabel } from '../../utils/personal';
+import { addDays } from '../../domain/personal/week';
 import { formatTranslation } from '../../utils/planilla';
 import { countProgress, groupCountProducts, showUncountedRow } from '../../domain/conteo/products';
 import { buildAdjustInput, canRemoveProduct } from '../../domain/conteo/adjust';
@@ -20,6 +21,8 @@ import {
     type SaveStatus,
 } from '../../domain/conteo/saveQueue';
 import {
+    continueStockCount,
+    getLastSentCount,
     adjustCountProduct,
     addCountProduct,
     deleteCountExtra,
@@ -115,6 +118,8 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     const [addOpen, setAddOpen] = useState(false);
     const [listOpen, setListOpen] = useState(false);
     const [voiceOpen, setVoiceOpen] = useState(false);
+    const [lastSent, setLastSent] = useState<{ count: StockCount; counted: number } | null>(null);
+    const [starting, setStarting] = useState(false);
     const [vendors, setVendors] = useState<OrderVendor[]>([]);
     const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
     const [wide, setWide] = useState(false);
@@ -329,12 +334,42 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     };
 
     const handleStart = async () => {
-        if (!clientId) return;
+        if (!clientId || starting) return;
+        setStarting(true);
         try {
             await startStockCount(clientId, area);
             await load();
         } catch (cause) {
             message.error(t(stockCountError(cause).key));
+        } finally {
+            setStarting(false);
+        }
+    };
+
+    // Sin conteo abierto: si ya se envió uno hoy o ayer, se ofrece seguirlo.
+    const noCount = !loading && count === null;
+    useEffect(() => {
+        if (!clientId || !noCount) return;
+        let active = true;
+        getLastSentCount(clientId, area, addDays(todayInCostaRica(), -1))
+            .then(value => { if (active) setLastSent(value); })
+            .catch(cause => { console.error(cause); if (active) setLastSent(null); });
+        return () => { active = false; };
+    }, [clientId, area, noCount]);
+    const resumable = lastSent && lastSent.count.area === area ? lastSent : null;
+
+    const handleContinue = async () => {
+        if (!resumable || starting) return;
+        setStarting(true);
+        try {
+            await continueStockCount(resumable.count.id);
+            setLastSent(null);
+            await load();
+        } catch (cause) {
+            message.error(t(stockCountError(cause).key));
+            await load();
+        } finally {
+            setStarting(false);
         }
     };
 
@@ -616,8 +651,13 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                     )}
                     {!count && (
                         <>
-                            <Button type="primary" icon={<PlusOutlined />} style={{ minHeight: 48 }} onClick={() => void handleStart()}>
-                                {t('stock.start')}
+                            {resumable && (
+                                <Button type="primary" loading={starting} style={{ minHeight: 48 }} onClick={() => void handleContinue()}>
+                                    {formatTranslation(t('stock.resume.button'), { date: formatDateLabel(resumable.count.count_day, language) })}
+                                </Button>
+                            )}
+                            <Button type={resumable ? 'default' : 'primary'} icon={<PlusOutlined />} disabled={starting} style={{ minHeight: 48 }} onClick={() => void handleStart()}>
+                                {t(resumable ? 'stock.resume.other' : 'stock.start')}
                             </Button>
                             <Button icon={<SettingOutlined />} style={{ minHeight: 48 }} onClick={() => setListOpen(true)}>{t('stock.list.title')}</Button>
                         </>
@@ -640,6 +680,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                     )}
                 </div>
 
+                {count && !isEditing && <Text type="secondary" style={{ fontSize: 14 }}>{t('stock.resume.autosave')}</Text>}
                 {count && isEditing && <Text type="warning" style={{ fontSize: 14 }}>{t('stock.counts.correcting')}</Text>}
                 {count && count.count_day !== todayInCostaRica() && (
                     <Alert type="warning" showIcon message={formatTranslation(t('stock.oldCount'), {
@@ -672,7 +713,9 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                 )}
 
                 {!count ? (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.start')} />
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={resumable
+                        ? formatTranslation(t('stock.resume.info'), { area, count: resumable.counted, name: resumable.count.submitted_by_name || '—' })
+                        : t('stock.start')} />
                 ) : (
                     <div ref={boardRef} style={wide ? { display: 'grid', gridTemplateColumns: '216px minmax(0, 1fr)', alignItems: 'start' } : undefined}>
                         {rail}
@@ -823,9 +866,10 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                 title={t('stock.submitConfirmTitle')}
                 onOk={() => void doSubmit(missingProducts.length > 0)}
                 onCancel={() => setMissingOpen(false)}
-                okText={t('stock.submit')}
-                okButtonProps={{ loading: submitting }}
-                cancelText={t('sales.history.close')}
+                okText={t(missingProducts.length > 0 ? 'stock.submitAnyway' : 'stock.submit')}
+                okButtonProps={{ loading: submitting, type: missingProducts.length > 0 ? 'default' : 'primary' }}
+                cancelText={t(missingProducts.length > 0 ? 'stock.keepCounting' : 'sales.history.close')}
+                cancelButtonProps={{ type: missingProducts.length > 0 ? 'primary' : 'default' }}
             >
                 <Space direction="vertical" size={6} style={{ width: '100%' }}>
                     <Text>

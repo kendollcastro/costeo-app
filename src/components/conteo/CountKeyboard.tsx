@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Modal, Typography } from 'antd';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { formatQtyInput } from '../../domain/conteo/qty';
+import { formatQtyInput, isBulkUnit } from '../../domain/conteo/qty';
+import { formatTranslation } from '../../utils/planilla';
 import { parseCountSum } from '../../domain/conteo/sum';
 
 const { Text } = Typography;
@@ -17,6 +18,7 @@ export interface CountKeyboardProps {
     onCancel: () => void;
 }
 
+const HUGE = 500;
 const KEYS = ['7', '8', '9', '⌫', '4', '5', '6', '+', '1', '2', '3', 'Borrar', ',', '0', '00', 'Listo'];
 
 /**
@@ -32,6 +34,9 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
     const [expr, setExpr] = useState('');
     const [invalid, setInvalid] = useState(false);
     const [cleared, setCleared] = useState(false);
+    // Cantidad enorme en algo que se cuenta por unidad: pide un segundo "Listo".
+    const [doubt, setDoubt] = useState<number | null>(null);
+    const bulk = isBulkUnit(unit);
     const bodyRef = useRef<HTMLDivElement | null>(null);
 
     // Con teclado físico se puede escribir de una vez, sin tocar la pantalla.
@@ -42,15 +47,20 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
 
     const press = (key: string) => {
         setInvalid(false);
+        if (key !== 'Listo') setDoubt(null);
         if (key === 'Listo') {
             if (expr.trim() === '') {
                 if (cleared) onChange(null);
                 else onCancel();
                 return;
             }
-            const parsed = parseCountSum(expr);
+            const parsed = parseCountSum(expr, unit);
             if (parsed.status !== 'ok') {
                 setInvalid(true);
+                return;
+            }
+            if (!bulk && parsed.value >= HUGE && doubt !== parsed.value) {
+                setDoubt(parsed.value);
                 return;
             }
             onChange(parsed.value);
@@ -93,7 +103,7 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
 
     const display = expr === '' ? (current === null || cleared ? '' : formatQtyInput(current, language))
         : expr.replace(/\+/g, ' + ');
-    const sum = expr.includes('+') ? parseCountSum(expr) : null;
+    const sum = expr !== '' && (bulk || expr.includes('+')) ? parseCountSum(expr, unit) : null;
 
     return (
         <Modal
@@ -106,7 +116,7 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
         >
             <div ref={bodyRef} tabIndex={-1} onKeyDown={onKeyDown} style={{ outline: 'none' }}>
                 <Text type="secondary" style={{ fontSize: 14 }}>
-                    {t('stock.pad.hint')} · {unit}
+                    {t(bulk ? 'stock.pad.hintBulk' : 'stock.pad.hint')} · {unit}
                 </Text>
                 <div
                     style={{
@@ -117,9 +127,10 @@ const CountKeyboard: React.FC<CountKeyboardProps> = ({
                 >
                     {display || t('stock.uncounted')}
                 </div>
-                <div style={{ textAlign: 'right', color: '#5B6472', minHeight: 22, marginBottom: 8 }}>
+                <div style={{ textAlign: 'right', color: '#5B6472', minHeight: 26, marginBottom: 8, fontSize: bulk ? 18 : 14 }}>
                     {invalid ? <Text type="danger">{t('stock.invalidQty')}</Text>
-                        : sum && sum.status === 'ok' ? `= ${formatQtyInput(sum.value, language)}` : ''}
+                        : sum && sum.status === 'ok' ? `= ${formatQtyInput(sum.value, language)}${bulk ? ` ${unit}` : ''}` : ''}
+                    {doubt !== null && <Text type="warning" style={{ display: 'block', fontSize: 15 }}>{formatTranslation(t('stock.pad.huge'), { qty: formatQtyInput(doubt, language), unit })}</Text>}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
                     {KEYS.map(key => (

@@ -7,11 +7,11 @@ vi.mock('../../contexts/LanguageContext', () => ({
 
 import CountKeyboard from './CountKeyboard';
 
-const setup = (current: number | null = null) => {
+const setup = (current: number | null = null, unit = 'kg') => {
     const onChange = vi.fn();
     const onCancel = vi.fn();
     render(
-        <CountKeyboard title="Tomate" unit="kg" current={current} onChange={onChange} onCancel={onCancel} />
+        <CountKeyboard title="Tomate" unit={unit} current={current} onChange={onChange} onCancel={onCancel} />
     );
     return { onChange, onCancel };
 };
@@ -57,5 +57,22 @@ describe('CountKeyboard', () => {
         press('4');
         press('stock.pad.done');
         expect(onChange).toHaveBeenCalledWith(16);
+    });
+
+    it('en un producto por kilo, 3000 se guarda como 3 kg y se ve antes', () => {
+        const { onChange } = setup();
+        ['3', '0', '00'].forEach(press);
+        expect(screen.getByText('= 3 kg')).toBeInTheDocument();
+        press('stock.pad.done');
+        expect(onChange).toHaveBeenCalledWith(3);
+    });
+
+    it('1400 unidades pide confirmar', () => {
+        const { onChange } = setup(null, 'unidad');
+        ['1', '4', '00'].forEach(press);
+        press('stock.pad.done');
+        expect(onChange).not.toHaveBeenCalled();
+        press('stock.pad.done');
+        expect(onChange).toHaveBeenCalledWith(1400);
     });
 });
