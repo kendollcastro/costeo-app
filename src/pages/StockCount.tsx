@@ -27,7 +27,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { useClient } from '../contexts/ClientContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
-import { formatDateLabel, formatMoney } from '../utils/personal';
+import { lastMovement, sortByMovement } from '../domain/conteo/recent';
+import { formatDateLabel, formatDateTimeLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
 import { round2 } from '../utils/currency';
 import { formatQtyNumber } from '../domain/conteo/qty';
@@ -187,6 +188,7 @@ export const CountsTab: React.FC<{
     const [loadError, setLoadError] = useState(false);
     const [detail, setDetail] = useState<CountDetail | null>(null);
     const [detailLoading, setDetailLoading] = useState(false);
+    const [showVoided, setShowVoided] = useState(false);
     const [action, setAction] = useState<{ count: StockCount; kind: 'revisar' | 'reabrir' | 'anular' } | null>(null);
     const [reason, setReason] = useState('');
     const [acting, setActing] = useState(false);
@@ -289,13 +291,39 @@ export const CountsTab: React.FC<{
         }
     };
 
+    const voided = counts.filter(count => count.status === 'anulado').length;
+    const visibleCounts = sortByMovement(showVoided ? counts : counts.filter(count => count.status !== 'anulado'));
+
     const columns: ColumnsType<StockCount> = [
-        { title: t('stock.counts.day'), key: 'day', render: (_, c) => <Text style={{ fontSize: 13 }}>{formatDateLabel(c.count_day, language)}</Text> },
-        { title: t('stock.counts.area'), key: 'area', render: (_, c) => <Text style={{ fontSize: 13 }}>{c.area}</Text> },
-        { title: t('stock.counts.status'), key: 'status', render: (_, c) => <Tag color={STATUS_TAG[c.status]}>{t(`stock.status.${c.status}` as TranslationKey)}</Tag> },
-        { title: t('stock.counts.submittedBy'), key: 'submitted', render: (_, c) => <Text style={{ fontSize: 13 }}>{c.submitted_by_name || '—'}</Text> },
-        { title: t('stock.counts.missing'), key: 'missing', align: 'right', render: (_, c) => <Text style={{ fontSize: 13 }}>{c.missing}</Text> },
-        { title: '', key: 'actions', render: (_, c) => <Button size="small" style={{ minHeight: 32 }} onClick={() => void openDetail(c)}>{t('stock.counts.detail')}</Button> },
+        {
+            title: t('stock.counts.count'), key: 'count',
+            render: (_, c) => (
+                <div style={{ whiteSpace: 'nowrap' }}>
+                    <Text strong style={{ display: 'block', fontSize: 16 }}>{c.area}</Text>
+                    <Text type="secondary" style={{ fontSize: 13 }}>{formatDateLabel(c.count_day, language)}</Text>
+                </div>
+            ),
+        },
+        {
+            title: t('stock.counts.status'), key: 'status',
+            render: (_, c) => {
+                const movement = lastMovement(c);
+                return (
+                    <div>
+                        <Tag color={STATUS_TAG[c.status]} style={{ fontSize: 13 }}>{t(`stock.status.${c.status}` as TranslationKey)}</Tag>
+                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+                            {formatTranslation(t(`stock.counts.last.${movement.kind}` as TranslationKey), { name: movement.name || '—', date: formatDateTimeLabel(movement.at, language) })}
+                        </Text>
+                    </div>
+                );
+            },
+        },
+        {
+            title: t('stock.counts.missing'), key: 'missing', align: 'right',
+            // Mientras está abierto todavía no se sabe cuántos quedan sin contar.
+            render: (_, c) => <Text style={{ fontSize: 15 }}>{c.status === 'abierto' ? '—' : c.missing}</Text>,
+        },
+        { title: '', key: 'actions', align: 'right', render: (_, c) => <Button style={{ minHeight: 44 }} onClick={() => void openDetail(c)}>{t('stock.counts.detail')}</Button> },
     ];
 
     return (
@@ -312,15 +340,23 @@ export const CountsTab: React.FC<{
                     )}
                 />
             ) : (
+                <>
+                {voided > 0 && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer', fontSize: 14 }}>
+                        <Switch checked={showVoided} onChange={setShowVoided} />
+                        {formatTranslation(t('stock.counts.showVoided'), { count: voided })}
+                    </label>
+                )}
                 <Table<StockCount>
                     rowKey="id"
                     size="small"
                     loading={loading}
                     columns={columns}
-                    dataSource={counts}
+                    dataSource={visibleCounts}
                     pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
                     locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.counts.empty')} /> }}
                 />
+                </>
             )}
 
             <Modal
