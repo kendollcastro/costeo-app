@@ -420,8 +420,8 @@ export const MOBILE_PRIORITY_PATHS: Record<UserRole, readonly string[]> = {
     consultant: ['/operation', '/servicio', '/planilla', '/horarios'],
     owner: ['/operation', '/servicio', '/planilla', '/horarios'],
     manager: ['/operation', '/servicio', '/planilla', '/horarios'],
-    floor_lead: ['/servicio', '/mermas', '/horarios', '/cuentas-personales'],
-    kitchen_lead: ['/mermas', '/horarios', '/personal', '/reloj'],
+    floor_lead: ['/conteo', '/mermas', '/horarios', '/servicio'],
+    kitchen_lead: ['/conteo', '/mermas', '/horarios', '/personal'],
     staff: ['/mi-horario', '/mis-boletas', '/servicio'],
     accountant: ['/planilla', '/ccss', '/aguinaldo', '/liquidaciones'],
 };

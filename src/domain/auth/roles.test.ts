@@ -123,7 +123,8 @@ describe('roles', () => {
             expect(can(role, 'aguinaldo.view')).toBe(false);
             expect(can(role, 'settlements.view')).toBe(false);
             expect(can(role, 'ccss.view')).toBe(false);
-            expect(can(role, 'payslips.view')).toBe(true);
+            // Las jefaturas solo ven Horarios, Mermas y Conteo.
+            expect(can(role, 'payslips.view')).toBe(role === 'staff');
         }
 
         for (const role of ['consultant', 'owner', 'manager'] as const) {

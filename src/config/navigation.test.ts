@@ -267,8 +267,8 @@ describe('navigation config', () => {
             consultant: ['/operation', '/servicio', '/planilla', '/horarios'],
             owner: ['/operation', '/servicio', '/planilla', '/horarios'],
             manager: ['/operation', '/servicio', '/planilla', '/horarios'],
-            floor_lead: ['/servicio', '/mermas', '/horarios', '/cuentas-personales'],
-            kitchen_lead: ['/mermas', '/horarios', '/personal', '/reloj'],
+            floor_lead: ['/conteo', '/mermas', '/horarios', '/servicio'],
+            kitchen_lead: ['/conteo', '/mermas', '/horarios', '/personal'],
             staff: ['/mi-horario', '/mis-boletas', '/servicio'],
             accountant: ['/planilla', '/ccss', '/aguinaldo', '/liquidaciones'],
         };
@@ -289,9 +289,10 @@ describe('navigation config', () => {
         );
         const shortcuts = getMobileShortcuts(floorLeadVisible, 'floor_lead');
         expect(shortcuts.map(option => option.path)).toEqual([
-            '/servicio',
+            '/conteo',
             '/mermas',
             '/horarios',
+            '/servicio',
         ]);
 
         const overflow = getOverflowNavOptions(floorLeadVisible, shortcuts);
@@ -443,6 +444,19 @@ describe('navigation config', () => {
             all: { payables: false },
         })).map(option => option.path);
         expect(hidden).not.toContain('/por-pagar');
+    });
+
+    it('jefaturas con las demás secciones apagadas: solo Horarios, Mermas y Conteo', () => {
+        const off = { sales: false, personal: false, clock: false, service: false };
+        const overrides = {
+            kitchen_lead: off,
+            floor_lead: { ...off, personal_accounts: false, commissions: false },
+        };
+        for (const role of ['kitchen_lead', 'floor_lead'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, resolveModules(['operation'], 'invu'), overrides))
+                .map(option => option.path);
+            expect([...paths].sort(), role).toEqual(['/conteo', '/horarios', '/mermas']);
+        }
     });
 
     it('shows Comisiones in Pagos only to commissions.view roles and hides it when the section is off', () => {
