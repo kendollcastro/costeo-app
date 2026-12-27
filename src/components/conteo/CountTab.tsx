@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Empty, Grid, Input, Modal, Popconfirm, Select, Space, Spin, Switch, Typography, message } from 'antd';
-import { PlusOutlined, SaveOutlined, SettingOutlined } from '@ant-design/icons';
+import { AudioOutlined, PlusOutlined, SaveOutlined, SettingOutlined } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClient } from '../../contexts/ClientContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -41,6 +41,7 @@ import ProductRow from './ProductRow';
 import ProductOptionsModal from './ProductOptionsModal';
 import AddProductModal from './AddProductModal';
 import ListSettingsDrawer from './ListSettingsDrawer';
+import VoiceCount from './VoiceCount';
 import { getOrderVendors, setProductOrdering } from '../../services/purchases';
 import type { CountArea, CountProduct, OrderVendor, StockCount, StockCountExtra } from '../../types';
 import type { TranslationKey } from '../../i18n/translations';
@@ -113,6 +114,7 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
     const [optionsTarget, setOptionsTarget] = useState<string | null>(null);
     const [addOpen, setAddOpen] = useState(false);
     const [listOpen, setListOpen] = useState(false);
+    const [voiceOpen, setVoiceOpen] = useState(false);
     const [vendors, setVendors] = useState<OrderVendor[]>([]);
     const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
     const [wide, setWide] = useState(false);
@@ -713,7 +715,8 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                 >
                     <Space wrap>
                         <Button style={{ minHeight: 54 }} onClick={() => setAddOpen(true)}>{t('stock.add.button')}</Button>
-                        <Button icon={<SettingOutlined />} style={{ minHeight: 54 }} onClick={() => setListOpen(true)}>{t('stock.list.title')}</Button>
+                        <Button icon={<AudioOutlined />} aria-label={t('stock.voice.button')} style={{ minHeight: 54, minWidth: 54 }} onClick={() => setVoiceOpen(true)}>{narrow ? null : t('stock.voice.button')}</Button>
+                        <Button icon={<SettingOutlined />} aria-label={t('stock.list.title')} style={{ minHeight: 54, minWidth: 54 }} onClick={() => setListOpen(true)}>{narrow ? null : t('stock.list.title')}</Button>
                     </Space>
                     <Space wrap>
                         {!isSearching && nextCard ? (
@@ -744,6 +747,16 @@ const CountTab: React.FC<CountTabProps> = ({ editCountId, onFinishEdit, onChange
                         setPadTarget(null);
                     }}
                     onCancel={() => setPadTarget(null)}
+                />
+            )}
+
+            {voiceOpen && (
+                <VoiceCount
+                    // Empieza por la categoría abierta y sigue con las demás.
+                    products={[...groups.slice(Math.max(0, currentIndex)), ...groups.slice(0, Math.max(0, currentIndex))]
+                        .flatMap(group => group.products).filter(product => !values.has(product.id))}
+                    onSet={setProductQty}
+                    onClose={() => setVoiceOpen(false)}
                 />
             )}
 
