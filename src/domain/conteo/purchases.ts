@@ -3,6 +3,15 @@ import type { PurchaseItem } from '../../types';
 /** Lo que de verdad se pide: con cantidad. */
 export const isOrdered = (item: PurchaseItem): boolean => item.qty !== null && item.qty > 0;
 
+export type StockLevel = 'none' | 'low' | 'other';
+
+/** Color del renglón: no hay, queda poco u otro (agregado a mano o ya con suficiente). */
+export const stockLevel = (item: Pick<PurchaseItem, 'have_qty' | 'min_qty'>): StockLevel => {
+    if (item.have_qty === null) return 'other';
+    if (item.have_qty === 0) return 'none';
+    return item.min_qty !== null && item.have_qty < item.min_qty ? 'low' : 'other';
+};
+
 export interface PurchaseSection {
     key: string;
     items: PurchaseItem[];

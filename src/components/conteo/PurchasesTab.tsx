@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Empty, Grid, Input, Modal, Popconfirm, Select, Space, Spin, Tag, Typography, message } from 'antd';
-import { CheckOutlined, CloseOutlined, CopyOutlined, PlusOutlined, WhatsAppOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, CopyOutlined, MinusOutlined, PlusOutlined, WhatsAppOutlined } from '@ant-design/icons';
 import { InputNumber } from '../common/NumberField';
 import { useClient } from '../../contexts/ClientContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { whatsappLink } from '../../domain/cxp/paymentMessage';
-import { formatSupplierOrder, groupPurchaseItems, isOrdered } from '../../domain/conteo/purchases';
+import { formatSupplierOrder, groupPurchaseItems, isOrdered, stockLevel } from '../../domain/conteo/purchases';
 import { formatQtyNumber } from '../../domain/conteo/qty';
 import { formatDateLabel } from '../../utils/personal';
 import { formatTranslation } from '../../utils/planilla';
@@ -25,6 +25,11 @@ import type { CountArea, OrderVendor, PurchaseItem, PurchaseList, PurchaseOrder,
 
 const { Text } = Typography;
 const RECENT_DAYS = 7;
+const TONES = {
+    none: { color: '#B42318', background: '#FDECEA' },
+    low: { color: '#A34700', background: '#FFF3E0' },
+    other: { color: '#1F2937', background: '#F1F3F6' },
+};
 
 export interface PurchasesTabProps {
     canApprove: boolean;
@@ -49,7 +54,7 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [undecidedOpen, setUndecidedOpen] = useState(false);
+    const [undecidedOpen, setUndecidedOpen] = useState(true);
     const [adding, setAdding] = useState(false);
     const [draft, setDraft] = useState<{ name: string; qty: number | null; unit: string; vendorId: string | null }>({ name: '', qty: null, unit: '', vendorId: null });
     const [preview, setPreview] = useState<{ order: PurchaseOrder; text: string } | null>(null);
@@ -148,6 +153,9 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
 
     const ordered = items.filter(isOrdered);
     const undecided = items.filter(item => !isOrdered(item));
+    const noneCount = items.filter(item => stockLevel(item) === 'none').length;
+    const lowCount = items.filter(item => stockLevel(item) === 'low').length;
+    const reopened = counts.filter(count => list?.count_ids.includes(count.id) && count.status === 'abierto');
     const vendorOptions = vendors.map(vendor => ({ value: vendor.id, label: vendor.name }));
 
     const messageFor = (order: PurchaseOrder): string => formatSupplierOrder(
@@ -174,59 +182,85 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
         return <Alert type="error" showIcon message={t('stock.buy.loadFail')} action={<Button onClick={() => void load(listId)}>{t('payment.retry')}</Button>} />;
     }
 
-    const row = (item: PurchaseItem) => (
-        <div
-            key={item.id}
-            style={{
-                display: 'grid', alignItems: 'center', gap: narrow ? 8 : 16, padding: '12px 0', borderTop: '1px solid #EEF1F5',
-                gridTemplateColumns: narrow ? 'minmax(0, 1fr) 44px' : 'minmax(0, 1fr) 170px 200px 44px',
-            }}
-        >
-            <div style={{ minWidth: 0 }}>
-                <Text strong style={{ display: 'block', fontSize: 16 }}>{item.name}</Text>
-                <Text type="secondary" style={{ fontSize: 13 }}>
-                    {item.have_qty === null ? t('stock.buy.manual') : `${formatTranslation(t('stock.buy.have'), { qty: qtyText(item.have_qty), unit: item.have_unit })} · ${item.min_qty === null
-                        ? t('stock.list.noMin')
-                        : formatTranslation(t('stock.buy.min'), { qty: qtyText(item.min_qty) })}`}
-                    {item.incoming_qty > 0 && ` · ${formatTranslation(t('stock.buy.incoming'), { qty: qtyText(item.incoming_qty), unit: item.unit })}`}
-                </Text>
+    const row = (item: PurchaseItem) => {
+        const level = stockLevel(item);
+        const tone = TONES[level];
+        const step = (delta: number) => saveItem(item, { qty: Number(((item.qty ?? 0) + delta).toFixed(4)) });
+        return (
+            <div
+                key={item.id}
+                style={{
+                    display: 'grid', alignItems: 'center', gap: narrow ? '10px 8px' : 16, padding: '12px 8px 12px 14px', marginBottom: 8,
+                    background: '#fff', border: '1px solid #E3E7ED', borderLeft: `5px solid ${tone.color}`, borderRadius: 12,
+                    gridTemplateColumns: narrow ? '104px minmax(0, 1fr) 44px' : 'minmax(0, 1fr) 124px 232px 44px',
+                }}
+            >
+                <div style={{ minWidth: 0, ...(narrow ? { gridColumn: '1 / 3' } : {}) }}>
+                    <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.25, color: tone.color }}>{item.name}</div>
+                    <Text type="secondary" style={{ fontSize: 13 }}>
+                        {item.have_qty === null ? t('stock.buy.manual') : item.min_qty === null
+                            ? t('stock.list.noMin')
+                            : `${formatTranslation(t('stock.buy.min'), { qty: qtyText(item.min_qty) })} ${item.have_unit}`}
+                        {item.incoming_qty > 0 && ` · ${formatTranslation(t('stock.buy.incoming'), { qty: qtyText(item.incoming_qty), unit: item.unit })}`}
+                    </Text>
+                    <Select
+                        value={item.vendor_id ?? undefined}
+                        onChange={value => saveItem(item, { vendor_id: value ?? null })}
+                        allowClear
+                        placeholder={t('stock.list.noVendor')}
+                        aria-label={formatTranslation(t('stock.buy.vendorOf'), { name: item.name })}
+                        options={vendorOptions}
+                        style={{ minHeight: 44, width: '100%', maxWidth: 260, display: 'flex', marginTop: 6 }}
+                    />
+                </div>
+                {narrow && removeButton(item)}
+                {item.have_qty === null ? <span /> : (
+                    <div style={{ minHeight: 72, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', borderRadius: 10, background: tone.background, color: tone.color, padding: 6, textAlign: 'center' }}>
+                        {item.have_qty === 0 ? <span style={{ fontSize: 20, fontWeight: 800 }}>{t('stock.buy.none')}</span> : (
+                            <>
+                                <span style={{ fontSize: 13, fontWeight: 600 }}>{t('stock.buy.haveLabel')}</span>
+                                <span style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.1 }}>{qtyText(item.have_qty)}</span>
+                                <span style={{ fontSize: 13 }}>{item.have_unit}</span>
+                            </>
+                        )}
+                    </div>
+                )}
+                <div style={narrow ? { gridColumn: '2 / -1' } : undefined}>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginBottom: 4 }}>
+                        <span style={{ fontSize: 13, fontWeight: 700, color: '#1D4ED8' }}>{t('stock.buy.orderLabel')}</span>
+                        <span style={{ fontSize: 13, color: '#5B6472' }}>{item.unit}</span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '48px minmax(0, 1fr) 48px', gap: 6 }}>
+                        <Button aria-label={`- ${item.name}`} disabled={(item.qty ?? 0) <= 1} icon={<MinusOutlined />} style={{ width: 48, height: 48 }} onClick={() => step(-1)} />
+                        <InputNumber
+                            // Al volver de la base el campo toma el valor guardado.
+                            key={`${item.id}-${item.qty}`}
+                            className="purchase-qty"
+                            min={0}
+                            max={100000}
+                            controls={false}
+                            thousands={false}
+                            defaultValue={item.qty ?? undefined}
+                            placeholder="?"
+                            inputMode="decimal"
+                            aria-label={formatTranslation(t('stock.buy.qtyOf'), { name: item.name })}
+                            onBlur={event => {
+                                const raw = event.target.value.trim();
+                                const parsed = parseLocaleNumber(raw, false);
+                                // Si no es un número, el campo queda vacío y así se guarda: lo que se ve es lo que se pide.
+                                const value = Number(parsed);
+                                if (value >= 0) saveItem(item, { qty: value === 0 ? null : value });
+                            }}
+                            onPressEnter={event => (event.target as HTMLInputElement).blur()}
+                            style={{ height: 48, width: '100%', background: isOrdered(item) ? '#EFF4FF' : '#fff', borderColor: '#2563EB' }}
+                        />
+                        <Button aria-label={`+ ${item.name}`} icon={<PlusOutlined />} style={{ width: 48, height: 48 }} onClick={() => step(1)} />
+                    </div>
+                </div>
+                {!narrow && removeButton(item)}
             </div>
-            {narrow && removeButton(item)}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <InputNumber
-                    // Al volver de la base el campo toma el valor guardado.
-                    key={`${item.id}-${item.qty}`}
-                    min={0}
-                    max={100000}
-                    controls={false}
-                    thousands={false}
-                    defaultValue={item.qty ?? undefined}
-                    inputMode="decimal"
-                    aria-label={formatTranslation(t('stock.buy.qtyOf'), { name: item.name })}
-                    onBlur={event => {
-                        const raw = event.target.value.trim();
-                        const parsed = parseLocaleNumber(raw, false);
-                        // Si no es un número, el campo queda vacío y así se guarda: lo que se ve es lo que se pide.
-                        const value = Number(parsed);
-                        if (value >= 0) saveItem(item, { qty: value === 0 ? null : value });
-                    }}
-                    onPressEnter={event => (event.target as HTMLInputElement).blur()}
-                    style={{ minHeight: 44, width: 92 }}
-                />
-                <Text style={{ fontSize: 14 }}>{item.unit}</Text>
-            </div>
-            <Select
-                value={item.vendor_id ?? undefined}
-                onChange={value => saveItem(item, { vendor_id: value ?? null })}
-                allowClear
-                placeholder={t('stock.list.noVendor')}
-                aria-label={formatTranslation(t('stock.buy.vendorOf'), { name: item.name })}
-                options={vendorOptions}
-                style={{ minHeight: 44, width: '100%', ...(narrow ? { gridColumn: '1 / -1' } : {}) }}
-            />
-            {!narrow && removeButton(item)}
-        </div>
-    );
+        );
+    };
 
     function removeButton(item: PurchaseItem) {
         return (
@@ -242,6 +276,7 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
 
     return (
         <div style={{ maxWidth: 1000 }}>
+            <style>{'.purchase-qty input{height:46px!important;text-align:center!important;font-size:24px!important;font-weight:800;color:#1D4ED8!important}'}</style>
             <Space direction="vertical" size={16} style={{ width: '100%' }}>
                 {pendingCounts.length > 0 && (
                     <Alert
@@ -286,26 +321,34 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
 
                         {isDraft ? (
                             <>
+                                {reopened.length > 0 && (
+                                    <Alert type="warning" showIcon message={formatTranslation(t('stock.buy.reopenedCount'), { area: reopened.map(count => count.area).join(', ') })} />
+                                )}
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                    {([['none', noneCount, 'stock.buy.sumNone'], ['low', lowCount, 'stock.buy.sumLow']] as const).map(([level, total, label]) => (
+                                        <div key={level} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 10, background: TONES[level].background, color: TONES[level].color }}>
+                                            <span style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>{total}</span>
+                                            <span style={{ fontSize: 15, fontWeight: 600 }}>{t(label)}</span>
+                                        </div>
+                                    ))}
+                                </div>
                                 {ordered.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.buy.nothing')} />}
                                 {groupPurchaseItems(ordered, t('stock.buy.manualGroup')).map(group => (
-                                    <Card key={group.key} size="small" title={group.key} style={{ borderRadius: 12 }} styles={{ body: { padding: '0 16px' } }}>
+                                    <section key={group.key}>
+                                        <h3 style={{ fontSize: 16, margin: '4px 0 8px' }}>{group.key}</h3>
                                         {group.items.map(row)}
-                                    </Card>
+                                    </section>
                                 ))}
                                 {undecided.length > 0 && (
-                                    <Card
-                                        size="small"
-                                        style={{ borderRadius: 12 }}
-                                        styles={{ body: { padding: undecidedOpen ? '0 16px' : 0 } }}
-                                        title={formatTranslation(t('stock.buy.undecided'), { count: undecided.length })}
-                                        extra={(
-                                            <Button type="link" aria-expanded={undecidedOpen} onClick={() => setUndecidedOpen(open => !open)}>
+                                    <section>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                                            <h3 style={{ fontSize: 16, margin: 0 }}>{formatTranslation(t('stock.buy.undecided'), { count: undecided.length })}</h3>
+                                            <Button type="link" aria-expanded={undecidedOpen} style={{ minHeight: 44 }} onClick={() => setUndecidedOpen(open => !open)}>
                                                 {t(undecidedOpen ? 'stock.buy.hide' : 'stock.buy.show')}
                                             </Button>
-                                        )}
-                                    >
+                                        </div>
                                         {undecidedOpen && undecided.map(row)}
-                                    </Card>
+                                    </section>
                                 )}
                                 <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.buy.limits')}</Text>
                             </>
@@ -325,9 +368,9 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
                                                 : order.sent_at ? <Tag color="blue">{t('stock.buy.onTheWay')}</Tag> : <Tag>{t('stock.buy.notSent')}</Tag>}
                                         >
                                             {lines.map(item => (
-                                                <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0' }}>
-                                                    <Text style={{ fontSize: 15 }}>{item.name}</Text>
-                                                    <Text strong style={{ fontSize: 15, whiteSpace: 'nowrap' }}>{qtyText(item.qty ?? 0)} {item.unit}</Text>
+                                                <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, padding: '8px 0', borderBottom: '1px solid #EEF1F5' }}>
+                                                    <Text strong style={{ fontSize: 16 }}>{item.name}</Text>
+                                                    <span style={{ whiteSpace: 'nowrap', color: '#1D4ED8' }}><b style={{ fontSize: 22 }}>{qtyText(item.qty ?? 0)}</b> <span style={{ fontSize: 14 }}>{item.unit}</span></span>
                                                 </div>
                                             ))}
                                             {(order.sent_at || order.received_at) && (
