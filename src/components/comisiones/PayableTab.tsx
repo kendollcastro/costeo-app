@@ -4,7 +4,7 @@ import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { groupPayable, type PayableGroup } from '../../domain/comisiones/grouping';
 import { formatStatementText, paymentDataIssues } from '../../domain/comisiones/statement';
-import { getChangedCommissions, getCommissions, getProviderPayments } from '../../services/commissions';
+import { getChangedCommissions, commissionErrorKey, getCommissions, getProviderPayments, refreshCommission } from '../../services/commissions';
 import { formatDateLabel, formatMoney } from '../../utils/personal';
 import { formatTranslation } from '../../utils/planilla';
 import { round2 } from '../../utils/currency';
@@ -36,6 +36,7 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
     const [openId, setOpenId] = useState('');
     const [paying, setPaying] = useState<PayableGroup | null>(null);
     const [editing, setEditing] = useState<CommissionProvider | null>(null);
+    const [fixing, setFixing] = useState('');
     const requestRef = useRef(0);
 
     const load = useCallback(async () => {
@@ -67,6 +68,21 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
     const groups = useMemo(() => groupPayable(commissions, providerNameOf, today, changed), [commissions, providerNameOf, today, changed]);
     const money = (value: number) => formatMoney(value, currency, language);
     const day = (value: string) => formatDateLabel(value, language);
+
+    const fix = async (item: Commission) => {
+        if (fixing) return;
+        setFixing(item.id);
+        try {
+            await refreshCommission(item.id);
+            message.success(t('commissions.fixed'));
+            await load();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(commissionErrorKey(cause)));
+        } finally {
+            setFixing('');
+        }
+    };
 
     const copyStatement = async (group: PayableGroup) => {
         try {
@@ -157,6 +173,7 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
                                                 <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{[day(item.day), item.table_name, item.group_name].filter(Boolean).join(' · ')}</span>
                                                 <span style={{ fontSize: 13, color: TONE.muted.color }}>{formatTranslation(t('commissions.pctOf'), { pct: item.pct, base: money(item.base) })}{item.invoice && ` · ${formatTranslation(t('commissions.invoiceEnd'), { number: item.invoice.slice(-5) })}`}</span>
                                                 {changed.has(item.id) && <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: TONE.warn.color }}>{t('commissions.payable.changed')}</span>}
+                                                {changed.has(item.id) && canPay && <Button loading={fixing === item.id} disabled={fixing !== ''} style={{ minHeight: 44, marginTop: 6 }} onClick={() => void fix(item)}>{t('commissions.fix')}</Button>}
                                             </span>
                                             <span style={{ fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap', textDecoration: changed.has(item.id) ? 'line-through' : undefined }}>{money(item.amount)}</span>
                                         </div>

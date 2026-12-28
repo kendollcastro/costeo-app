@@ -4,7 +4,7 @@ import { DeleteOutlined, FilePdfOutlined, ShareAltOutlined } from '@ant-design/i
 import { useLanguage } from '../../contexts/LanguageContext';
 import { MAX_RECEIPTS_PER_PAYMENT } from '../../domain/cxp/receipts';
 import { payableErrorKey } from '../../services/payables';
-import { downloadReceipt, getReceipts, removeReceipt, uploadReceipt, type PaymentReceipt } from '../../services/paymentReceipts';
+import { downloadReceipt, getReceipts, removeReceipt, uploadReceipt, type PaymentReceipt, type ReceiptSource } from '../../services/paymentReceipts';
 import ReceiptPicker from './ReceiptPicker';
 
 const { Text } = Typography;
@@ -20,6 +20,7 @@ export interface ReceiptsModalProps {
     paymentId: string;
     title: string;
     canEdit: boolean;
+    source?: ReceiptSource;
     onClose: () => void;
     onChanged: () => void;
 }
@@ -28,7 +29,7 @@ const canShare = (file: File): boolean =>
     typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
 
 /** Comprobantes de un pago: ver, agregar, compartir y quitar con motivo. */
-const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, title, canEdit, onClose, onChanged }) => {
+const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, title, canEdit, source = 'vendor', onClose, onChanged }) => {
     const { t } = useLanguage();
     const [items, setItems] = useState<LoadedReceipt[]>([]);
     const [loading, setLoading] = useState(true);
@@ -47,10 +48,10 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, titl
             setLoading(true);
             setFailed(false);
             try {
-                const receipts = await getReceipts(clientId, [paymentId]);
+                const receipts = await getReceipts(clientId, [paymentId], source);
                 const loaded = await Promise.all(receipts.map(async (receipt): Promise<LoadedReceipt> => {
                     try {
-                        const blob = await downloadReceipt(receipt);
+                        const blob = await downloadReceipt(receipt, source);
                         const url = URL.createObjectURL(blob);
                         urls.push(url);
                         return { receipt, url, file: new File([blob], receipt.file_name || 'comprobante', { type: receipt.mime }) };
@@ -73,7 +74,7 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, titl
             active = false;
             urls.forEach(url => URL.revokeObjectURL(url));
         };
-    }, [clientId, paymentId, reload]);
+    }, [clientId, paymentId, reload, source]);
 
     const refresh = useCallback(() => {
         setReload(value => value + 1);
@@ -83,7 +84,7 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, titl
     const add = async (file: File) => {
         setBusy(true);
         try {
-            await uploadReceipt(clientId, paymentId, file);
+            await uploadReceipt(clientId, paymentId, file, source);
             message.success(t('payables.receipt.saved'));
             refresh();
         } catch (cause) {
@@ -107,7 +108,7 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, titl
         if (!removing || !reason.trim() || busy) return;
         setBusy(true);
         try {
-            await removeReceipt(removing, reason.trim());
+            await removeReceipt(removing, reason.trim(), source);
             setRemoving(null);
             setReason('');
             refresh();

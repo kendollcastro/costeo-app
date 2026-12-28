@@ -1,7 +1,12 @@
 import { supabase } from './supabase';
 import { fitWithin, isReceiptMime, receiptPath, receiptProblem } from '../domain/cxp/receipts';
 
-const BUCKET = 'comprobantes';
+/** Pagos a proveedores (019) y pagos de comisiones (022): cada uno con su bucket privado y sus permisos. */
+export type ReceiptSource = 'vendor' | 'commission';
+const SOURCES = {
+    vendor: { bucket: 'comprobantes', table: 'vendor_payment_receipts', add: 'add_payment_receipt', remove: 'remove_payment_receipt' },
+    commission: { bucket: 'comprobantes-comisiones', table: 'commission_payment_receipts', add: 'add_commission_receipt', remove: 'remove_commission_receipt' },
+} as const;
 
 export interface PaymentReceipt {
     id: string;
@@ -54,12 +59,12 @@ export const prepareReceipt = async (file: File): Promise<File> => {
 };
 
 /** Sube el archivo y lo liga al pago. El pago ya tiene que estar registrado. */
-export const uploadReceipt = async (clientId: string, paymentId: string, file: File): Promise<void> => {
+export const uploadReceipt = async (clientId: string, paymentId: string, file: File, source: ReceiptSource = 'vendor'): Promise<void> => {
     if (!isReceiptMime(file.type)) throw new Error('RECEIPT_TYPE');
     const path = receiptPath(clientId, paymentId, crypto.randomUUID(), file.type);
-    const { error: uploadError } = await db().storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    const { error: uploadError } = await db().storage.from(SOURCES[source].bucket).upload(path, file, { contentType: file.type, upsert: false });
     if (uploadError) throw new Error(uploadError.message);
-    const { error } = await db().rpc('add_payment_receipt', {
+    const { error } = await db().rpc(SOURCES[source].add, {
         p_payment_id: paymentId,
         p_path: path,
         p_file_name: file.name,
@@ -68,12 +73,12 @@ export const uploadReceipt = async (clientId: string, paymentId: string, file: F
     if (error) throw new Error(error.message);
 };
 
-export const getReceipts = async (clientId: string, paymentIds: string[]): Promise<PaymentReceipt[]> => {
+export const getReceipts = async (clientId: string, paymentIds: string[], source: ReceiptSource = 'vendor'): Promise<PaymentReceipt[]> => {
     const all: PaymentReceipt[] = [];
     // De 100 en 100 para no pasar el largo máximo de la dirección.
     for (let i = 0; i < paymentIds.length; i += 100) {
         const { data, error } = await db()
-            .from('vendor_payment_receipts')
+            .from(SOURCES[source].table)
             .select('id, payment_id, path, file_name, mime, created_by_name, created_at')
             .eq('client_id', clientId)
             .is('removed_at', null)
@@ -85,13 +90,13 @@ export const getReceipts = async (clientId: string, paymentIds: string[]): Promi
     return all;
 };
 
-export const downloadReceipt = async (receipt: PaymentReceipt): Promise<Blob> => {
-    const { data, error } = await db().storage.from(BUCKET).download(receipt.path);
+export const downloadReceipt = async (receipt: PaymentReceipt, source: ReceiptSource = 'vendor'): Promise<Blob> => {
+    const { data, error } = await db().storage.from(SOURCES[source].bucket).download(receipt.path);
     if (error || !data) throw new Error(error?.message ?? 'RECEIPT_FILE');
     return data;
 };
 
-export const removeReceipt = async (id: string, reason: string): Promise<void> => {
-    const { error } = await db().rpc('remove_payment_receipt', { p_id: id, p_reason: reason });
+export const removeReceipt = async (id: string, reason: string, source: ReceiptSource = 'vendor'): Promise<void> => {
+    const { error } = await db().rpc(SOURCES[source].remove, { p_id: id, p_reason: reason });
     if (error) throw new Error(error.message);
 };

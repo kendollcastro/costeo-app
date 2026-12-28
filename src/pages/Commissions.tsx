@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+    Alert,
     Button,
     Card,
     Empty,
@@ -22,6 +23,7 @@ import RegisterTab from '../components/comisiones/RegisterTab';
 import { TONE, cardStyle } from '../components/comisiones/tones';
 import type { ColumnsType } from 'antd/es/table';
 import {
+    PaperClipOutlined,
     PrinterOutlined,
     WhatsAppOutlined,
 } from '@ant-design/icons';
@@ -30,11 +32,15 @@ import { useClient } from '../contexts/ClientContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import { todayInCostaRica, endOfMonth } from '../domain/ventas/periods';
-import { formatStatementText } from '../domain/comisiones/statement';
+import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
+import ReceiptsModal from '../components/payables/ReceiptsModal';
+import { getReceipts } from '../services/paymentReceipts';
+import { formatCommissionPaidMessage, formatStatementText } from '../domain/comisiones/statement';
 import { normalizeForSearch } from '../domain/mermas/catalog';
 import {
     commissionErrorKey,
     getCommissions,
+    getProviderPayment,
     getProviders,
     unmarkCommissionPaid,
     voidCommission,
@@ -230,6 +236,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
 }) => {
     const { t, language } = useLanguage();
     const { session } = useAuth();
+    const { activeClient } = useClient();
     const userId = session?.user.id ?? '';
     const [providerId, setProviderId] = useState<string>('');
     const [status, setStatus] = useState<CommissionStatus | ''>('');
@@ -311,6 +318,43 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
         }
     };
 
+    // Comprobantes y mensaje: solo para quien paga (la base tampoco se los muestra a los demás).
+    const [receiptCounts, setReceiptCounts] = useState<ReadonlyMap<string, number>>(new Map());
+    const [receiptsFor, setReceiptsFor] = useState<Commission | null>(null);
+    const [notice, setNotice] = useState<{ title: string; text: string; phone: string } | null>(null);
+    const loadReceiptCounts = useCallback(async () => {
+        const ids = [...new Set(rows.map(row => row.payment_id).filter((id): id is string => Boolean(id)))];
+        if (!canPay || ids.length === 0) return;
+        try {
+            const counts = new Map<string, number>();
+            for (const receipt of await getReceipts(clientId, ids, 'commission')) counts.set(receipt.payment_id, (counts.get(receipt.payment_id) ?? 0) + 1);
+            setReceiptCounts(counts);
+        } catch (cause) {
+            console.error(cause);
+        }
+    }, [rows, canPay, clientId]);
+    useEffect(() => { void loadReceiptCounts(); }, [loadReceiptCounts]);
+
+    const openNotice = async (commission: Commission) => {
+        try {
+            const [items, payment] = await Promise.all([
+                commission.payment_id ? getCommissions(clientId, { paymentId: commission.payment_id }) : [commission],
+                getProviderPayment(commission.provider_id),
+            ]);
+            setNotice({
+                title: t('commissions.pay.notify'),
+                phone: payment?.phone || payment?.sinpe || '',
+                text: formatCommissionPaidMessage({
+                    restaurant: activeClient?.name ?? '', provider: providerNameOf(commission.provider_id), method: commission.paid_method ?? '', paidDate: commission.paid_date ?? '',
+                    reference: commission.paid_reference, items, formatMoney: money, formatDate: value => formatDateLabel(value, 'es'),
+                }),
+            });
+        } catch (cause) {
+            console.error(cause);
+            message.error(t('commissions.errors.generic'));
+        }
+    };
+
     const wide = Grid.useBreakpoint().lg !== false;
     const totalOf = (wanted: CommissionStatus) => round2(rows.filter(row => row.status === wanted).reduce((sum, row) => sum + row.amount, 0));
 
@@ -318,6 +362,12 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
         <>
             {canVoid(commission) && (
                 <Button type="text" style={{ minHeight: 44 }} onClick={() => { setActionTarget({ commission, action: 'void' }); setReason(''); }}>{t('commissions.void')}</Button>
+            )}
+            {commission.payment_id && canPay && (
+                <Button icon={<PaperClipOutlined />} style={{ minHeight: 44 }} onClick={() => setReceiptsFor(commission)}>{t('payables.receipt.title')} ({receiptCounts.get(commission.payment_id) ?? 0})</Button>
+            )}
+            {commission.status === 'pagada' && commission.paid_date && canPay && (
+                <Button icon={<WhatsAppOutlined />} style={{ minHeight: 44, marginLeft: 6 }} onClick={() => void openNotice(commission)}>{t('commissions.notifyShort')}</Button>
             )}
             {commission.status === 'pagada' && canPay && (
                 <Button type="text" style={{ minHeight: 44 }} onClick={() => { setActionTarget({ commission, action: 'unmark' }); setReason(''); }}>{t('commissions.unmark')}</Button>
@@ -486,6 +536,26 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                 </article>
             ))}
 
+            {receiptsFor?.payment_id && (
+                <ReceiptsModal
+                    clientId={clientId}
+                    paymentId={receiptsFor.payment_id}
+                    source="commission"
+                    title={`${t('payables.receipt.title')} · ${providerNameOf(receiptsFor.provider_id)}`}
+                    canEdit={canPay}
+                    onClose={() => setReceiptsFor(null)}
+                    onChanged={() => void loadReceiptCounts()}
+                />
+            )}
+            <PaymentNoticeModal
+                open={notice !== null}
+                title={notice?.title ?? ''}
+                messageText={notice?.text ?? ''}
+                phone={notice?.phone ?? ''}
+                onChange={text => setNotice(prev => (prev ? { ...prev, text } : prev))}
+                onClose={() => setNotice(null)}
+            />
+
             <Modal
                 maskClosable={false}
                 open={actionTarget !== null}
@@ -496,6 +566,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                 okButtonProps={{ danger: actionTarget?.action === 'void', loading: acting, disabled: !reason.trim() }}
                 cancelText={t('sales.history.close')}
             >
+                {actionTarget?.action === 'unmark' && actionTarget.commission.payment_id && <Alert type="warning" showIcon style={{ marginBottom: 10 }} message={t('commissions.unmarkWhole')} />}
                 <Text strong style={{ display: 'block', marginBottom: 6 }}>
                     {actionTarget?.action === 'void'
                         ? t('commissions.voidReason')

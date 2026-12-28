@@ -88,6 +88,7 @@ export const mapCommissionRow = (row: Row): Commission => ({
     paid_reference: asString(row.paid_reference),
     paid_by: asNullableString(row.paid_by),
     paid_by_name: asString(row.paid_by_name),
+    payment_id: asNullableString(row.payment_id),
     void_reason: asString(row.void_reason),
     notes: asString(row.notes),
     created_by: asNullableString(row.created_by),
@@ -168,20 +169,22 @@ export const getChangedCommissions = async (
     return map;
 };
 
-export const markCommissionsPaid = async (
+/** Anota una transferencia que cubre una o varias comisiones. Devuelve el id del pago. */
+export const payCommissions = async (
     ids: string[],
     date: string,
     method: CommissionPayMethod,
     reference: string
-): Promise<number> => {
-    const { data, error } = await db().rpc('mark_commissions_paid', {
-        p_ids: ids,
-        p_date: date,
-        p_method: method,
-        p_reference: reference,
-    });
+): Promise<string> => {
+    const { data, error } = await db().rpc('pay_commissions', { p_ids: ids, p_date: date, p_method: method, p_reference: reference });
     if (error) throw new Error(error.message);
-    return asNumber(data);
+    return asString(data);
+};
+
+/** La orden cambió en Invu: vuelve a calcular el monto sin perder el martes. */
+export const refreshCommission = async (id: string): Promise<void> => {
+    const { error } = await db().rpc('refresh_commission', { p_id: id });
+    if (error) throw new Error(error.message);
 };
 
 export const unmarkCommissionPaid = async (id: string, reason: string): Promise<void> => {
@@ -197,6 +200,7 @@ export const unmarkCommissionPaid = async (id: string, reason: string): Promise<
 export interface CommissionFilters {
     providerId?: string;
     status?: CommissionStatus;
+    paymentId?: string;
     fromDay?: string;
     toDay?: string;
 }
@@ -214,6 +218,7 @@ export const getCommissions = async (
             .eq('client_id', clientId);
         if (filters.providerId) query = query.eq('provider_id', filters.providerId);
         if (filters.status) query = query.eq('status', filters.status);
+        if (filters.paymentId) query = query.eq('payment_id', filters.paymentId);
         if (filters.fromDay) query = query.gte('day', filters.fromDay);
         if (filters.toDay) query = query.lte('day', filters.toDay);
         const { data, error } = await query

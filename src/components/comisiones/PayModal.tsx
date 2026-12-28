@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
-import { Alert, Button, Checkbox, Grid, Input, Modal, Segmented, Space, Typography, message } from 'antd';
-import { CheckOutlined, CopyOutlined, WhatsAppOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Grid, Input, Modal, Segmented, Space, Tag, Typography, message } from 'antd';
+import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { useClient } from '../../contexts/ClientContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatCommissionPaidMessage, paymentDataIssues } from '../../domain/comisiones/statement';
-import { whatsappLink } from '../../domain/cxp/paymentMessage';
-import { commissionErrorKey, markCommissionsPaid } from '../../services/commissions';
+import PaymentNoticeModal from '../payables/PaymentNoticeModal';
+import ReceiptPicker from '../payables/ReceiptPicker';
+import { uploadReceipt } from '../../services/paymentReceipts';
+import { commissionErrorKey, payCommissions } from '../../services/commissions';
 import { formatDateLabel } from '../../utils/personal';
 import { formatTranslation } from '../../utils/planilla';
 import { round2 } from '../../utils/currency';
 import { TONE } from './tones';
 import type { PayableGroup } from '../../domain/comisiones/grouping';
-import type { Commission, CommissionPaymentData, CommissionPayMethod } from '../../types';
+import type { CommissionPaymentData, CommissionPayMethod } from '../../types';
 
 const { Text } = Typography;
 
@@ -35,7 +37,8 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
     const [method, setMethod] = useState<CommissionPayMethod | null>(payment && paymentDataIssues(payment).length === 0 ? payment.method : null);
     const [reference, setReference] = useState('');
     const [saving, setSaving] = useState(false);
-    const [done, setDone] = useState<Commission[] | null>(null);
+    const [receipt, setReceipt] = useState<File | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
 
     const selected = group.items.filter(item => selectedIds.includes(item.id));
     const total = round2(selected.reduce((sum, item) => sum + item.amount, 0));
@@ -54,8 +57,20 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
         if (selected.length === 0 || !method || saving) return;
         setSaving(true);
         try {
-            await markCommissionsPaid(selected.map(item => item.id), date, method, reference.trim());
-            setDone(selected);
+            const paymentId = await payCommissions(selected.map(item => item.id), date, method, reference.trim());
+            // El pago ya quedó anotado: si el archivo falla, se avisa y se agrega después desde Historial.
+            if (receipt) {
+                try {
+                    await uploadReceipt(activeClient?.id ?? '', paymentId, receipt, 'commission');
+                } catch (cause) {
+                    console.error(cause);
+                    message.warning(t('commissions.receipt.uploadFail'), 10);
+                }
+            }
+            setNotice(formatCommissionPaidMessage({
+                restaurant: activeClient?.name ?? '', provider: group.providerName, method, paidDate: date, reference, items: selected, formatMoney: money,
+                formatDate: value => formatDateLabel(value, 'es'),
+            }));
         } catch (cause) {
             console.error(cause);
             message.error(t(commissionErrorKey(cause)));
@@ -64,23 +79,16 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
         }
     };
 
-    if (done) {
-        const text = formatCommissionPaidMessage({
-            restaurant: activeClient?.name ?? '', provider: group.providerName, method: method ?? '', paidDate: date, reference, items: done, formatMoney: money,
-            formatDate: value => formatDateLabel(value, 'es'),
-        });
+    if (notice !== null) {
         return (
-            <Modal open maskClosable={false} title={group.providerName} footer={null} width={560} onCancel={() => onClose(true)}>
-                <Space direction="vertical" size={14} style={{ width: '100%' }}>
-                    <Alert type="success" showIcon message={formatTranslation(t('commissions.pay.doneAmount'), { amount: money(total) })} />
-                    <Input.TextArea readOnly value={text} autoSize={{ minRows: 6, maxRows: 14 }} aria-label={t('commissions.pay.notify')} />
-                    <Space wrap>
-                        <Button type="primary" icon={<WhatsAppOutlined />} style={{ minHeight: 48 }} onClick={() => window.open(whatsappLink(text, payment?.phone || payment?.sinpe || ''), '_blank', 'noopener,noreferrer')}>{t('commissions.pay.notify')}</Button>
-                        <Button icon={<CopyOutlined />} style={{ minHeight: 48 }} onClick={() => void copy(text)}>{t('commissions.pay.copy')}</Button>
-                        <Button style={{ minHeight: 48 }} onClick={() => onClose(true)}>{t('commissions.pay.finish')}</Button>
-                    </Space>
-                </Space>
-            </Modal>
+            <PaymentNoticeModal
+                open
+                title={formatTranslation(t('commissions.pay.doneAmount'), { amount: money(total) })}
+                messageText={notice}
+                phone={payment?.phone || payment?.sinpe || ''}
+                onChange={setNotice}
+                onClose={() => onClose(true)}
+            />
         );
     }
 
@@ -153,6 +161,12 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
                     />
                     <Input size="large" value={reference} onChange={event => setReference(event.target.value)} placeholder={t('commissions.pay.reference')} aria-label={t('commissions.pay.reference')} maxLength={120} style={{ minHeight: 48, gridColumn: '1 / -1' }} />
                 </div>
+                <Space wrap>
+                    <ReceiptPicker label={t(receipt ? 'payables.receipt.change' : 'payables.receipt.attach')} disabled={saving} onPick={setReceipt} />
+                    {receipt
+                        ? <Tag color="green" closable onClose={() => setReceipt(null)} style={{ fontSize: 14, padding: '6px 10px' }}>{receipt.name}</Tag>
+                        : <Text type="secondary" style={{ fontSize: 14 }}>{t('payables.receipt.hint')}</Text>}
+                </Space>
                 <Text type="secondary" style={{ fontSize: 14 }}>{t('commissions.pay.noteOnly')}</Text>
             </Space>
         </Modal>

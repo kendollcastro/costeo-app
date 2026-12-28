@@ -751,6 +751,8 @@ export interface Commission {
     paid_reference: string;
     paid_by: string | null;
     paid_by_name: string;
+    /** Transferencia que la cubre (022); null en las pagadas antes de eso. */
+    payment_id?: string | null;
     void_reason: string;
     notes: string;
     created_by: string | null;
