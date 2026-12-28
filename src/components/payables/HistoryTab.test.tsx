@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { message } from 'antd';
 
 vi.mock('../../contexts/ClientContext', () => ({ useClient: () => ({ activeClient: { id: 'demo', name: 'Restaurante Demo' } }) }));
 vi.mock('../../contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (key: string) => key, language: 'es' }) }));
@@ -61,6 +62,15 @@ beforeEach(() => {
     api.getVendorPaymentInfo.mockResolvedValue({ phone: '8000-0000' });
     api.voidVendorPayment.mockResolvedValue(undefined);
     getReceipts.mockResolvedValue([]);
+});
+
+// Los avisos de antd viven en su propia raíz de React: `cleanup` no los quita y
+// siguen trabajando cuando ya no hay `window`. Se cierran y se espera a que
+// React termine lo que tenga en cola antes de pasar a la siguiente prueba.
+afterEach(async () => {
+    cleanup();
+    await act(async () => { message.destroy(); });
+    await new Promise(resolve => { setTimeout(resolve, 50); });
 });
 
 describe('Historial de Por pagar', () => {
