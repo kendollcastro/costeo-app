@@ -25,6 +25,7 @@ import type { CountArea, OrderVendor, PurchaseItem, PurchaseList, PurchaseOrder,
 
 const { Text } = Typography;
 const RECENT_DAYS = 7;
+const AREAS: readonly CountArea[] = ['Cocina', 'Bar'];
 const TONES = {
     none: { color: '#B42318', background: '#FDECEA' },
     low: { color: '#A34700', background: '#FFF3E0' },
@@ -55,6 +56,7 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
     const [loadError, setLoadError] = useState(false);
     const [busy, setBusy] = useState(false);
     const [undecidedOpen, setUndecidedOpen] = useState(true);
+    const [view, setView] = useState<CountArea | 'todo'>(area ?? 'Cocina');
     const [adding, setAdding] = useState(false);
     const [draft, setDraft] = useState<{ name: string; qty: number | null; unit: string; vendorId: string | null }>({ name: '', qty: null, unit: '', vendorId: null });
     const [preview, setPreview] = useState<{ order: PurchaseOrder; text: string } | null>(null);
@@ -153,8 +155,14 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
 
     const ordered = items.filter(isOrdered);
     const undecided = items.filter(item => !isOrdered(item));
-    const noneCount = items.filter(item => stockLevel(item) === 'none').length;
-    const lowCount = items.filter(item => stockLevel(item) === 'low').length;
+    // Una sola lista para autorizar, pero cada área se mira aparte. Lo agregado a mano se ve en las dos.
+    const inArea = (rows: PurchaseItem[], target: CountArea) => rows.filter(item => item.section !== '' && item.area === target);
+    const bothAreas = AREAS.every(item => inArea(items, item).length > 0);
+    const shown = (rows: PurchaseItem[]) => (bothAreas && view !== 'todo' ? rows.filter(item => item.section === '' || item.area === view) : rows);
+    const areaTotals = AREAS.map(item => `${item}: ${inArea(ordered, item).length}`).join(' · ');
+    const shownUndecided = shown(undecided);
+    const noneCount = shown(items).filter(item => stockLevel(item) === 'none').length;
+    const lowCount = shown(items).filter(item => stockLevel(item) === 'low').length;
     const reopened = counts.filter(count => list?.count_ids.includes(count.id) && count.status === 'abierto');
     const vendorOptions = vendors.map(vendor => ({ value: vendor.id, label: vendor.name }));
 
@@ -324,6 +332,21 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
                                 {reopened.length > 0 && (
                                     <Alert type="warning" showIcon message={formatTranslation(t('stock.buy.reopenedCount'), { area: reopened.map(count => count.area).join(', ') })} />
                                 )}
+                                {bothAreas && (
+                                    <div role="group" aria-label={t('stock.counts.area')} style={{ display: 'flex', gap: 8 }}>
+                                        {([...AREAS, 'todo'] as const).map(option => (
+                                            <Button
+                                                key={option}
+                                                type={view === option ? 'primary' : 'default'}
+                                                aria-pressed={view === option}
+                                                style={{ minHeight: 48, flex: 1, maxWidth: 200, fontSize: 16, fontWeight: 600 }}
+                                                onClick={() => setView(option)}
+                                            >
+                                                {option === 'todo' ? t('stock.buy.viewAll') : option} ({(option === 'todo' ? items : inArea(items, option)).length})
+                                            </Button>
+                                        ))}
+                                    </div>
+                                )}
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                                     {([['none', noneCount, 'stock.buy.sumNone'], ['low', lowCount, 'stock.buy.sumLow']] as const).map(([level, total, label]) => (
                                         <div key={level} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 10, background: TONES[level].background, color: TONES[level].color }}>
@@ -332,22 +355,22 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
                                         </div>
                                     ))}
                                 </div>
-                                {ordered.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.buy.nothing')} />}
-                                {groupPurchaseItems(ordered, t('stock.buy.manualGroup')).map(group => (
+                                {shown(ordered).length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('stock.buy.nothing')} />}
+                                {groupPurchaseItems(shown(ordered), t('stock.buy.manualGroup')).map(group => (
                                     <section key={group.key}>
                                         <h3 style={{ fontSize: 16, margin: '4px 0 8px' }}>{group.key}</h3>
                                         {group.items.map(row)}
                                     </section>
                                 ))}
-                                {undecided.length > 0 && (
+                                {shownUndecided.length > 0 && (
                                     <section>
                                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-                                            <h3 style={{ fontSize: 16, margin: 0 }}>{formatTranslation(t('stock.buy.undecided'), { count: undecided.length })}</h3>
+                                            <h3 style={{ fontSize: 16, margin: 0 }}>{formatTranslation(t('stock.buy.undecided'), { count: shownUndecided.length })}</h3>
                                             <Button type="link" aria-expanded={undecidedOpen} style={{ minHeight: 44 }} onClick={() => setUndecidedOpen(open => !open)}>
                                                 {t(undecidedOpen ? 'stock.buy.hide' : 'stock.buy.show')}
                                             </Button>
                                         </div>
-                                        {undecidedOpen && undecided.map(row)}
+                                        {undecidedOpen && shownUndecided.map(row)}
                                     </section>
                                 )}
                                 <Text type="secondary" style={{ fontSize: 13 }}>{t('stock.buy.limits')}</Text>
@@ -432,6 +455,7 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
                     <Space wrap>
                         <Text strong style={{ fontSize: 16 }}>
                             {formatTranslation(t(ordered.length === 1 ? 'stock.buy.oneProduct' : 'stock.buy.products'), { count: ordered.length })}
+                            {bothAreas && <span style={{ display: 'block', fontSize: 13, fontWeight: 400, color: '#5B6472' }}>{areaTotals}</span>}
                         </Text>
                         <Button icon={<PlusOutlined />} style={{ minHeight: 44 }} onClick={() => setAdding(true)}>{t('stock.buy.add')}</Button>
                     </Space>
@@ -442,6 +466,7 @@ const PurchasesTab: React.FC<PurchasesTabProps> = ({ canApprove, area }) => {
                             </Popconfirm>
                             <Popconfirm
                                 title={formatTranslation(t('stock.buy.approveConfirm'), { count: ordered.length })}
+                                description={bothAreas ? areaTotals : undefined}
                                 okText={t('stock.buy.approve')}
                                 cancelText={t('sales.history.close')}
                                 onConfirm={() => void approve()}
