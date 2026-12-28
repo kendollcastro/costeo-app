@@ -6,7 +6,6 @@ import {
     Button,
     Card,
     Col,
-    Dropdown,
     Empty,
     Grid,
     Input,
@@ -26,14 +25,10 @@ import {
     theme,
 } from 'antd';
 import { InputNumber } from '../components/common/NumberField';
-import type { ColumnsType } from 'antd/es/table';
 import {
-    PaperClipOutlined,
     CopyOutlined,
     CheckOutlined,
     DownOutlined,
-    EllipsisOutlined,
-    LeftOutlined,
     PrinterOutlined,
     RightOutlined,
     WhatsAppOutlined,
@@ -48,8 +43,7 @@ import { allocateToOldest } from '../domain/cxp/allocate';
 import { billPayState, buildPayPlan } from '../domain/cxp/payPlan';
 import { recalculateDueDate } from '../domain/cxp/dueDate';
 import { OPEN_BILL_STATES, buildPayablesSummary } from '../domain/cxp/summary';
-import { dueKey, fullAmounts, openVendorGroups, readableBillNumber, shiftMonth, summarizeSelection } from '../domain/cxp/openList';
-import { shortBillNumber } from '../domain/cxp/statement';
+import { dueKey, fullAmounts, openVendorGroups, readableBillNumber, summarizeSelection } from '../domain/cxp/openList';
 import {
     canUsePaymentForm,
     failPaymentInfo,
@@ -75,7 +69,6 @@ import {
     getFixedExpensePayments,
     getFixedExpenses,
     getVendorCredits,
-    getVendorPaymentAllocations,
     getVendorPaymentInfo,
     getVendorPayments,
     getVendors,
@@ -86,21 +79,20 @@ import {
     saveVendorPaymentInfo,
     updateVendor,
     voidVendorBill,
-    voidVendorPayment,
     type VendorPaymentInfoInput,
 } from '../services/payables';
+import HistoryTab from '../components/payables/HistoryTab';
 import InboxPanel from '../components/payables/InboxPanel';
+import LongNumber from '../components/payables/LongNumber';
+import MoreMenu from '../components/payables/MoreMenu';
 import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
 import PaySummary from '../components/payables/PaySummary';
 import { TONE } from '../components/comisiones/tones';
 import ReceiptPicker from '../components/payables/ReceiptPicker';
-import ReceiptsModal from '../components/payables/ReceiptsModal';
-import { getReceipts, uploadReceipt } from '../services/paymentReceipts';
+import { uploadReceipt } from '../services/paymentReceipts';
 import {
     buildPaymentNotice,
-    canNotifyPayment,
     noticeBillsAfterPayment,
-    noticeBillsFromHistory,
 } from '../domain/cxp/paymentNotice';
 import { formatDateLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
@@ -121,60 +113,7 @@ import type { TranslationKey } from '../i18n/translations';
 
 const { Title, Text } = Typography;
 
-const STATE_TAG_COLORS: Record<BillState, string> = {
-    pagada: 'green',
-    vencida: 'red',
-    vence_pronto: 'orange',
-    por_vencer: 'blue',
-    anulada: 'default',
-};
-
 const METHODS: readonly PayMethod[] = ['transferencia', 'sinpe', 'efectivo', 'tarjeta', 'otro'];
-
-/** Números largos (20+ dígitos): últimos 10 y el completo al tocarlo. */
-const LongNumber: React.FC<{ value: string }> = ({ value }) => {
-    const [open, setOpen] = useState(false);
-    const short = shortBillNumber(value);
-    if (short === value) {
-        return <Text style={{ fontSize: 13 }}>{value}</Text>;
-    }
-    return (
-        <Text
-            style={{ fontSize: 13, cursor: 'pointer', fontVariantNumeric: 'tabular-nums' }}
-            title={value}
-            onClick={() => setOpen(prev => !prev)}
-        >
-            {open ? value : short}
-        </Text>
-    );
-};
-
-/** Lo que casi no se usa va detrás de "⋯": no se toca sin querer. */
-const MoreMenu: React.FC<{ fullNumber?: string; voidLabel?: string; onVoid?: () => void }> = ({ fullNumber, voidLabel, onVoid }) => {
-    const { t } = useLanguage();
-    const copy = async (value: string) => {
-        try {
-            await navigator.clipboard.writeText(value);
-            message.success(t('payables.pay.copied'));
-        } catch {
-            message.error(t('payables.errors.generic'));
-        }
-    };
-    const items = [
-        ...(fullNumber ? [{
-            key: 'number',
-            label: <>{t('payables.copyNumber')}<br /><Text type="secondary" style={{ fontSize: 13 }}>{fullNumber}</Text></>,
-            onClick: () => void copy(fullNumber),
-        }] : []),
-        ...(onVoid ? [{ key: 'void', danger: true, label: voidLabel, onClick: onVoid, style: { minHeight: 44 } }] : []),
-    ];
-    if (items.length === 0) return <span />;
-    return (
-        <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
-            <Button type="text" icon={<EllipsisOutlined />} aria-label={t('payables.more')} style={{ minWidth: 44, minHeight: 44 }} />
-        </Dropdown>
-    );
-};
 
 /** "4 dic"; el año solo si no es el actual. */
 const shortDate = (iso: string, language: 'en' | 'es'): string => {
@@ -1729,284 +1668,6 @@ const CreditsTab: React.FC<CreditsTabProps> = ({ data, today, onChanged }) => {
                     ))}
                 </Space>
             </Modal>
-        </Space>
-    );
-};
-
-// ---------------- Historial ----------------
-
-interface HistoryTabProps {
-    data: SharedData;
-    canManage: boolean;
-    onChanged: () => Promise<void>;
-}
-
-export const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) => {
-    const { t, language } = useLanguage();
-    const { activeClient } = useClient();
-    const clientId = activeClient?.id ?? '';
-    const [month, setMonth] = useState(() => todayInCostaRica().slice(0, 7));
-    const [vendorFilter, setVendorFilter] = useState('');
-    const currentMonth = todayInCostaRica().slice(0, 7);
-    const monthLabel = new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'es-CR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-        .format(new Date(`${month}-15T12:00:00Z`));
-    const [payments, setPayments] = useState<VendorPayment[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [action, setAction] = useState<string | null>(null);
-    const [reason, setReason] = useState('');
-    const [acting, setActing] = useState(false);
-    const [receiptCounts, setReceiptCounts] = useState<Record<string, number>>({});
-    const [receiptsFor, setReceiptsFor] = useState<VendorPayment | null>(null);
-    const [notifying, setNotifying] = useState<string | null>(null);
-    const [notice, setNotice] = useState<{ title: string; message: string; phone: string } | null>(null);
-
-    const money = (value: number, currency: Currency) => formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
-    const vendorName = (id: string) => data.vendors.find(v => v.id === id)?.name ?? id;
-
-    const fromDay = `${month}-01`;
-    const toDay = endOfMonth(fromDay);
-
-    const closedBills = useMemo(
-        () => data.bills.filter(b =>
-            (b.state === 'pagada' || b.state === 'anulada')
-            && b.issue_date >= fromDay && b.issue_date <= toDay
-            && (!vendorFilter || b.vendor_id === vendorFilter)
-        ),
-        [data.bills, fromDay, toDay, vendorFilter]
-    );
-
-    const loadPayments = useCallback(async () => {
-        if (!clientId) return;
-        setLoading(true);
-        try {
-            setPayments(await getVendorPayments(clientId, fromDay, toDay));
-        } catch (cause) {
-            console.error(cause);
-            message.error(t('payables.loadFail'));
-        } finally {
-            setLoading(false);
-        }
-    }, [clientId, fromDay, toDay, t]);
-
-    useEffect(() => {
-        void loadPayments();
-    }, [loadPayments]);
-
-    // Cuántos comprobantes tiene cada pago. Si falla, la tabla sigue sirviendo.
-    const loadReceiptCounts = useCallback(async () => {
-        if (!clientId || payments.length === 0) {
-            setReceiptCounts({});
-            return;
-        }
-        try {
-            const receipts = await getReceipts(clientId, payments.map(payment => payment.id));
-            const counts: Record<string, number> = {};
-            for (const receipt of receipts) counts[receipt.payment_id] = (counts[receipt.payment_id] ?? 0) + 1;
-            setReceiptCounts(counts);
-        } catch (cause) {
-            console.error(cause);
-        }
-    }, [clientId, payments]);
-
-    useEffect(() => {
-        void loadReceiptCounts();
-    }, [loadReceiptCounts]);
-
-    const runAction = async () => {
-        if (!action || !reason.trim() || acting) return;
-        setActing(true);
-        try {
-            await voidVendorPayment(action, reason.trim());
-            message.success(t('payables.voidPaymentDone'));
-            setAction(null);
-            setReason('');
-            await onChanged();
-            await loadPayments();
-        } catch (cause) {
-            console.error(cause);
-            message.error(t(payableErrorKey(cause)));
-        } finally {
-            setActing(false);
-        }
-    };
-
-    // Se dice QUÉ se anula: en la lista los botones quedan muy cerca.
-    const actionPayment = payments.find(item => item.id === action);
-    const actionTitle = actionPayment
-        ? `${t('payables.voidPayment')} · ${vendorName(actionPayment.vendor_id)} · ${money(actionPayment.amount, 'CRC')}`
-        : t('payables.voidPayment');
-
-    const openNotice = async (payment: VendorPayment) => {
-        if (!canNotifyPayment(payment) || notifying) return;
-        setNotifying(payment.id);
-        try {
-            // Facturas del pago + saldo ACTUAL de cada una. Si algo falla, no
-            // se muestra un mensaje incompleto.
-            const [allocations, info] = await Promise.all([
-                getVendorPaymentAllocations(payment.id),
-                getVendorPaymentInfo(payment.vendor_id),
-            ]);
-            const billsById = Object.fromEntries(data.bills.map(bill => [bill.id, {
-                id: bill.id,
-                invoice_number: bill.invoice_number,
-                issue_date: bill.issue_date,
-                currency: bill.currency,
-                balance: bill.balance,
-            }]));
-            const covered = noticeBillsFromHistory(allocations, billsById);
-            const phone = info?.phone ?? '';
-            setNotice({
-                title: t('payables.notify.titleHistory'),
-                phone,
-                message: buildPaymentNotice({
-                    restaurantName: activeClient?.name || 'SiwaFood',
-                    vendorName: vendorName(payment.vendor_id),
-                    paidDate: payment.paid_date,
-                    method: payment.method,
-                    reference: payment.reference,
-                    bills: covered.bills,
-                    currency: covered.currency,
-                    formatMoney: (value, currency) => money(value, currency),
-                    formatDate: iso => formatDateLabel(iso, language),
-                }),
-            });
-        } catch (cause) {
-            console.error(cause);
-            message.error(t('payables.notify.loadFail'));
-        } finally {
-            setNotifying(null);
-        }
-    };
-
-    const billColumns: ColumnsType<VendorBillRow> = [
-        { title: t('payables.col.invoice'), key: 'invoice', render: (_, b) => <Text style={{ fontSize: 13 }}>{vendorName(b.vendor_id)} · <LongNumber value={b.invoice_number} /></Text> },
-        { title: t('payables.col.issue'), dataIndex: 'issue_date', key: 'issue', render: (v: string) => <Text style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{formatDateLabel(v, language)}</Text> },
-        { title: t('payables.col.total'), key: 'total', align: 'right', render: (_, b) => <Text style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{money(b.total, b.currency)}</Text> },
-        { title: t('payables.col.state'), key: 'state', render: (_, b) => <Tag color={STATE_TAG_COLORS[b.state]}>{t(`payables.state.${b.state}` as TranslationKey)}</Tag> },
-    ];
-
-    const paymentColumns: ColumnsType<VendorPayment> = [
-        { title: t('payables.col.vendor'), key: 'vendor', render: (_, p) => (
-            <>
-                <Text strong style={{ display: 'block', fontSize: 14 }}>{vendorName(p.vendor_id)}</Text>
-                <Text type="secondary" style={{ fontSize: 13 }}>
-                    {t(`payables.method.${p.method}` as TranslationKey)}{p.reference ? ` · ${p.reference}` : ''}
-                </Text>
-            </>
-        ) },
-        { title: t('payables.pay.date'), key: 'date', render: (_, p) => <Text style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{p.paid_date ? formatDateLabel(p.paid_date, language) : '—'}</Text> },
-        { title: t('payables.col.total'), key: 'amount', align: 'right', render: (_, p) => <Text strong style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{money(p.amount, 'CRC')}</Text> },
-        {
-            title: t('payables.receipt.title'), key: 'receipt', render: (_, p) => {
-                const count = receiptCounts[p.id] ?? 0;
-                if (count === 0 && (!canManage || p.voided_at)) return <Text type="secondary" style={{ fontSize: 13 }}>—</Text>;
-                return (
-                    <Button size="small" icon={<PaperClipOutlined />} onClick={() => setReceiptsFor(p)}>
-                        {count > 0 ? formatTranslation(t('payables.receipt.view'), { count }) : t('payables.receipt.attachShort')}
-                    </Button>
-                );
-            },
-        },
-        ...(canManage ? [{
-            title: '', key: 'actions', render: (_: unknown, p: VendorPayment) => p.voided_at ? (
-                <Tag color="default">{t('payables.state.anulada')}</Tag>
-            ) : (
-                <Space size={4}>
-                    <Button
-                        size="small"
-                        icon={<WhatsAppOutlined />}
-                        loading={notifying === p.id}
-                        disabled={notifying !== null && notifying !== p.id}
-                        style={{ minHeight: 32 }}
-                        onClick={() => void openNotice(p)}
-                    >
-                        {t('payables.notify.action')}
-                    </Button>
-                    <MoreMenu voidLabel={t('payables.voidPayment')} onVoid={() => { setAction(p.id); setReason(''); }} />
-                </Space>
-            ),
-        } as ColumnsType<VendorPayment>[number]] : []),
-    ];
-
-    return (
-        <Space direction="vertical" size={14} style={{ width: '100%' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                <Button icon={<LeftOutlined />} aria-label={t('payables.history.prev')} onClick={() => setMonth(prev => shiftMonth(prev, -1))} />
-                <Text strong style={{ minWidth: 150, textAlign: 'center', fontSize: 16 }}>{monthLabel}</Text>
-                <Button
-                    icon={<RightOutlined />}
-                    aria-label={t('payables.history.next')}
-                    disabled={month >= currentMonth}
-                    onClick={() => setMonth(prev => shiftMonth(prev, 1))}
-                />
-                <Select
-                    value={vendorFilter || undefined}
-                    onChange={value => setVendorFilter(value ?? '')}
-                    allowClear
-                    placeholder={t('payables.filter.allVendors')}
-                    style={{ minWidth: 220, minHeight: 44, flex: '1 1 220px', maxWidth: 340 }}
-                    options={data.vendors.map(vendor => ({ value: vendor.id, label: vendor.name }))}
-                />
-            </div>
-
-            <Card size="small" title={t('payables.history.payments')}>
-                <Table<VendorPayment>
-                    rowKey="id"
-                    size="small"
-                    loading={loading}
-                    columns={paymentColumns}
-                    scroll={{ x: 'max-content' }}
-                    dataSource={payments.filter(p => !vendorFilter || p.vendor_id === vendorFilter)}
-                    pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
-                    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} /> }}
-                />
-            </Card>
-
-            <Card size="small" title={t('payables.history.bills')}>
-                <Table<VendorBillRow>
-                    rowKey="id"
-                    size="small"
-                    columns={billColumns}
-                    scroll={{ x: 'max-content' }}
-                    dataSource={closedBills}
-                    pagination={{ pageSize: 12, size: 'small', hideOnSinglePage: true }}
-                    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} /> }}
-                />
-            </Card>
-
-            <Modal
-                maskClosable={false}
-                open={action !== null}
-                title={actionTitle}
-                onOk={() => void runAction()}
-                onCancel={() => setAction(null)}
-                okText={t('payables.voidPayment')}
-                okButtonProps={{ danger: true, loading: acting, disabled: !reason.trim() }}
-                cancelText={t('sales.history.close')}
-            >
-                <Text strong style={{ display: 'block', marginBottom: 6 }}>{t('payables.voidReason')} *</Text>
-                <Input.TextArea rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={400} autoFocus />
-            </Modal>
-
-            {receiptsFor && (
-                <ReceiptsModal
-                    clientId={clientId}
-                    paymentId={receiptsFor.id}
-                    title={`${t('payables.receipt.title')} · ${vendorName(receiptsFor.vendor_id)} · ${money(receiptsFor.amount, 'CRC')}`}
-                    canEdit={canManage && !receiptsFor.voided_at}
-                    onClose={() => setReceiptsFor(null)}
-                    onChanged={() => void loadReceiptCounts()}
-                />
-            )}
-
-            <PaymentNoticeModal
-                open={notice !== null}
-                title={notice?.title ?? ''}
-                messageText={notice?.message ?? ''}
-                phone={notice?.phone ?? ''}
-                onChange={value => setNotice(prev => (prev ? { ...prev, message: value } : prev))}
-                onClose={() => setNotice(null)}
-            />
         </Space>
     );
 };

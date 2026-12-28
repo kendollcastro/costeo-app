@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { whatsappLink } from './paymentMessage';
 import {
     buildPaymentNotice,
-    canNotifyPayment,
     hasWhatsappPhone,
     noticeBillsAfterPayment,
     noticeBillsFromHistory,
@@ -99,12 +98,7 @@ describe('payment notice bills', () => {
     });
 });
 
-describe('notify visibility and phone', () => {
-    it('un pago anulado no se avisa', () => {
-        expect(canNotifyPayment({ voided_at: null })).toBe(true);
-        expect(canNotifyPayment({ voided_at: '2026-01-06T10:00:00Z' })).toBe(false);
-    });
-
+describe('teléfono del proveedor', () => {
     it('proveedor sin teléfono: abre el chat genérico de WhatsApp', () => {
         expect(hasWhatsappPhone('')).toBe(false);
         expect(hasWhatsappPhone('abc')).toBe(false);

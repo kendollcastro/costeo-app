@@ -1,3 +1,4 @@
+import type { PaymentAllocation } from '../domain/cxp/history';
 import { supabase } from './supabase';
 import type {
     BillState,
@@ -426,25 +427,22 @@ export const getVendorPayments = async (
         .gte('paid_date', fromDay)
         .lte('paid_date', toDay)
         .order('paid_date', { ascending: false })
+        .order('id')
         .range(from, to));
     return rows.map(mapVendorPayment);
 };
 
-export interface VendorAllocationRow {
-    bill_id: string;
-    amount: number;
-}
-
-/** Facturas que cubrió un pago (para el aviso al proveedor). */
-export const getVendorPaymentAllocations = async (
-    paymentId: string
-): Promise<VendorAllocationRow[]> => {
+/** Qué factura cubrió cada pago. */
+export const getVendorAllocations = async (clientId: string): Promise<PaymentAllocation[]> => {
     const rows = await paginate((from, to) => db()
         .from('vendor_payment_allocations')
-        .select('bill_id, amount')
-        .eq('payment_id', paymentId)
+        .select('payment_id, bill_id, amount')
+        .eq('client_id', clientId)
+        .order('payment_id')
+        .order('bill_id')
         .range(from, to));
     return rows.map(row => ({
+        payment_id: asString(row.payment_id),
         bill_id: asString(row.bill_id),
         amount: asNumber(row.amount),
     }));

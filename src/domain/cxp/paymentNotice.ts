@@ -87,10 +87,6 @@ export const noticeBillsFromHistory = (
     };
 };
 
-/** Un pago anulado no se avisa al proveedor. */
-export const canNotifyPayment = (payment: { voided_at: string | null }): boolean =>
-    !payment.voided_at;
-
 /** Teléfono normalizado para WhatsApp: 8 dígitos locales o 506 + 8 dígitos. */
 export const whatsappPhone = (phone: string): string => {
     const digits = phone.replace(/\D/g, '');

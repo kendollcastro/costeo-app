@@ -14,7 +14,6 @@ vi.mock('../services/supabase', () => ({ supabase: null, isSupabaseConfigured: f
 
 const serviceMocks = vi.hoisted(() => ({
     registerVendorPayment: vi.fn(),
-    getVendorPaymentAllocations: vi.fn(),
     getVendorPaymentInfo: vi.fn(),
     getVendorPayments: vi.fn(),
     voidVendorPayment: vi.fn(),
@@ -26,8 +25,8 @@ vi.mock('../services/payables', async (importOriginal) => {
     return { ...actual, ...serviceMocks };
 });
 
-import { PayTab, HistoryTab } from './Payables';
-import type { Vendor, VendorBillRow, VendorPayment, VendorPaymentInfo } from '../types';
+import { PayTab } from './Payables';
+import type { Vendor, VendorBillRow, VendorPaymentInfo } from '../types';
 import { todayInCostaRica } from '../domain/ventas/periods';
 import { formatMoney } from '../utils/personal';
 
@@ -50,13 +49,6 @@ const billRow = (overrides: Partial<VendorBillRow> = {}): VendorBillRow => ({
     total: 1000, credits: 0, paid: 0, balance: 1000, state: 'por_vencer', days_left: 5,
     approved_at: '2025-12-30T00:00:00Z', approved_by_name: 'Dueña Ficticia', invu_po: '',
     in_folder: true, notes: '', source: 'manual', created_by: null, void_reason: '',
-    ...overrides,
-});
-
-const payment = (overrides: Partial<VendorPayment> = {}): VendorPayment => ({
-    id: 'p1', client_id: 'origen', vendor_id: 'v1', paid_date: '2026-01-05',
-    method: 'transferencia', amount: 500, reference: 'REF-1', notes: '',
-    voided_at: null, void_reason: '', created_by: null, created_by_name: '',
     ...overrides,
 });
 
@@ -96,7 +88,6 @@ describe('Pagar — aviso de pago', () => {
     beforeEach(() => {
         Object.values(serviceMocks).forEach(fn => fn.mockReset());
         serviceMocks.getVendorPaymentInfo.mockResolvedValue(paymentInfo());
-        serviceMocks.getVendorPaymentAllocations.mockResolvedValue([]);
         serviceMocks.getVendorPayments.mockResolvedValue([]);
         vi.spyOn(window, 'open').mockReturnValue(null);
     });
@@ -251,73 +242,5 @@ describe('Pagar — aviso de pago', () => {
         await screen.findByText('F-2');
         await waitFor(() => expect(screen.queryByDisplayValue('REF')).toBeNull());
         expect((amountInputs()[1] as HTMLInputElement).value).toBe('');
-    });
-});
-
-describe('Historial — botón Avisar', () => {
-    beforeEach(() => {
-        Object.values(serviceMocks).forEach(fn => fn.mockReset());
-        serviceMocks.getVendorPaymentInfo.mockResolvedValue(paymentInfo());
-        serviceMocks.getVendorPaymentAllocations.mockResolvedValue([]);
-        vi.spyOn(window, 'open').mockReturnValue(null);
-    });
-
-    it('pago anulado: no muestra el botón Avisar', async () => {
-        serviceMocks.getVendorPayments.mockResolvedValue([
-            payment({ id: 'p1', amount: 500 }),
-            payment({ id: 'p2', amount: 300, voided_at: '2026-01-06T10:00:00Z', void_reason: 'error' }),
-        ]);
-
-        render(
-            <HistoryTab
-                data={shared([billRow({ state: 'pagada', paid: 1000, balance: 0 })])}
-                canManage
-                onChanged={async () => undefined}
-            />
-        );
-
-        await waitFor(() => expect(serviceMocks.getVendorPayments).toHaveBeenCalled());
-        expect(await screen.findAllByRole('button', { name: /payables.notify.action/ })).toHaveLength(1);
-        expect(screen.getByText('payables.state.anulada')).toBeInTheDocument();
-    });
-
-    it('avisa con las facturas del pago y el saldo actual', async () => {
-        serviceMocks.getVendorPayments.mockResolvedValue([payment()]);
-        serviceMocks.getVendorPaymentAllocations.mockResolvedValue([{ bill_id: 'b1', amount: 500 }]);
-
-        render(
-            <HistoryTab
-                data={shared([billRow({ state: 'pagada', paid: 500, balance: 0 })])}
-                canManage
-                onChanged={async () => undefined}
-            />
-        );
-
-        const notifyButton = await screen.findByRole('button', { name: /payables.notify.action/ });
-        fireEvent.click(notifyButton);
-
-        expect(await screen.findByText('payables.notify.titleHistory')).toBeInTheDocument();
-        const textarea = screen.getByLabelText('payables.notify.message') as HTMLTextAreaElement;
-        expect(textarea.value).toContain('₡500,00');
-        expect(textarea.value).toContain('cancelada');
-    });
-
-    it('si no puede cargar las facturas, muestra error y no abre el aviso', async () => {
-        serviceMocks.getVendorPayments.mockResolvedValue([payment()]);
-        serviceMocks.getVendorPaymentAllocations.mockRejectedValue(new Error('boom'));
-
-        render(
-            <HistoryTab
-                data={shared([billRow()])}
-                canManage
-                onChanged={async () => undefined}
-            />
-        );
-
-        const notifyButton = await screen.findByRole('button', { name: /payables.notify.action/ });
-        fireEvent.click(notifyButton);
-
-        expect(await screen.findByText('payables.notify.loadFail')).toBeInTheDocument();
-        expect(screen.queryByText('payables.notify.titleHistory')).toBeNull();
     });
 });

@@ -18,6 +18,8 @@ interface LoadedReceipt {
 export interface ReceiptsModalProps {
     clientId: string;
     paymentId: string;
+    /** Otras partes del mismo depósito: sus comprobantes también se ven aquí. */
+    alsoPaymentIds?: readonly string[];
     title: string;
     canEdit: boolean;
     source?: ReceiptSource;
@@ -29,7 +31,7 @@ const canShare = (file: File): boolean =>
     typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
 
 /** Comprobantes de un pago: ver, agregar, compartir y quitar con motivo. */
-const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, title, canEdit, source = 'vendor', onClose, onChanged }) => {
+const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, alsoPaymentIds, title, canEdit, source = 'vendor', onClose, onChanged }) => {
     const { t } = useLanguage();
     const [items, setItems] = useState<LoadedReceipt[]>([]);
     const [loading, setLoading] = useState(true);
@@ -38,6 +40,7 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, titl
     const [removing, setRemoving] = useState<string | null>(null);
     const [reason, setReason] = useState('');
     const [reload, setReload] = useState(0);
+    const allIds = [paymentId, ...(alsoPaymentIds ?? [])].join(',');
 
     // Los archivos son privados: se bajan con la sesión y se muestran desde
     // memoria. Al cerrar se liberan.
@@ -48,7 +51,7 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, titl
             setLoading(true);
             setFailed(false);
             try {
-                const receipts = await getReceipts(clientId, [paymentId], source);
+                const receipts = await getReceipts(clientId, allIds.split(','), source);
                 const loaded = await Promise.all(receipts.map(async (receipt): Promise<LoadedReceipt> => {
                     try {
                         const blob = await downloadReceipt(receipt, source);
@@ -74,7 +77,7 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, titl
             active = false;
             urls.forEach(url => URL.revokeObjectURL(url));
         };
-    }, [clientId, paymentId, reload, source]);
+    }, [clientId, allIds, reload, source]);
 
     const refresh = useCallback(() => {
         setReload(value => value + 1);
