@@ -69,14 +69,8 @@ import type { TranslationKey } from '../i18n/translations';
 const { Title, Text } = Typography;
 const { useBreakpoint } = Grid;
 
-const STATE_PRIORITY: Record<CashDayState, number> = {
-    sin_actualizar: 0,
-    falta: 1,
-    hoy: 2,
-    borrador: 3,
-    revisar: 4,
-    cuadra: 5,
-    sin_ventas: 6,
+const STATE_EDGE: Record<CashDayState, string> = {
+    sin_actualizar: '#DC2626', falta: '#DC2626', revisar: '#D97706', borrador: '#2563EB', hoy: '#0E7490', cuadra: '#16A34A', sin_ventas: '#CBD5E1',
 };
 
 const STATE_TAG_COLORS: Partial<Record<CashDayState, string>> = {
@@ -256,16 +250,15 @@ const Closings: React.FC = () => {
         [days, settings]
     );
 
+    // Por fecha, el más reciente arriba; lo que falta se nota por el color, no por el lugar.
     const sortedDays = useMemo(
-        () => [...visibleDays].sort((a, b) =>
-            STATE_PRIORITY[a.state] - STATE_PRIORITY[b.state]
-            || b.day.localeCompare(a.day)
-        ),
+        () => [...visibleDays].sort((a, b) => b.day.localeCompare(a.day)),
         [visibleDays]
     );
 
     const counts = useMemo(() => ({
         squared: visibleDays.filter(day => day.state === 'cuadra').length,
+        draft: visibleDays.filter(day => day.state === 'borrador').length,
         review: visibleDays.filter(day => day.state === 'revisar').length,
         missing: visibleDays.filter(day => day.state === 'falta' || day.state === 'sin_actualizar').length,
     }), [visibleDays]);
@@ -715,7 +708,7 @@ const Closings: React.FC = () => {
                         </Space>
 
                         <Row gutter={[12, 12]}>
-                            <Col xs={8}>
+                            <Col xs={12} md={6}>
                                 <Card size="small" style={{ borderRadius: 12 }}>
                                     <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('closings.card.squared')}
@@ -723,7 +716,15 @@ const Closings: React.FC = () => {
                                     <Text strong style={{ fontSize: 20 }}>{counts.squared}</Text>
                                 </Card>
                             </Col>
-                            <Col xs={8}>
+                            <Col xs={12} md={6}>
+                                <Card size="small" style={{ borderRadius: 12 }}>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
+                                        {t('closings.card.draft')}
+                                    </Text>
+                                    <Text strong style={{ fontSize: 20, color: '#2563EB' }}>{counts.draft}</Text>
+                                </Card>
+                            </Col>
+                            <Col xs={12} md={6}>
                                 <Card size="small" style={{ borderRadius: 12 }}>
                                     <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('closings.card.review')}
@@ -731,7 +732,7 @@ const Closings: React.FC = () => {
                                     <Text strong style={{ fontSize: 20, color: '#D97706' }}>{counts.review}</Text>
                                 </Card>
                             </Col>
-                            <Col xs={8}>
+                            <Col xs={12} md={6}>
                                 <Card size="small" style={{ borderRadius: 12 }}>
                                     <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
                                         {t('closings.card.missing')}
@@ -768,7 +769,7 @@ const Closings: React.FC = () => {
                                         <Card
                                             key={row.day}
                                             size="small"
-                                            style={{ borderRadius: 12 }}
+                                            style={{ borderRadius: 12, borderLeft: `5px solid ${STATE_EDGE[row.state]}` }}
                                             styles={{ body: { padding: isMobile ? 12 : 16 } }}
                                         >
                                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -780,7 +781,7 @@ const Closings: React.FC = () => {
                                                         {t(`closings.state.${row.state}` as TranslationKey)}
                                                     </Tag>
                                                     <Text type="secondary" style={{ fontSize: 13, marginLeft: 4 }}>
-                                                        {row.orders} {t('sales.card.orders').toLowerCase()}
+                                                        {row.orders} {row.orders === 1 ? t('closings.oneOrder') : t('sales.card.orders').toLowerCase()}
                                                     </Text>
                                                 </div>
                                                 <Space wrap size={[6, 6]}>
