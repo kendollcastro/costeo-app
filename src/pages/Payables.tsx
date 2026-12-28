@@ -45,6 +45,7 @@ import { useCan } from '../hooks/useCan';
 import { addDays, parseISODate } from '../domain/personal/week';
 import { endOfMonth, todayInCostaRica } from '../domain/ventas/periods';
 import { allocateToOldest } from '../domain/cxp/allocate';
+import { billPayState, buildPayPlan } from '../domain/cxp/payPlan';
 import { recalculateDueDate } from '../domain/cxp/dueDate';
 import { OPEN_BILL_STATES, buildPayablesSummary } from '../domain/cxp/summary';
 import { dueKey, fullAmounts, openVendorGroups, readableBillNumber, shiftMonth, summarizeSelection } from '../domain/cxp/openList';
@@ -90,6 +91,8 @@ import {
 } from '../services/payables';
 import InboxPanel from '../components/payables/InboxPanel';
 import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
+import PaySummary from '../components/payables/PaySummary';
+import { TONE } from '../components/comisiones/tones';
 import ReceiptPicker from '../components/payables/ReceiptPicker';
 import ReceiptsModal from '../components/payables/ReceiptsModal';
 import { getReceipts, uploadReceipt } from '../services/paymentReceipts';
@@ -558,10 +561,10 @@ export const OpenTab: React.FC<OpenTabProps> = ({
     const dueText = (daysLeft: number) =>
         formatTranslation(t(`payables.due.${dueKey(daysLeft)}` as TranslationKey), { days: Math.abs(daysLeft) });
 
-    const card = (label: string, crc: number, usd: number, color?: string) => (
-        <Card size="small" style={{ borderRadius: 12, height: '100%' }} styles={{ body: { padding: narrow ? 14 : '16px 20px' } }}>
-            <Text type="secondary" style={{ display: 'block', fontSize: 14, marginBottom: 4 }}>{label}</Text>
-            <Text strong style={{ display: 'block', fontSize: wide ? 22 : 18, lineHeight: 1.3, color, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+    const card = (label: string, crc: number, usd: number, tone: { color: string; background: string }) => (
+        <Card size="small" style={{ borderRadius: 12, height: '100%', background: tone.background, borderColor: tone.background }} styles={{ body: { padding: narrow ? '12px 10px' : '16px 18px' } }}>
+            <Text strong style={{ display: 'block', fontSize: 14, marginBottom: 4, color: tone.color }}>{label}</Text>
+            <Text strong style={{ display: 'block', fontSize: wide ? 25 : 17, fontWeight: 800, lineHeight: 1.3, color: tone.color, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                 {formatMoney(crc, 'crc', language)}
             </Text>
             {usd > 0 && (
@@ -585,10 +588,10 @@ export const OpenTab: React.FC<OpenTabProps> = ({
         <div style={contentWidth}>
             {canManage && activeClient && <InboxPanel clientId={activeClient.id} onAdded={onChanged} />}
             <Row gutter={[16, 12]}>
-                <Col xs={12} md={6}>{card(t('payables.card.balance'), summary.CRC.balance, summary.USD.balance)}</Col>
-                <Col xs={12} md={6}>{card(t('payables.card.overdue'), summary.CRC.overdue, summary.USD.overdue, token.colorErrorActive)}</Col>
-                <Col xs={12} md={6}>{card(t('payables.card.dueSoon'), summary.CRC.dueSoon, summary.USD.dueSoon)}</Col>
-                <Col xs={12} md={6}>{card(t('payables.card.approved'), summary.CRC.approved, summary.USD.approved)}</Col>
+                <Col xs={12} md={6}>{card(t('payables.card.balance'), summary.CRC.balance, summary.USD.balance, TONE.money)}</Col>
+                <Col xs={12} md={6}>{card(t('payables.card.overdue'), summary.CRC.overdue, summary.USD.overdue, summary.CRC.overdue + summary.USD.overdue > 0 ? TONE.late : TONE.muted)}</Col>
+                <Col xs={12} md={6}>{card(t('payables.card.dueSoon'), summary.CRC.dueSoon, summary.USD.dueSoon, summary.CRC.dueSoon + summary.USD.dueSoon > 0 ? TONE.warn : TONE.muted)}</Col>
+                <Col xs={12} md={6}>{card(t('payables.card.approved'), summary.CRC.approved, summary.USD.approved, summary.CRC.approved + summary.USD.approved > 0 ? TONE.paid : TONE.muted)}</Col>
             </Row>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '24px 0 16px' }}>
@@ -1007,29 +1010,28 @@ export const PayTab: React.FC<PayTabProps> = ({
     const totalToPay = round2(openBills.reduce((sum, bill) => sum + (amounts[bill.id] ?? 0), 0));
     const duplicate = vendorId ? checkDuplicatePayment(data.recentPayments, vendorId, totalToPay, date).duplicate : false;
 
-    const distribute = () => {
-        const plan = allocateToOldest(bulk ?? 0, openBills.map(b => ({
-            id: b.id,
-            invoice_number: b.invoice_number,
-            issue_date: b.issue_date,
-            due_date: b.due_date,
-            balance: b.balance,
-        })));
-        const next: Record<string, number | null> = {};
-        for (const bill of openBills) {
-            const allocation = plan.allocations.find(a => a.bill_id === bill.id);
-            next[bill.id] = allocation ? allocation.amount : null;
-        }
-        setAmounts(next);
-        if (plan.leftover > 0.004) {
-            message.warning(formatTranslation(t('payables.pay.leftover'), { amount: money(plan.leftover, currency) }), 6);
-        }
-    };
-
     const sameCurrency = openBills.filter(bill => bill.currency === currency);
     const overdueBills = sameCurrency.filter(bill => bill.state === 'vencida');
-    const fillWith = (bills: VendorBillRow[]) => setAmounts(fullAmounts(bills, bills.map(bill => bill.id)));
-    const balanceOf = (bills: VendorBillRow[]) => money(round2(bills.reduce((sum, bill) => sum + bill.balance, 0)), currency);
+    const sumOf = (bills: VendorBillRow[]) => round2(bills.reduce((sum, bill) => sum + bill.balance, 0));
+    const plan = buildPayPlan(sameCurrency, amounts);
+    /** Lo escrito en el campo grande que no cabe en las facturas. */
+    const leftover = bulk === null ? 0 : Math.max(0, round2(bulk - plan.owed));
+
+    // El monto se reparte mientras se escribe, de la más vieja a la más nueva.
+    const spread = (value: number | null) => {
+        setBulk(value);
+        const { allocations } = allocateToOldest(value ?? 0, sameCurrency);
+        setAmounts(Object.fromEntries(allocations.map(item => [item.bill_id, item.amount])));
+    };
+    // Al tocar una factura manda la factura: el campo grande muestra la suma.
+    const setBillAmount = (billId: string, value: number | null) => {
+        setBulk(null);
+        setAmounts(prev => ({ ...prev, [billId]: value }));
+    };
+    const fillWith = (bills: VendorBillRow[]) => {
+        setBulk(null);
+        setAmounts(fullAmounts(bills, bills.map(bill => bill.id)));
+    };
 
     const payVendorOptions = useMemo(() => {
         const owing = new Map<string, string>();
@@ -1147,15 +1149,15 @@ export const PayTab: React.FC<PayTabProps> = ({
     return (
         <div style={contentWidth}>
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Alert type="info" showIcon message={t('payables.pay.noteOnly')} />
-
             <Select
                 value={vendorId || undefined}
                 onChange={value => { prefillRef.current = {}; setVendorId(value ?? ''); }}
                 placeholder={t('payables.filter.vendor')}
-                style={{ width: '100%', maxWidth: 480, minHeight: 44 }}
+                size="large"
+                style={{ width: '100%', maxWidth: 480, minHeight: 48 }}
                 options={payVendorOptions}
             />
+            <Text type="secondary" style={{ fontSize: 14 }}>{t('payables.pay.noteOnly')}</Text>
 
             {vendor && (
                 <>
@@ -1176,17 +1178,28 @@ export const PayTab: React.FC<PayTabProps> = ({
                             )}
                         />
                     ) : paymentInfo ? (
-                        <Card size="small" title={t('payables.vendors.paymentData')}>
-                            <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                        <Card size="small" title={t('payables.vendors.paymentData')} style={{ borderRadius: 12 }}>
+                            <div style={{ display: 'grid', gap: 8, gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : 'repeat(auto-fill, minmax(300px, 1fr))' }}>
                                 {paymentRows.map(row => (
-                                    <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                                        <Text style={{ fontSize: 13 }}>{row.label}: <Text strong>{row.value}</Text></Text>
-                                        <Button size="small" icon={<CopyOutlined />} style={{ minHeight: 36 }} onClick={() => void copyValue(row.value)}>
-                                            {t('payables.pay.copy')}
-                                        </Button>
+                                    <div
+                                        key={row.label}
+                                        style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', background: '#F6F8FB', borderRadius: 10, padding: '6px 6px 6px 12px' }}
+                                    >
+                                        <span style={{ minWidth: 0 }}>
+                                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>{row.label}</Text>
+                                            <Text strong style={{ fontSize: 15, overflowWrap: 'anywhere' }}>{row.value}</Text>
+                                        </span>
+                                        <Button
+                                            type="text"
+                                            icon={<CopyOutlined />}
+                                            aria-label={`${t('payables.pay.copy')} ${row.label}`}
+                                            title={t('payables.pay.copy')}
+                                            style={{ minWidth: 44, minHeight: 44, flex: 'none' }}
+                                            onClick={() => void copyValue(row.value)}
+                                        />
                                     </div>
                                 ))}
-                            </Space>
+                            </div>
                         </Card>
                     ) : (
                         <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.vendors.noPaymentData')}</Text>
@@ -1196,71 +1209,75 @@ export const PayTab: React.FC<PayTabProps> = ({
                         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('payables.pay.noOpen')} />
                     ) : (
                         <>
-                            <Space wrap>
-                                {overdueBills.length > 0 && overdueBills.length < sameCurrency.length && (
-                                    <Button onClick={() => fillWith(overdueBills)}>
-                                        {formatTranslation(t('payables.pay.fillOverdue'), { count: overdueBills.length })} · {balanceOf(overdueBills)}
-                                    </Button>
-                                )}
-                                {sameCurrency.length > 1 && (
-                                    <Button onClick={() => fillWith(sameCurrency)}>
-                                        {formatTranslation(t('payables.pay.fillAll'), { count: sameCurrency.length })} · {balanceOf(sameCurrency)}
-                                    </Button>
-                                )}
-                                {totalToPay > 0 && (
-                                    <Button type="text" onClick={() => { setAmounts({}); setBulk(null); }}>{t('payables.pay.clear')}</Button>
-                                )}
-                            </Space>
-                            <Space wrap>
-                                <InputNumber
-                                    min={0}
-                                    precision={2}
-                                    controls={false}
-                                    value={bulk}
-                                    onChange={value => setBulk(value)}
-                                    placeholder={t('payables.pay.amount')}
-                                    style={{ minHeight: 44, width: 200 }}
-                                />
-                                <Button style={{ minHeight: 44 }} onClick={distribute}>
-                                    {t('payables.pay.distribute')}
-                                </Button>
-                                <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.pay.perBill')}</Text>
-                            </Space>
+                            <PaySummary
+                                plan={plan}
+                                amount={bulk ?? (plan.paying > 0 ? plan.paying : null)}
+                                leftover={leftover}
+                                symbol={currency === 'USD' ? '$' : '₡'}
+                                narrow={narrow}
+                                money={value => money(value, currency)}
+                                onAmount={spread}
+                                overdue={overdueBills.length > 0 ? { count: overdueBills.length, total: sumOf(overdueBills) } : null}
+                                all={{ count: sameCurrency.length, total: plan.owed }}
+                                onOverdue={() => fillWith(overdueBills)}
+                                onAll={() => fillWith(sameCurrency)}
+                                onClear={() => { setBulk(null); setAmounts({}); }}
+                            />
 
-                            <Card size="small" style={{ borderRadius: 12 }} styles={{ body: { padding: narrow ? '4px 14px' : '4px 20px' } }}>
-                                {openBills.map((bill, index) => (
-                                    <div
-                                        key={bill.id}
-                                        style={{
-                                            display: 'grid', alignItems: 'center', gap: narrow ? 8 : 16, padding: '12px 0', minHeight: 68,
-                                            gridTemplateColumns: narrow ? 'minmax(0, 1fr) auto' : 'minmax(0, 1fr) 170px 140px 160px 72px',
-                                            borderTop: index === 0 ? undefined : '1px solid #EEF1F5',
-                                        }}
-                                    >
-                                        <div style={{ minWidth: 0 }}>
-                                            <Text strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{readableBillNumber(bill.invoice_number)}</Text>
-                                            <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>{shortDate(bill.issue_date, language)}</Text>
-                                            {narrow && <DueCell bill={bill} inline />}
+                            <div style={{ background: '#fff', border: '1px solid #E3E7ED', borderRadius: 12, overflow: 'hidden' }}>
+                                {openBills.map((bill, index) => {
+                                    const state = billPayState(bill.balance, amounts[bill.id]);
+                                    const tone = state === 'full' ? TONE.paid : state === 'partial' ? TONE.warn : null;
+                                    return (
+                                        <div
+                                            key={bill.id}
+                                            style={{
+                                                display: 'grid', alignItems: 'center', gap: narrow ? 8 : 16, minHeight: 72,
+                                                padding: narrow ? '12px 14px 12px 10px' : '10px 20px 10px 16px',
+                                                gridTemplateColumns: narrow ? 'minmax(0, 1fr) auto' : 'minmax(72px, 1fr) 165px minmax(150px, 220px) minmax(120px, 150px) 80px',
+                                                borderTop: index === 0 ? undefined : '1px solid #E3E7ED',
+                                                borderLeft: `5px solid ${tone?.color ?? 'transparent'}`,
+                                                background: tone?.background,
+                                            }}
+                                        >
+                                            <div style={{ minWidth: 0 }}>
+                                                <Text strong style={{ fontSize: 17, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{readableBillNumber(bill.invoice_number)}</Text>
+                                                <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>{shortDate(bill.issue_date, language)}</Text>
+                                                {narrow && <DueCell bill={bill} inline />}
+                                            </div>
+                                            {!narrow && <DueCell bill={bill} />}
+                                            <div style={amountCell}>
+                                                <Text strong style={{ display: 'block', fontSize: 20 }}>{money(bill.balance, bill.currency)}</Text>
+                                                {tone && (
+                                                    <span style={{ fontSize: 14, fontWeight: 600, color: tone.color }}>
+                                                        {state === 'full'
+                                                            ? <><CheckOutlined /> {t('payables.pay.settled')}</>
+                                                            : formatTranslation(t('payables.pay.leaves'), { amount: money(round2(bill.balance - (amounts[bill.id] ?? 0)), bill.currency) })}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <InputNumber
+                                                min={0}
+                                                max={bill.balance}
+                                                precision={2}
+                                                controls={false}
+                                                value={amounts[bill.id] ?? null}
+                                                onChange={value => setBillAmount(bill.id, value)}
+                                                style={{ width: '100%' }}
+                                                styles={{ input: { height: 44, fontSize: 17, fontWeight: 600, textAlign: 'right' } }}
+                                                placeholder="—"
+                                                aria-label={bill.invoice_number}
+                                            />
+                                            <Button
+                                                style={{ minHeight: 44 }}
+                                                onClick={() => setBillAmount(bill.id, state === 'full' ? null : bill.balance)}
+                                            >
+                                                {t(state === 'full' ? 'payables.pay.remove' : 'payables.pay.full')}
+                                            </Button>
                                         </div>
-                                        {!narrow && <DueCell bill={bill} />}
-                                        <Text strong style={{ ...amountCell, fontSize: 16 }}>{money(bill.balance, bill.currency)}</Text>
-                                        <InputNumber
-                                            min={0}
-                                            max={bill.balance}
-                                            precision={2}
-                                            controls={false}
-                                            value={amounts[bill.id] ?? null}
-                                            onChange={value => setAmounts(prev => ({ ...prev, [bill.id]: value }))}
-                                            style={{ minHeight: 44, width: '100%' }}
-                                            placeholder="—"
-                                            aria-label={bill.invoice_number}
-                                        />
-                                        <Button style={{ minHeight: 44 }} onClick={() => setAmounts(prev => ({ ...prev, [bill.id]: bill.balance }))}>
-                                            {t('payables.pay.full')}
-                                        </Button>
-                                    </div>
-                                ))}
-                            </Card>
+                                    );
+                                })}
+                            </div>
 
                             <Row gutter={[12, 12]}>
                                 <Col xs={24} md={8}>
@@ -1316,12 +1333,20 @@ export const PayTab: React.FC<PayTabProps> = ({
 
         {vendor && openBills.length > 0 && (
             <StickyBar>
-                <Text strong style={{ fontSize: 18 }}>{t('payables.pay.total')}: {money(totalToPay, currency)}</Text>
+                <span>
+                    <Text strong style={{ display: 'block', fontSize: narrow ? 20 : 26, lineHeight: 1.2, color: totalToPay > 0 ? TONE.money.color : undefined }}>
+                        {t('payables.pay.total')}: {money(totalToPay, currency)}
+                    </Text>
+                    {totalToPay > 0 && !mixedCurrency && (
+                        <Text style={{ fontSize: 15 }}>{t('payables.pay.left')}: {money(plan.left, currency)}</Text>
+                    )}
+                </span>
                 <Button
+                    size="large"
                     type="primary"
                     icon={<CheckOutlined />}
                     loading={saving}
-                    disabled={totalToPay <= 0 || saving || mixedCurrency}
+                    disabled={totalToPay <= 0 || saving || mixedCurrency || leftover > 0}
                     style={{ minHeight: 48 }}
                     onClick={() => setConfirming(true)}
                 >

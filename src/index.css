@@ -138,3 +138,14 @@ body {
   size: letter landscape;
   margin: 10mm;
 }
+
+/* Pagar: el monto se escribe en grande (le gana a los 16px de los campos en móvil). */
+.pay-amount input {
+  font-size: 30px !important;
+}
+
+@media (max-width: 991px) {
+  .pay-amount input {
+    font-size: 26px !important;
+  }
+}

@@ -28,6 +28,8 @@ vi.mock('../services/payables', async (importOriginal) => {
 
 import { PayTab, HistoryTab } from './Payables';
 import type { Vendor, VendorBillRow, VendorPayment, VendorPaymentInfo } from '../types';
+import { todayInCostaRica } from '../domain/ventas/periods';
+import { formatMoney } from '../utils/personal';
 
 // Ant Design (Table/Select) usa ResizeObserver, que jsdom no implementa.
 class ResizeObserverMock {
@@ -97,6 +99,34 @@ describe('Pagar — aviso de pago', () => {
         serviceMocks.getVendorPaymentAllocations.mockResolvedValue([]);
         serviceMocks.getVendorPayments.mockResolvedValue([]);
         vi.spyOn(window, 'open').mockReturnValue(null);
+    });
+
+    it('reparte mientras se escribe, descuenta del total y no deja guardar si sobra', async () => {
+        const bills = [
+            billRow({ id: 'b1', invoice_number: 'F-1', issue_date: '2026-01-01', balance: 1000, total: 1000 }),
+            billRow({ id: 'b2', invoice_number: 'F-2', issue_date: '2026-01-05', balance: 500, total: 500 }),
+        ];
+        render(<PayTab data={shared(bills)} today={todayInCostaRica()} initialVendorId="v1" onChanged={async () => undefined} />);
+        await screen.findByText('F-1');
+        const [amount, first, second] = amountInputs() as HTMLInputElement[];
+        const left = () => screen.getByTestId('pay-left').textContent;
+        const save = () => screen.getByRole('button', { name: /payables.pay.confirm/ });
+
+        // Sin salir del campo ni tocar otro botón.
+        fireEvent.change(amount, { target: { value: '1.200' } });
+        expect(left()).toBe(formatMoney(300, 'crc', 'es'));
+        expect([first.value, second.value].map(v => v.replace(/\s/g, ''))).toEqual(['1000', '200']);
+        expect(save()).toBeEnabled();
+
+        fireEvent.change(amount, { target: { value: '2.000' } });
+        expect(screen.getByRole('alert').textContent).toContain('payables.pay.leftover');
+        expect(save()).toBeDisabled();
+
+        // Al tocar una factura, el campo grande pasa a ser la suma.
+        fireEvent.click(screen.getAllByRole('button', { name: 'payables.pay.remove' })[0]);
+        expect(amount.value).toBe('500');
+        expect(left()).toBe(formatMoney(1000, 'crc', 'es'));
+        expect(save()).toBeEnabled();
     });
 
     it('pago total: registra y abre "Pago registrado" con el mensaje editable', async () => {
