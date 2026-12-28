@@ -6,6 +6,8 @@ import type {
     CashDayOrder,
     CashDayState,
     CashSettings,
+    ClosingAdjustment,
+    ClosingBucket,
 } from '../types';
 import type { TranslationKey } from '../i18n/translations';
 
@@ -41,6 +43,17 @@ export const mapCashSettingsRow = (row: Row): CashSettings => ({
     updated_at: asNullableString(row.updated_at) ?? undefined,
 });
 
+const mapAdjustments = (value: unknown): ClosingAdjustment[] =>
+    (Array.isArray(value) ? value as Row[] : []).map(row => ({
+        order_id: asString(row.order_id),
+        from: asString(row.from) as ClosingBucket,
+        to: asString(row.to) as ClosingBucket,
+        amount: asNumber(row.amount),
+        amount_usd: asNumber(row.amount_usd),
+        table_name: asString(row.table_name),
+        invoice: asString(row.invoice),
+    }));
+
 export const mapCashClosingRow = (row: Row): CashClosing => ({
     id: asString(row.id),
     client_id: asString(row.client_id),
@@ -68,6 +81,8 @@ export const mapCashClosingRow = (row: Row): CashClosing => ({
     diff_card_usd: asNullableNumber(row.diff_card_usd),
     diff_transfers: asNullableNumber(row.diff_transfers),
     result: row.result === 'cuadra' || row.result === 'revisar' ? row.result : null,
+    adjustments: mapAdjustments(row.adjustments),
+    adjusted_by_name: asString(row.adjusted_by_name),
     created_by: asNullableString(row.created_by),
     created_by_name: asString(row.created_by_name),
     created_at: asNullableString(row.created_at) ?? undefined,
@@ -239,6 +254,17 @@ export const saveCashClosing = async (input: SaveCashClosingInput): Promise<Cash
     return mapCashClosingRow((row ?? {}) as Row);
 };
 
+/** Solo se manda cuál cuenta y a qué forma de pago; los montos los pone la base. */
+export const setClosingAdjustments = async (id: string, adjustments: readonly ClosingAdjustment[]): Promise<CashClosing> => {
+    const { data, error } = await db().rpc('set_cash_closing_adjustments', {
+        p_id: id,
+        p_items: adjustments.map(({ order_id, from, to }) => ({ order_id, from, to })),
+    });
+    if (error) throw new Error(error.message);
+    const row = Array.isArray(data) ? data[0] : data;
+    return mapCashClosingRow((row ?? {}) as Row);
+};
+
 export const reopenCashClosing = async (id: string, reason: string): Promise<void> => {
     const { error } = await db().rpc('reopen_cash_closing', {
         p_id: id,
@@ -279,6 +305,8 @@ const CLOSING_ERROR_KEYS: Record<string, TranslationKey> = {
     CLOSING_EXPLANATION_REQUIRED: 'closings.errors.explanationRequired',
     CLOSING_NOT_CONFIRMED: 'closings.errors.notConfirmed',
     CLOSING_REASON_REQUIRED: 'closings.errors.reasonRequired',
+    CLOSING_ADJUSTMENT_STALE: 'closings.errors.adjustStale',
+    CLOSING_ADJUSTMENT_INVALID: 'closings.errors.adjustInvalid',
     CLOSING_USD_RATE: 'closings.errors.usdRate',
 };
 

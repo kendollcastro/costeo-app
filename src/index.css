@@ -34,12 +34,12 @@ body {
     display: none;
   }
 
-  .ant-modal-footer {
+  .ant-modal .ant-modal-footer {
     position: sticky;
     bottom: 0;
     z-index: 2;
     padding: 12px 0;
-    background: #fff;
+    background: #fff !important;
   }
 }
 

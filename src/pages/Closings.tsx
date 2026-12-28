@@ -3,25 +3,22 @@ import {
     Alert,
     Button,
     Card,
-    Checkbox,
     Col,
     Empty,
     Grid,
     Input,
     Modal,
     Row,
-    Select,
     Space,
     Spin,
-    Table,
     Tag,
     Typography,
     message,
 } from 'antd';
 import { InputNumber } from '../components/common/NumberField';
-import type { ColumnsType } from 'antd/es/table';
 import {
     CheckOutlined,
+    EditOutlined,
     LeftOutlined,
     ReloadOutlined,
     RightOutlined,
@@ -40,6 +37,7 @@ import {
     type BatchMethod,
     type ClosingComparison,
 } from '../domain/cierres/comparison';
+import { adjustableItems, applyAdjustments, suggestAdjustments, type BucketDiffs } from '../domain/cierres/adjust';
 import { suggestOpeningFloat } from '../domain/cierres/float';
 import { closingConfirmGuard } from '../domain/cierres/confirm';
 import {
@@ -51,7 +49,12 @@ import {
     reopenCashClosing,
     saveCashClosing,
     saveCashSettings,
+    setClosingAdjustments,
 } from '../services/closings';
+import AdjustPanel from '../components/cierres/AdjustPanel';
+import ClosingForm, { type ClosingFormState } from '../components/cierres/ClosingForm';
+import ComparisonPanel, { type ComparisonLine } from '../components/cierres/ComparisonPanel';
+import OrdersPanel from '../components/cierres/OrdersPanel';
 import { syncInvuSales } from '../services/invuSales';
 import { formatDateLabel, formatDateTimeLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
@@ -63,6 +66,8 @@ import type {
     CashDayOrder,
     CashDayState,
     CashSettings,
+    ClosingAdjustment,
+    ClosingBucket,
 } from '../types';
 import type { TranslationKey } from '../i18n/translations';
 
@@ -83,26 +88,8 @@ const STATE_TAG_COLORS: Partial<Record<CashDayState, string>> = {
     hoy: 'cyan',
 };
 
-const DENOMINATIONS = [20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5];
-
 const DEFAULT_TOLERANCE_CRC = 2000;
 const DEFAULT_TOLERANCE_USD = 5;
-
-interface ClosingFormState {
-    closedBy: string;
-    cashCounted: number | null;
-    includesFloat: boolean;
-    openingFloat: number | null;
-    cashUsd: number | null;
-    usdRate: number | null;
-    withdrawals: number | null;
-    withdrawalsNote: string;
-    cardCrc: number | null;
-    cardUsd: number | null;
-    transfers: number | null;
-    notes: string;
-    explanation: string;
-}
 
 const emptyForm = (closing: CashClosing | null): ClosingFormState => ({
     closedBy: closing?.closed_by_name ?? '',
@@ -136,6 +123,10 @@ const dayComparison = (
             result: closing.result ?? 'revisar',
         };
     }
+    const invu = applyAdjustments(
+        { cash: row.invu_cash, cardCrc: row.invu_card_crc, cardUsd: row.invu_card_usd, transfers: row.invu_transfers },
+        closing.adjustments
+    );
     return compareClosing({
         cashCounted: closing.cash_counted,
         cashUsd: closing.cash_usd,
@@ -146,10 +137,10 @@ const dayComparison = (
         cardCrc: closing.card_crc,
         cardUsd: closing.card_usd,
         transfers: closing.transfers,
-        invuCash: row.invu_cash,
-        invuCardCrc: row.invu_card_crc,
-        invuCardUsd: row.invu_card_usd,
-        invuTransfers: row.invu_transfers,
+        invuCash: invu.cash,
+        invuCardCrc: invu.cardCrc,
+        invuCardUsd: invu.cardUsd,
+        invuTransfers: invu.transfers,
         toleranceCrc: settings?.tolerance_crc ?? DEFAULT_TOLERANCE_CRC,
         toleranceUsd: settings?.tolerance_usd ?? DEFAULT_TOLERANCE_USD,
     });
@@ -173,15 +164,14 @@ const Closings: React.FC = () => {
     const [loadError, setLoadError] = useState(false);
     const [selected, setSelected] = useState<CashClosingDay | null>(null);
     const [form, setForm] = useState<ClosingFormState>(() => emptyForm(null));
-    const [comparison, setComparison] = useState<ClosingComparison | null>(null);
+    /** Paso 1: anotar los montos. Paso 2 (false): ver la comparación. */
+    const [editing, setEditing] = useState(true);
+    const [adjusting, setAdjusting] = useState(false);
     const [savedClosing, setSavedClosing] = useState<CashClosing | null>(null);
     const [saving, setSaving] = useState(false);
     const [syncingDay, setSyncingDay] = useState<string | null>(null);
-    const [counterOpen, setCounterOpen] = useState(false);
-    const [denominations, setDenominations] = useState<Record<number, number | null>>({});
     const [orders, setOrders] = useState<CashDayOrder[]>([]);
     const [ordersLoading, setOrdersLoading] = useState(false);
-    const [methodFilter, setMethodFilter] = useState<string>('');
     const [events, setEvents] = useState<CashClosingEvent[]>([]);
     const [reopenOpen, setReopenOpen] = useState(false);
     const [reopenReason, setReopenReason] = useState('');
@@ -195,6 +185,11 @@ const Closings: React.FC = () => {
     const [savingSettings, setSavingSettings] = useState(false);
 
     const requestRef = useRef(0);
+    const topRef = useRef<HTMLDivElement>(null);
+    // Al cambiar de paso se vuelve arriba: el resultado es lo primero que se ve.
+    useEffect(() => {
+        topRef.current?.scrollIntoView?.({ block: 'center' });
+    }, [editing, adjusting]);
     const tRef = useRef(t);
     tRef.current = t;
 
@@ -331,10 +326,8 @@ const Closings: React.FC = () => {
             usdRate: suggestedRate,
         });
         setSavedClosing(row.closing);
-        setComparison(null);
-        setCounterOpen(false);
-        setDenominations({});
-        setMethodFilter('');
+        setEditing(!row.closing);
+        setAdjusting(false);
         setOrders([]);
         setEvents([]);
         // Conteo a ciegas: sin cierre guardado no se piden ni se muestran las
@@ -358,7 +351,7 @@ const Closings: React.FC = () => {
     const closeDetail = () => {
         setSelected(null);
         setSavedClosing(null);
-        setComparison(null);
+        setAdjusting(false);
         setReopenOpen(false);
     };
 
@@ -414,12 +407,6 @@ const Closings: React.FC = () => {
         };
     };
 
-    // Si cambia un monto, la comparación deja de valer: hay que volver a comparar.
-    const setAmountField = (patch: Partial<ClosingFormState>) => {
-        setForm(prev => ({ ...prev, ...patch }));
-        setComparison(null);
-    };
-
     const missingReasons = useMemo(() => {
         const reasons: string[] = [];
         if (!settings) reasons.push(t('closings.settings.title'));
@@ -448,27 +435,28 @@ const Closings: React.FC = () => {
             // El día abierto pasa a "Borrador" de verdad.
             setSelected(prev => (prev ? { ...prev, state: 'borrador', closing: saved } : prev));
             await loadAll({ silent: true });
+            setEditing(false);
             // Recién con el borrador guardado aparecen las órdenes de Invu.
             void loadOrders(selected.day);
-            // Comparación en vivo contra los totales de Invu del día.
-            setComparison(compareClosing({
-                cashCounted: saved.cash_counted,
-                cashUsd: saved.cash_usd,
-                usdRate: saved.cash_usd_rate,
-                includesFloat: saved.includes_float,
-                openingFloat: saved.opening_float,
-                withdrawals: saved.withdrawals,
-                cardCrc: saved.card_crc,
-                cardUsd: saved.card_usd,
-                transfers: saved.transfers,
-                invuCash: selected.invu_cash,
-                invuCardCrc: selected.invu_card_crc,
-                invuCardUsd: selected.invu_card_usd,
-                invuTransfers: selected.invu_transfers,
-                toleranceCrc: settings?.tolerance_crc ?? DEFAULT_TOLERANCE_CRC,
-                toleranceUsd: settings?.tolerance_usd ?? DEFAULT_TOLERANCE_USD,
-            }));
             message.success(t('closings.savedDraft'));
+        } catch (cause) {
+            console.error(cause);
+            message.error(t(closingErrorKey(cause)));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleAdjust = async (adjustments: ClosingAdjustment[]) => {
+        if (!savedClosing || saving) return;
+        setSaving(true);
+        try {
+            const saved = await setClosingAdjustments(savedClosing.id, adjustments);
+            setSavedClosing(saved);
+            setSelected(prev => (prev ? { ...prev, closing: saved } : prev));
+            await loadAll({ silent: true });
+            setAdjusting(false);
+            message.success(t(adjustments.length > 0 ? 'closings.adjust.saved' : 'closings.adjust.removed'));
         } catch (cause) {
             console.error(cause);
             message.error(t(closingErrorKey(cause)));
@@ -563,6 +551,12 @@ const Closings: React.FC = () => {
     const money = (value: number, usd = false) =>
         formatMoney(value, usd ? 'usd' : currency, language);
 
+    // Los totales de Invu del día abierto, los más frescos que haya; el cierre, el guardado.
+    const current: CashClosingDay | null = selected
+        ? { ...(days.find(day => day.day === selected.day) ?? selected), closing: savedClosing }
+        : null;
+    const comparison = current && !editing ? dayComparison(current, settings) : null;
+
     const diffLabel = (diff: number | null, usd: boolean): { text: string; ok: boolean } => {
         if (diff === null) return { text: '—', ok: true };
         const tolerance = usd
@@ -581,107 +575,83 @@ const Closings: React.FC = () => {
         };
     };
 
-    const counterTotal = useMemo(
-        () => round2(DENOMINATIONS.reduce(
-            (sum, denomination) => sum + denomination * (denominations[denomination] ?? 0),
-            0
-        )),
-        [denominations]
-    );
-
-    const methodNames = useMemo(() => {
-        const names = new Set<string>();
-        orders.forEach(order => order.payments.forEach(payment => names.add(payment.name)));
-        return [...names].sort((a, b) => a.localeCompare(b));
-    }, [orders]);
-
-    const filteredOrders = useMemo(
-        () => (methodFilter
-            ? orders.filter(order => order.payments.some(payment => payment.name === methodFilter))
-            : orders),
-        [orders, methodFilter]
-    );
-
-    const selectedComparison = selected ? dayComparison(selected, settings) : null;
     const selectedHint = selected
         ? batchHints.find(hint => hint.toDay === selected.day)
         : undefined;
     const isConfirmed = savedClosing?.status === 'confirmado';
     const canEditForm = canManage && !isConfirmed && !saving;
 
-    const renderDiffLine = (label: string, counted: number | null, invu: number, diff: number | null, usd = false, cash = false) => {
-        const line = diffLabel(diff, usd);
-        // Lo que se compara en efectivo no es lo contado: se quita el fondo y se
-        // suman retiros y dólares. Sin decirlo, la resta parece mala.
-        const compared = cash && diff !== null ? round2(invu + diff) : null;
-        return (
-            <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                <Text>{label}</Text>
-                <span>
-                    <Text type="secondary" style={{ fontSize: 13 }}>
-                        {t('closings.compare.counted')} {counted === null ? '—' : money(counted, usd)}
-                        {' · '}{t('closings.compare.invu')} {money(invu, usd)}
-                    </Text>
-                    {' '}
-                    <Text strong style={{ color: line.ok ? '#16A34A' : '#DC2626', fontSize: 13 }}>
-                        {line.text}
-                    </Text>
-                </span>
-            </div>
-            {compared !== null && counted !== null && Math.abs(compared - counted) > 0.004 && (
-                <Text type="secondary" style={{ fontSize: 13 }}>
-                    {formatTranslation(t('closings.compare.cashHint'), { amount: money(compared) })}
-                </Text>
-            )}
-            </div>
-        );
+    const usdFactor = settings?.usd_factor || 0.0023;
+    /** Lo registrado, lo de Invu (con y sin reajuste) y la diferencia, por forma de pago. */
+    const comparisonLines = (row: CashClosingDay, result: ClosingComparison, adjustments: readonly ClosingAdjustment[]): ComparisonLine[] => {
+        const closing = row.closing!;
+        const confirmed = closing.status === 'confirmado';
+        const raw = {
+            cash: confirmed ? closing.invu_cash ?? 0 : row.invu_cash,
+            cardCrc: confirmed ? closing.invu_card_crc ?? 0 : row.invu_card_crc,
+            cardUsd: confirmed ? closing.invu_card_usd ?? 0 : row.invu_card_usd,
+            transfers: confirmed ? closing.invu_transfers ?? 0 : row.invu_transfers,
+        };
+        const invu = applyAdjustments(raw, adjustments);
+        const line = (key: ClosingBucket, label: TranslationKey, counted: number | null, value: number, original: number, diff: number | null): ComparisonLine =>
+            ({ key, label: t(label), counted, invu: value, original, diff, ...diffLabel(diff, key === 'card_usd') });
+        return [
+            line('cash', 'closings.method.cash', round2(invu.cash + result.diffCash), invu.cash, raw.cash, result.diffCash),
+            line('card_crc', 'closings.method.cardCrc', closing.card_crc, invu.cardCrc, raw.cardCrc, result.diffCardCrc),
+            line('card_usd', 'closings.method.cardUsd', closing.card_usd, invu.cardUsd, raw.cardUsd, result.diffCardUsd),
+            line('transfer', 'closings.method.transfers', closing.transfers, invu.transfers, raw.transfers, result.diffTransfers),
+        ].filter(item => item.key !== 'transfer' || item.counted !== null || item.original !== 0 || item.invu !== 0);
     };
+    const diffsInColones = (result: ClosingComparison): BucketDiffs => ({
+        cash: result.diffCash,
+        card_crc: result.diffCardCrc,
+        card_usd: result.diffCardUsd / usdFactor,
+        transfer: result.diffTransfers ?? 0,
+    });
+    const netOf = (result: ClosingComparison) => round2(Object.values(diffsInColones(result)).reduce((sum, value) => sum + value, 0));
+    const withAdjustments = (row: CashClosingDay, adjustments: ClosingAdjustment[]): CashClosingDay =>
+        ({ ...row, closing: row.closing ? { ...row.closing, adjustments } : null });
 
-    const orderColumns: ColumnsType<CashDayOrder> = [
-        {
-            title: t('closings.detail.orders'),
-            key: 'order',
-            render: (_, order) => (
-                <div>
-                    <Text strong style={{ fontSize: 13 }}>
-                        {order.closed_time || '—'} · {order.table_name || '—'}
-                    </Text>
-                    <div>
-                        <Text type="secondary" style={{ fontSize: 13 }}>
-                            {order.num_cita || order.order_id}
-                            {order.waiter ? ` · ${order.waiter}` : ''}
-                            {' · '}{t('closings.detail.cashier')}: {order.cashier || '—'}
-                        </Text>
-                    </div>
-                    {order.kind === 'credit' && (
-                        <Tag color="volcano">{t('closings.detail.creditNote')}</Tag>
-                    )}
-                </div>
-            ),
-        },
-        {
-            title: t('closings.compare.invu'),
-            key: 'payments',
-            align: 'right' as const,
-            render: (_, order) => (
-                <div style={{ textAlign: 'right' }}>
-                    <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {money(order.total)}
-                    </Text>
-                    <div>
-                        {order.payments.map((payment, index) => (
-                            <div key={index}>
-                                <Text type="secondary" style={{ fontSize: 13 }}>
-                                    {payment.name}: {money(payment.amount)}
-                                </Text>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            ),
-        },
-    ];
+    // Con el reajuste abierto: se parte de lo que ya hay o, si no hay, de lo que calza.
+    const billItems = adjusting ? adjustableItems(orders, usdFactor) : [];
+    const plainResult = adjusting && current ? dayComparison(withAdjustments(current, []), settings) : null;
+    const plainDiffs = plainResult ? diffsInColones(plainResult) : null;
+    const toleranceCrc = settings?.tolerance_crc ?? DEFAULT_TOLERANCE_CRC;
+    const saved = savedClosing?.adjustments ?? [];
+    const suggestion = plainDiffs && saved.length === 0 ? suggestAdjustments(billItems, plainDiffs, toleranceCrc, usdFactor) : [];
+
+    const adjustPanel = current && plainDiffs && (
+        <AdjustPanel
+            items={billItems}
+            short={(Object.keys(plainDiffs) as ClosingBucket[]).filter(key => plainDiffs[key] < -toleranceCrc)}
+            initial={saved.length > 0 ? saved : suggestion}
+            suggested={suggestion.length > 0}
+            saving={saving}
+            money={money}
+            preview={adjustments => {
+                const row = withAdjustments(current, adjustments);
+                const result = dayComparison(row, settings);
+                return result ? comparisonLines(row, result, adjustments) : [];
+            }}
+            onApply={adjustments => void handleAdjust(adjustments)}
+            onCancel={() => setAdjusting(false)}
+        />
+    );
+
+    const comparisonPanel = current?.closing && comparison && (
+        <ComparisonPanel
+            lines={comparisonLines(current, comparison, current.closing.adjustments)}
+            squared={comparison.result === 'cuadra'}
+            net={netOf(comparison)}
+            tolerance={toleranceCrc}
+            adjustments={current.closing.adjustments}
+            adjustedBy={current.closing.adjusted_by_name}
+            money={money}
+            onAdjust={!isConfirmed && canManage && !ordersLoading && orders.length > 0 && (comparison.result === 'revisar' || current.closing.adjustments.length > 0)
+                ? () => setAdjusting(true)
+                : undefined}
+        />
+    );
 
     const numberInputProps = {
         min: 0,
@@ -690,6 +660,51 @@ const Closings: React.FC = () => {
         inputMode: 'decimal' as const,
         style: { width: '100%', minHeight: 44 },
     };
+
+    const isToday = selected?.day === todayInCostaRica();
+    const footerNote = !canManage || isConfirmed || adjusting ? null
+        : editing ? (missingReasons.length > 0 ? formatTranslation(t('closings.form.missing'), { items: missingReasons.join(', ') }) : null)
+            : isToday ? t('closings.confirmTomorrow')
+                : !form.closedBy.trim() ? t('closings.errors.closedBy')
+                    : comparison?.result === 'revisar' && !form.explanation.trim() ? t('closings.errors.explanationRequired') : null;
+    const modalFooter = !selected || !canManage || isConfirmed || adjusting ? null : (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
+            {footerNote && <Text type="warning" style={{ fontSize: 14, marginRight: 'auto', textAlign: 'left' }}>{footerNote}</Text>}
+            {editing ? (
+                <Button
+                    type="primary"
+                    size="large"
+                    icon={<SaveOutlined />}
+                    loading={saving}
+                    disabled={!canEditForm || !settings || missingReasons.length > 0}
+                    style={{ minHeight: 48 }}
+                    onClick={() => void handleSaveCompare()}
+                >
+                    {t('closings.form.saveCompare')}
+                </Button>
+            ) : (
+                <>
+                    <Button size="large" icon={<EditOutlined />} disabled={saving} style={{ minHeight: 48 }} onClick={() => setEditing(true)}>
+                        {t('closings.form.edit')}
+                    </Button>
+                    {!isToday && (
+                        <Button
+                            type="primary"
+                            size="large"
+                            icon={<CheckOutlined />}
+                            loading={saving}
+                            disabled={!canEditForm || !settings || !form.closedBy.trim()
+                                || (comparison?.result === 'revisar' && !form.explanation.trim())}
+                            style={{ minHeight: 48 }}
+                            onClick={() => void handleConfirm()}
+                        >
+                            {t('closings.form.confirm')}
+                        </Button>
+                    )}
+                </>
+            )}
+        </div>
+    );
 
     return (
         <div>
@@ -780,6 +795,7 @@ const Closings: React.FC = () => {
                                                     <Tag color={STATE_TAG_COLORS[row.state]} style={{ marginLeft: 8 }}>
                                                         {t(`closings.state.${row.state}` as TranslationKey)}
                                                     </Tag>
+                                                    {(row.closing?.adjustments.length ?? 0) > 0 && <Tag color="blue">{t('closings.adjust.tag')}</Tag>}
                                                     <Text type="secondary" style={{ fontSize: 13, marginLeft: 4 }}>
                                                         {row.orders} {row.orders === 1 ? t('closings.oneOrder') : t('sales.card.orders').toLowerCase()}
                                                     </Text>
@@ -1045,13 +1061,13 @@ const Closings: React.FC = () => {
                 open={selected !== null}
                 title={selected ? `${formatDateLabel(selected.day, language)}` : ''}
                 onCancel={closeDetail}
-                footer={null}
-                width={isMobile ? '96vw' : 760}
+                footer={modalFooter}
+                width={isMobile ? '96vw' : 860}
                 destroyOnHidden
             >
                 {selected && (
                     <Space direction="vertical" size={14} style={{ width: '100%' }}>
-                        <Space wrap>
+                        <div ref={topRef}><Space wrap>
                             <Tag color={STATE_TAG_COLORS[selected.state]}>
                                 {t(`closings.state.${selected.state}` as TranslationKey)}
                             </Tag>
@@ -1064,7 +1080,7 @@ const Closings: React.FC = () => {
                                     {' · '}{formatDateTimeLabel(selected.closing.confirmed_at, language)}
                                 </Text>
                             )}
-                        </Space>
+                        </Space></div>
 
                         {selected.invu_changed && (
                             <Alert type="warning" showIcon message={t('closings.invuChanged')} />
@@ -1102,40 +1118,8 @@ const Closings: React.FC = () => {
                                         )}
                                     </Space>
                                 </Card>
-                                {selectedComparison && (
-                                    <Card size="small" title={t('closings.compare.title')}>
-                                        {renderDiffLine(
-                                            t('closings.method.cash'),
-                                            savedClosing?.cash_counted ?? null,
-                                            savedClosing?.invu_cash ?? 0,
-                                            selectedComparison.diffCash,
-                                            false,
-                                            true
-                                        )}
-                                        {renderDiffLine(
-                                            t('closings.method.cardCrc'),
-                                            savedClosing?.card_crc ?? null,
-                                            savedClosing?.invu_card_crc ?? 0,
-                                            selectedComparison.diffCardCrc
-                                        )}
-                                        {renderDiffLine(
-                                            t('closings.method.cardUsd'),
-                                            savedClosing?.card_usd ?? null,
-                                            savedClosing?.invu_card_usd ?? 0,
-                                            selectedComparison.diffCardUsd,
-                                            true
-                                        )}
-                                        {renderDiffLine(
-                                            t('closings.method.transfers'),
-                                            savedClosing?.transfers ?? null,
-                                            savedClosing?.invu_transfers ?? 0,
-                                            selectedComparison.diffTransfers
-                                        )}
-                                        {savedClosing?.explanation && (
-                                            <Text style={{ fontSize: 13 }}>{savedClosing.explanation}</Text>
-                                        )}
-                                    </Card>
-                                )}
+                                {comparisonPanel}
+                                {savedClosing?.explanation && <Text style={{ fontSize: 14 }}>{savedClosing.explanation}</Text>}
                                 {canManage && (
                                     <Button
                                         danger
@@ -1150,303 +1134,32 @@ const Closings: React.FC = () => {
                                 )}
                             </Space>
                         ) : canManage ? (
-                            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                                <div>
-                                    <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                        {t('closings.form.closedBy')}
-                                    </Text>
-                                    <Input
-                                        size="large"
-                                        value={form.closedBy}
-                                        onChange={event => setForm(prev => ({ ...prev, closedBy: event.target.value }))}
-                                        maxLength={120}
-                                        style={{ minHeight: 44 }}
-                                    />
-                                </div>
-
-                                <div>
-                                    <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                        {t('closings.form.cashCounted')}
-                                    </Text>
-                                    <InputNumber
-                                        {...numberInputProps}
-                                        value={form.cashCounted}
-                                        onChange={value => setAmountField({ cashCounted: value })}
-                                        placeholder="—"
-                                    />
-                                </div>
-
-                                <div>
-                                    <Button
-                                        size="small"
-                                        style={{ minHeight: 36 }}
-                                        onClick={() => setCounterOpen(prev => !prev)}
-                                    >
-                                        {t('closings.counter.title')}
-                                    </Button>
-                                    {counterOpen && (
-                                        <Card size="small" style={{ marginTop: 8 }}>
-                                            <Row gutter={[8, 8]}>
-                                                {DENOMINATIONS.map(denomination => (
-                                                    <Col key={denomination} xs={8} sm={6}>
-                                                        <Text style={{ display: 'block', fontSize: 13 }}>
-                                                            {money(denomination)}
-                                                        </Text>
-                                                        <InputNumber
-                                                            min={0}
-                                                            precision={0}
-                                                            controls={false}
-                                                            value={denominations[denomination] ?? null}
-                                                            onChange={value => setDenominations(prev => ({
-                                                                ...prev,
-                                                                [denomination]: value,
-                                                            }))}
-                                                            style={{ width: '100%', minHeight: 40 }}
-                                                            placeholder="0"
-                                                        />
-                                                    </Col>
-                                                ))}
-                                            </Row>
-                                            <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                                                <Text strong>{money(counterTotal)}</Text>
-                                                <Button
-                                                    type="primary"
-                                                    size="small"
-                                                    style={{ minHeight: 36 }}
-                                                    onClick={() => setAmountField({ cashCounted: counterTotal })}
-                                                >
-                                                    {t('closings.counter.apply')}
-                                                </Button>
-                                            </div>
-                                        </Card>
+                            adjusting ? adjustPanel : editing ? (
+                                <ClosingForm
+                                    form={form}
+                                    defaultFloat={settings?.opening_float ?? 0}
+                                    money={money}
+                                    onChange={patch => setForm(prev => ({ ...prev, ...patch }))}
+                                />
+                            ) : (
+                                <>
+                                    {comparisonPanel}
+                                    {comparison?.result === 'revisar' && (
+                                        <div>
+                                            <Text strong style={{ display: 'block', fontSize: 14, marginBottom: 4 }}>
+                                                {t('closings.form.explanation')} *
+                                            </Text>
+                                            <Input.TextArea
+                                                rows={2}
+                                                aria-label={t('closings.form.explanation')}
+                                                value={form.explanation}
+                                                onChange={event => setForm(prev => ({ ...prev, explanation: event.target.value }))}
+                                                maxLength={1000}
+                                            />
+                                        </div>
                                     )}
-                                </div>
-
-                                <div>
-                                    <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                        {t('closings.form.openingFloat')}
-                                    </Text>
-                                    <InputNumber
-                                        {...numberInputProps}
-                                        value={form.openingFloat}
-                                        onChange={value => setAmountField({ openingFloat: value })}
-                                        placeholder="—"
-                                    />
-                                </div>
-
-                                <Row gutter={[12, 12]}>
-                                    <Col xs={24} md={12}>
-                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.cashUsd')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.cashUsd}
-                                            onChange={value => setAmountField({ cashUsd: value })}
-                                            placeholder="—"
-                                        />
-                                    </Col>
-                                    <Col xs={24} md={12}>
-                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.usdRate')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.usdRate}
-                                            onChange={value => setAmountField({ usdRate: value })}
-                                            placeholder={settings ? String(settings.cash_usd_rate) : '—'}
-                                        />
-                                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
-                                            {t('closings.form.usdEquivalent')}: {money(round2((form.cashUsd ?? 0) * (form.usdRate ?? 0)))}
-                                        </Text>
-                                    </Col>
-                                </Row>
-
-                                <Checkbox
-                                    checked={form.includesFloat}
-                                    onChange={event => setAmountField({ includesFloat: event.target.checked })}
-                                >
-                                    {formatTranslation(t('closings.form.includesFloat'), {
-                                        amount: money(form.openingFloat ?? settings?.opening_float ?? 0),
-                                    })}
-                                </Checkbox>
-
-                                <Row gutter={[12, 12]}>
-                                    <Col xs={24} md={10}>
-                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.withdrawals')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.withdrawals}
-                                            onChange={value => setAmountField({ withdrawals: value })}
-                                            placeholder="—"
-                                        />
-                                    </Col>
-                                    <Col xs={24} md={14}>
-                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.withdrawalsNote')}
-                                            {(form.withdrawals ?? 0) > 0 ? ' *' : ''}
-                                        </Text>
-                                        <Input
-                                            size="large"
-                                            value={form.withdrawalsNote}
-                                            onChange={event => setForm(prev => ({ ...prev, withdrawalsNote: event.target.value }))}
-                                            maxLength={500}
-                                            style={{ minHeight: 44 }}
-                                        />
-                                    </Col>
-                                </Row>
-
-                                <Row gutter={[12, 12]}>
-                                    <Col xs={24} md={8}>
-                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.cardCrc')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.cardCrc}
-                                            onChange={value => setAmountField({ cardCrc: value })}
-                                            placeholder="—"
-                                        />
-                                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
-                                            {t('closings.form.dataphoneHelp')}
-                                        </Text>
-                                    </Col>
-                                    <Col xs={24} md={8}>
-                                        <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.cardUsd')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.cardUsd}
-                                            onChange={value => setAmountField({ cardUsd: value })}
-                                            placeholder="—"
-                                        />
-                                        <Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
-                                            {t('closings.form.dataphoneHelp')}
-                                        </Text>
-                                    </Col>
-                                    <Col xs={24} md={8}>
-                                        <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                            {t('closings.form.transfers')}
-                                        </Text>
-                                        <InputNumber
-                                            {...numberInputProps}
-                                            value={form.transfers}
-                                            onChange={value => setAmountField({ transfers: value })}
-                                            placeholder="—"
-                                        />
-                                    </Col>
-                                </Row>
-
-                                <div>
-                                    <Text style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                        {t('closings.form.notes')}
-                                    </Text>
-                                    <Input.TextArea
-                                        rows={2}
-                                        value={form.notes}
-                                        onChange={event => setForm(prev => ({ ...prev, notes: event.target.value }))}
-                                        maxLength={1000}
-                                    />
-                                </div>
-
-                                {comparison && savedClosing && (
-                                    <Card size="small" title={t('closings.compare.title')}>
-                                        <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                                            {renderDiffLine(
-                                                t('closings.method.cash'),
-                                                savedClosing.cash_counted,
-                                                selected.invu_cash,
-                                                comparison.diffCash,
-                                                false,
-                                                true
-                                            )}
-                                            {renderDiffLine(
-                                                t('closings.method.cardCrc'),
-                                                savedClosing.card_crc,
-                                                selected.invu_card_crc,
-                                                comparison.diffCardCrc
-                                            )}
-                                            {renderDiffLine(
-                                                t('closings.method.cardUsd'),
-                                                savedClosing.card_usd,
-                                                selected.invu_card_usd,
-                                                comparison.diffCardUsd,
-                                                true
-                                            )}
-                                            {renderDiffLine(
-                                                t('closings.method.transfers'),
-                                                savedClosing.transfers,
-                                                selected.invu_transfers,
-                                                comparison.diffTransfers
-                                            )}
-                                            {comparison.result === 'revisar' && (
-                                                <div>
-                                                    <Text strong style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                                                        {t('closings.form.explanation')} *
-                                                    </Text>
-                                                    <Input.TextArea
-                                                        rows={2}
-                                                        value={form.explanation}
-                                                        onChange={event => setForm(prev => ({ ...prev, explanation: event.target.value }))}
-                                                        maxLength={1000}
-                                                    />
-                                                </div>
-                                            )}
-                                        </Space>
-                                    </Card>
-                                )}
-
-                                <Space wrap>
-                                    <Button
-                                        type={comparison ? 'default' : 'primary'}
-                                        icon={<SaveOutlined />}
-                                        loading={saving}
-                                        disabled={!canEditForm || !settings || missingReasons.length > 0}
-                                        style={{ minHeight: 48 }}
-                                        onClick={() => void handleSaveCompare()}
-                                    >
-                                        {t('closings.form.saveCompare')}
-                                    </Button>
-                                    {comparison && selected.day !== todayInCostaRica() && (
-                                        <Button
-                                            type="primary"
-                                            icon={<CheckOutlined />}
-                                            loading={saving}
-                                            disabled={!canEditForm || !settings || !form.closedBy.trim()
-                                                || (comparison.result === 'revisar' && !form.explanation.trim())}
-                                            style={{ minHeight: 48 }}
-                                            onClick={() => void handleConfirm()}
-                                        >
-                                            {t('closings.form.confirm')}
-                                        </Button>
-                                    )}
-                                </Space>
-                                {comparison && selected.day === todayInCostaRica() && (
-                                    <Text type="warning" style={{ fontSize: 13 }}>
-                                        {t('closings.confirmTomorrow')}
-                                    </Text>
-                                )}
-                                {comparison && !form.closedBy.trim() && selected.day !== todayInCostaRica() && (
-                                    <Text type="warning" style={{ fontSize: 13 }}>
-                                        {t('closings.errors.closedBy')}
-                                    </Text>
-                                )}
-                                {missingReasons.length > 0 && (
-                                    <Text type="warning" style={{ fontSize: 13 }}>
-                                        {formatTranslation(t('closings.form.missing'), {
-                                            items: missingReasons.join(', '),
-                                        })}
-                                    </Text>
-                                )}
-                                {comparison?.result === 'revisar' && !form.explanation.trim() && (
-                                    <Text type="warning" style={{ fontSize: 13 }}>
-                                        {t('closings.errors.explanationRequired')}
-                                    </Text>
-                                )}
-                            </Space>
+                                </>
+                            )
                         ) : selected.closing ? (
                             <Space direction="vertical" size={8} style={{ width: '100%' }}>
                                 <Text style={{ fontSize: 13 }}>
@@ -1478,42 +1191,11 @@ const Closings: React.FC = () => {
                             </Space>
                         )}
 
-                        <div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                                <Title level={5} style={{ margin: 0 }}>{t('closings.detail.orders')}</Title>
-                                {savedClosing && (
-                                    <Select
-                                        value={methodFilter || undefined}
-                                        onChange={value => setMethodFilter(value ?? '')}
-                                        allowClear
-                                        placeholder={t('closings.detail.allMethods')}
-                                        style={{ minWidth: 200, minHeight: 40 }}
-                                        options={methodNames.map(name => ({ value: name, label: name }))}
-                                    />
-                                )}
-                            </div>
-                            {savedClosing ? (
-                                <Table<CashDayOrder>
-                                    rowKey="order_id"
-                                    size="small"
-                                    loading={ordersLoading}
-                                    columns={orderColumns}
-                                    dataSource={filteredOrders}
-                                    pagination={filteredOrders.length > 10
-                                        ? { pageSize: 10, size: 'small', hideOnSinglePage: true }
-                                        : false}
-                                    locale={{
-                                        emptyText: (
-                                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={false} />
-                                        ),
-                                    }}
-                                />
-                            ) : (
-                                <Text type="secondary" style={{ fontSize: 13 }}>
-                                    {t('closings.ordersLocked')}
-                                </Text>
-                            )}
-                        </div>
+                        {!savedClosing ? (
+                            <Text type="secondary" style={{ fontSize: 14 }}>{t('closings.ordersLocked')}</Text>
+                        ) : !adjusting && (
+                            <OrdersPanel orders={orders} loading={ordersLoading} adjustments={savedClosing.adjustments} money={money} />
+                        )}
 
                         {events.length > 0 && (
                             <div>

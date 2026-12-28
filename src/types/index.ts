@@ -604,6 +604,20 @@ export interface CashSettings {
 export type CashClosingStatus = 'borrador' | 'confirmado';
 export type CashClosingResult = 'cuadra' | 'revisar';
 
+/** Formas de pago del cierre, con los nombres que usa la base. */
+export type ClosingBucket = 'cash' | 'card_crc' | 'card_usd' | 'transfer';
+
+/** "Esta cuenta se cobró con otra forma de pago": los montos los pone la base. */
+export interface ClosingAdjustment {
+    order_id: string;
+    from: ClosingBucket;
+    to: ClosingBucket;
+    amount: number;
+    amount_usd: number;
+    table_name: string;
+    invoice: string;
+}
+
 export interface CashClosing {
     id: string;
     client_id: string;
@@ -633,6 +647,8 @@ export interface CashClosing {
     diff_card_usd: number | null;
     diff_transfers: number | null;
     result: CashClosingResult | null;
+    adjustments: ClosingAdjustment[];
+    adjusted_by_name: string;
     created_by: string | null;
     created_by_name: string;
     created_at?: string;
