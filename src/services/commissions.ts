@@ -292,6 +292,14 @@ export const getProviderPayment = async (
     return data ? mapPaymentDataRow(data as Row) : null;
 };
 
+/** Datos de pago de varios proveedores en una sola consulta (también solo con commissions.pay). */
+export const getProviderPayments = async (providerIds: readonly string[]): Promise<Map<string, CommissionPaymentData>> => {
+    if (providerIds.length === 0) return new Map();
+    const { data, error } = await db().from('commission_provider_payment').select('*').in('provider_id', [...providerIds]);
+    if (error) throw new Error(error.message);
+    return new Map(((data ?? []) as Row[]).map(mapPaymentDataRow).map(row => [row.provider_id, row]));
+};
+
 export type ProviderPaymentInput = Omit<CommissionPaymentData, 'updated_at'>;
 
 export const saveProviderPayment = async (

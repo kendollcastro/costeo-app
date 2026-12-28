@@ -45,22 +45,26 @@ describe('payment Tuesday', () => {
 describe('payable grouping', () => {
     const nameOf = (id: string) => (id === 'p-1' ? 'Proveedor Uno' : 'Proveedor Dos');
 
-    it('groups by Tuesday + provider with totals, past Tuesdays first and marked', () => {
+    it('una tarjeta por proveedor aunque deba varias semanas, con las atrasadas primero', () => {
         const groups = groupPayable([
-            commission({ id: 'a', due_date: '2026-12-29', provider_id: 'p-2' }),
+            commission({ id: 'a', due_date: '2026-12-29', provider_id: 'p-2', amount: 700 }),
             commission({ id: 'b', due_date: '2026-12-22', amount: 1000 }),
-            commission({ id: 'c', due_date: '2026-12-22', amount: 1500 }),
-            commission({ id: 'd', due_date: '2026-12-29', provider_id: 'p-1' }),
-            commission({ id: 'e', due_date: '2026-12-15', provider_id: 'p-2' }),
-            commission({ id: 'f', status: 'pagada', due_date: '2026-12-15' }),
-        ], nameOf, '2026-12-24'); // jueves 24: vencidos el 15 y el 22
+            commission({ id: 'c', due_date: '2026-12-29', amount: 1500.5 }),
+            commission({ id: 'd', status: 'pagada', due_date: '2026-12-15' }),
+        ], nameOf, '2026-12-24');
 
-        expect(groups.map(group => [group.dueDate, group.providerName, group.total, group.count, group.isPastDue])).toEqual([
-            ['2026-12-15', 'Proveedor Dos', 2000, 1, true],
-            ['2026-12-22', 'Proveedor Uno', 2500, 2, true],
-            ['2026-12-29', 'Proveedor Dos', 2000, 1, false],
-            ['2026-12-29', 'Proveedor Uno', 2000, 1, false],
+        expect(groups.map(group => [group.providerName, group.total, group.items.length, group.dueDate, group.isPastDue])).toEqual([
+            ['Proveedor Uno', 2500.5, 2, '2026-12-22', true],
+            ['Proveedor Dos', 700, 1, '2026-12-29', false],
         ]);
+    });
+
+    it('el total no incluye las órdenes que cambiaron en Invu', () => {
+        const [group] = groupPayable([
+            commission({ id: 'a', amount: 1000 }),
+            commission({ id: 'b', amount: 9000 }),
+        ], nameOf, '2026-12-21', new Set(['b']));
+        expect(group).toMatchObject({ total: 1000, payableCount: 1, changedCount: 1 });
     });
 
     it('returns nothing without pending commissions', () => {

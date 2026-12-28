@@ -33,6 +33,9 @@ export const findSimilarProviders = (
     });
 };
 
+/** Como se copia del banco trae espacios; la base lo guarda seguido y en mayúscula. */
+export const cleanIban = (value: string): string => value.replace(/[\s-]/g, '').toUpperCase();
+
 export type PaymentMissingField = 'sinpe' | 'iban';
 
 /**
@@ -89,3 +92,26 @@ export const formatStatementText = ({
     lines.push(`${totalLabel}: ${formatMoney(round2(total))}`);
     return lines.join('\n');
 };
+
+const METHOD_TEXT: Record<string, string> = { transferencia: ' por transferencia', sinpe: ' por SINPE Móvil', efectivo: ' en efectivo' };
+
+/** Aviso de pago para quien trajo los grupos, siempre en español. Sin datos bancarios ni notas internas. */
+export const formatCommissionPaidMessage = ({ restaurant, provider, method, paidDate, reference, items, formatMoney, formatDate }: {
+    restaurant: string;
+    provider: string;
+    method: string;
+    paidDate: string;
+    reference: string;
+    items: readonly Commission[];
+    formatMoney: (value: number) => string;
+    formatDate: (isoDay: string) => string;
+}): string => [
+    `Hola, ${provider}. Le escribimos de ${restaurant}.`,
+    `Le pagamos ${formatMoney(round2(items.reduce((sum, item) => sum + item.amount, 0)))} de comisión${METHOD_TEXT[method] ?? ''} el ${formatDate(paidDate)}.`,
+    ...(reference.trim() ? [`Referencia: ${reference.trim()}`] : []),
+    '',
+    items.length === 1 ? 'Cuenta que cubre este pago:' : 'Cuentas que cubre este pago:',
+    ...items.map(item => `• ${formatDate(item.day)}${item.group_name ? `, ${item.group_name}` : ''}${item.table_name ? `, ${item.table_name}` : ''}: ${formatMoney(item.amount)} (${item.pct}% de ${formatMoney(item.base)})`),
+    '',
+    '¡Gracias por traernos sus clientes!',
+].join('\n');

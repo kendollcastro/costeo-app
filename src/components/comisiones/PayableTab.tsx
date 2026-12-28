@@ -1,0 +1,194 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Empty, Grid, Space, Spin, message } from 'antd';
+import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { groupPayable, type PayableGroup } from '../../domain/comisiones/grouping';
+import { formatStatementText, paymentDataIssues } from '../../domain/comisiones/statement';
+import { getChangedCommissions, getCommissions, getProviderPayments } from '../../services/commissions';
+import { formatDateLabel, formatMoney } from '../../utils/personal';
+import { formatTranslation } from '../../utils/planilla';
+import { round2 } from '../../utils/currency';
+import PayModal from './PayModal';
+import ProviderEditor from './ProviderEditor';
+import { TONE, cardStyle } from './tones';
+import type { Commission, CommissionPaymentData, CommissionProvider } from '../../types';
+
+export interface PayableTabProps {
+    clientId: string;
+    currency: 'usd' | 'crc';
+    today: string;
+    canPay: boolean;
+    providers: CommissionProvider[];
+    providerNameOf: (providerId: string) => string;
+    onProvidersChanged: () => Promise<void>;
+    onPrintStatement: (providerName: string, commissions: Commission[]) => void;
+}
+
+const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canPay, providers, providerNameOf, onProvidersChanged, onPrintStatement }) => {
+    const { t, language } = useLanguage();
+    const narrow = Grid.useBreakpoint().md === false;
+    const [commissions, setCommissions] = useState<Commission[]>([]);
+    const [changed, setChanged] = useState<ReadonlySet<string>>(new Set());
+    const [changedFailed, setChangedFailed] = useState(false);
+    const [payments, setPayments] = useState<ReadonlyMap<string, CommissionPaymentData> | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
+    const [openId, setOpenId] = useState('');
+    const [paying, setPaying] = useState<PayableGroup | null>(null);
+    const [editing, setEditing] = useState<CommissionProvider | null>(null);
+    const requestRef = useRef(0);
+
+    const load = useCallback(async () => {
+        if (!clientId) return;
+        const request = ++requestRef.current;
+        try {
+            const rows = await getCommissions(clientId, { status: 'pendiente' });
+            const [changes, paymentRows] = await Promise.all([
+                getChangedCommissions(clientId).then(map => new Set(map.keys())).catch(cause => { console.error(cause); return null; }),
+                canPay ? getProviderPayments([...new Set(rows.map(row => row.provider_id))]).catch(cause => { console.error(cause); return null; }) : null,
+            ]);
+            if (request !== requestRef.current) return;
+            setCommissions(rows);
+            setChanged(changes ?? new Set());
+            setChangedFailed(changes === null);
+            setPayments(paymentRows);
+            setLoadError(false);
+        } catch (cause) {
+            if (request !== requestRef.current) return;
+            console.error(cause);
+            setLoadError(true);
+        } finally {
+            if (request === requestRef.current) setLoading(false);
+        }
+    }, [clientId, canPay]);
+
+    useEffect(() => { void load(); }, [load]);
+
+    const groups = useMemo(() => groupPayable(commissions, providerNameOf, today, changed), [commissions, providerNameOf, today, changed]);
+    const money = (value: number) => formatMoney(value, currency, language);
+    const day = (value: string) => formatDateLabel(value, language);
+
+    const copyStatement = async (group: PayableGroup) => {
+        try {
+            await navigator.clipboard.writeText(formatStatementText({
+                title: formatTranslation(t('commissions.statement.title'), { provider: group.providerName }),
+                commissions: group.items.filter(item => !changed.has(item.id)), formatMoney: money, totalLabel: t('commissions.statement.total'),
+            }));
+            message.success(t('commissions.statement.copied'));
+        } catch {
+            message.error(t('commissions.errors.copy'));
+        }
+    };
+
+    if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}><Spin size="large" /></div>;
+    if (loadError) return <Alert type="error" showIcon message={t('commissions.loadFail')} action={<Button style={{ minHeight: 44 }} onClick={() => void load()}>{t('payment.retry')}</Button>} />;
+    if (groups.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('commissions.payable.empty')} />;
+
+    const sum = (rows: PayableGroup[]) => round2(rows.reduce((total, group) => total + group.total, 0));
+    const late = groups.filter(group => group.isPastDue);
+
+    const paymentLine = (group: PayableGroup) => {
+        if (!canPay || !payments) return null;
+        const payment = payments.get(group.providerId);
+        const missing = paymentDataIssues(payment);
+        if (!payment || missing.length > 0) {
+            const provider = providers.find(item => item.id === group.providerId);
+            return (
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 10, padding: '6px 12px', borderRadius: 10, background: TONE.warn.background, color: TONE.warn.color, fontSize: 14, fontWeight: 600 }}>
+                    <span style={{ flex: 1 }}>{t(payment ? (missing[0] === 'sinpe' ? 'commissions.missing.sinpe' : 'commissions.missing.iban') : 'commissions.providers.noPaymentData')}</span>
+                    {provider && <Button style={{ minHeight: 44 }} onClick={() => setEditing(provider)}>{t('commissions.complete')}</Button>}
+                </div>
+            );
+        }
+        const number = payment.method === 'sinpe' ? payment.sinpe : payment.method === 'transferencia' ? payment.iban : '';
+        return <div style={{ marginTop: 8, fontSize: 15, overflowWrap: 'anywhere' }}>{t(`commissions.pay.method.${payment.method}`)}{number && <> · <b>{number}</b></>}</div>;
+    };
+
+    return (
+        <div style={{ maxWidth: 1000 }}>
+            <Space direction="vertical" size={14} style={{ width: '100%' }}>
+                {changedFailed && <Alert type="warning" showIcon message={t('commissions.changedFail')} action={<Button style={{ minHeight: 44 }} onClick={() => void load()}>{t('payment.retry')}</Button>} />}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                    {[
+                        { key: 'all', tone: TONE.money, value: sum(groups), text: formatTranslation(t(groups.length === 1 ? 'commissions.sumOne' : 'commissions.sumMany'), { count: groups.length }) },
+                        ...(late.length > 0 ? [{ key: 'late', tone: TONE.late, value: sum(late), text: t('commissions.sumLate') }] : []),
+                    ].map(chip => (
+                        <div key={chip.key} style={{ padding: '10px 16px', borderRadius: 12, background: chip.tone.background, color: chip.tone.color }}>
+                            <div style={{ fontSize: 24, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{money(chip.value)}</div>
+                            <div style={{ fontSize: 14, fontWeight: 600 }}>{chip.text}</div>
+                        </div>
+                    ))}
+                </div>
+
+                {groups.map(group => {
+                    const open = openId === group.providerId;
+                    const company = providers.find(item => item.id === group.providerId)?.company;
+                    return (
+                        <article key={group.providerId} style={cardStyle(group.isPastDue ? TONE.late.color : '#2563EB')}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                                <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontSize: 18, fontWeight: 700 }}>{group.providerName}</div>
+                                    <div style={{ fontSize: 14, color: TONE.muted.color }}>
+                                        {[company, formatTranslation(t(group.items.length === 1 ? 'commissions.billOne' : 'commissions.billMany'), { count: group.items.length })].filter(Boolean).join(' · ')}
+                                    </div>
+                                    <div style={{ fontSize: 14, fontWeight: 600, marginTop: 4, color: group.isPastDue ? TONE.late.color : TONE.muted.color }}>
+                                        {formatTranslation(t(group.isPastDue ? 'commissions.lateSince' : 'commissions.paidOn'), { date: day(group.dueDate) })}
+                                    </div>
+                                </div>
+                                <div style={{ fontSize: 26, fontWeight: 800, color: TONE.money.color, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{money(group.total)}</div>
+                            </div>
+                            {group.changedCount > 0 && (
+                                <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: TONE.warn.background, color: TONE.warn.color, fontSize: 14, fontWeight: 600 }}>
+                                    {formatTranslation(t(group.changedCount === 1 ? 'commissions.changedOne' : 'commissions.changedMany'), { count: group.changedCount })}
+                                </div>
+                            )}
+                            {paymentLine(group)}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+                                {canPay && (
+                                    <Button type="primary" disabled={group.payableCount === 0} style={{ minHeight: 48, fontSize: 16, minWidth: 140, flex: narrow ? '1 1 100%' : undefined }} onClick={() => setPaying(group)}>{t('commissions.payNow')}</Button>
+                                )}
+                                <Button aria-expanded={open} style={{ minHeight: 48 }} onClick={() => setOpenId(open ? '' : group.providerId)}>{t(open ? 'commissions.hideBills' : 'commissions.seeBills')}</Button>
+                            </div>
+                            {open && (
+                                <div style={{ marginTop: 12 }}>
+                                    {group.items.map(item => (
+                                        <div key={item.id} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', padding: '10px 0', borderTop: '1px solid #EEF1F5' }}>
+                                            <span style={{ minWidth: 0 }}>
+                                                <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{[day(item.day), item.table_name, item.group_name].filter(Boolean).join(' · ')}</span>
+                                                <span style={{ fontSize: 13, color: TONE.muted.color }}>{formatTranslation(t('commissions.pctOf'), { pct: item.pct, base: money(item.base) })}{item.invoice && ` · ${formatTranslation(t('commissions.invoiceEnd'), { number: item.invoice.slice(-5) })}`}</span>
+                                                {changed.has(item.id) && <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: TONE.warn.color }}>{t('commissions.payable.changed')}</span>}
+                                            </span>
+                                            <span style={{ fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap', textDecoration: changed.has(item.id) ? 'line-through' : undefined }}>{money(item.amount)}</span>
+                                        </div>
+                                    ))}
+                                    <Space wrap style={{ marginTop: 6 }}>
+                                        <Button icon={<CopyOutlined />} style={{ minHeight: 44 }} onClick={() => void copyStatement(group)}>{t('commissions.statement.whatsapp')}</Button>
+                                        <Button icon={<PrinterOutlined />} style={{ minHeight: 44 }} onClick={() => onPrintStatement(group.providerName, group.items.filter(item => !changed.has(item.id)))}>{t('commissions.statement.print')}</Button>
+                                    </Space>
+                                </div>
+                            )}
+                        </article>
+                    );
+                })}
+            </Space>
+
+            {paying && !editing && (
+                <PayModal
+                    group={paying}
+                    changed={changed}
+                    payment={payments?.get(paying.providerId) ?? null}
+                    paymentFailed={payments === null}
+                    today={today}
+                    money={money}
+                    onComplete={() => setEditing(providers.find(item => item.id === paying.providerId) ?? null)}
+                    onClose={paid => { setPaying(null); if (paid) void load(); }}
+                />
+            )}
+            {editing && (
+                <ProviderEditor key={editing.id} provider={editing} canPay={canPay} onClose={() => setEditing(null)} onSaved={async () => { await Promise.all([onProvidersChanged(), load()]); setEditing(null); }} />
+            )}
+        </div>
+    );
+};
+
+export default PayableTab;
