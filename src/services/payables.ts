@@ -574,6 +574,7 @@ const PAYABLE_ERROR_KEYS: Record<string, TranslationKey> = {
     PAYABLE_OVERPAID: 'payables.errors.overpaid',
     PAYABLE_REASON: 'payables.errors.reason',
     PAYABLE_HAS_PAYMENTS: 'payables.errors.hasPayments',
+    INBOX_DUPLICATE: 'payables.errors.inboxDuplicate',
     RECEIPT_TYPE: 'payables.errors.receiptType',
     RECEIPT_SIZE: 'payables.errors.receiptSize',
     RECEIPT_LIMIT: 'payables.errors.receiptLimit',

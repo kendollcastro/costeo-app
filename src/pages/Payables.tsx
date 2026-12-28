@@ -88,6 +88,7 @@ import {
     voidVendorPayment,
     type VendorPaymentInfoInput,
 } from '../services/payables';
+import InboxPanel from '../components/payables/InboxPanel';
 import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
 import ReceiptPicker from '../components/payables/ReceiptPicker';
 import ReceiptsModal from '../components/payables/ReceiptsModal';
@@ -456,6 +457,7 @@ export const OpenTab: React.FC<OpenTabProps> = ({
 }) => {
     const { t, language } = useLanguage();
     const { session } = useAuth();
+    const { activeClient } = useClient();
     const userId = session?.user.id ?? '';
     const [vendorFilter, setVendorFilter] = useState('');
     const [stateFilter, setStateFilter] = useState<BillState | ''>('');
@@ -581,6 +583,7 @@ export const OpenTab: React.FC<OpenTabProps> = ({
 
     return (
         <div style={contentWidth}>
+            {canManage && activeClient && <InboxPanel clientId={activeClient.id} onAdded={onChanged} />}
             <Row gutter={[16, 12]}>
                 <Col xs={12} md={6}>{card(t('payables.card.balance'), summary.CRC.balance, summary.USD.balance)}</Col>
                 <Col xs={12} md={6}>{card(t('payables.card.overdue'), summary.CRC.overdue, summary.USD.overdue, token.colorErrorActive)}</Col>
