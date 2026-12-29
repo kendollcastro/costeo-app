@@ -38,6 +38,11 @@ describe('formatPaymentMessage', () => {
         expect(text).not.toContain('Referencia');
     });
 
+    it('mentions the receipt only when it goes with the message', () => {
+        expect(formatPaymentMessage(base)).not.toContain('comprobante');
+        expect(formatPaymentMessage({ ...base, withReceipt: true })).toContain('\nLes adjuntamos el comprobante.\n');
+    });
+
     it('takes the 20-digit number out of a 50-digit key', () => {
         const key = `${'5'.repeat(21)}00100001010000000009${'7'.repeat(9)}`;
         expect(billNumberForVendor(key)).toBe('00100001010000000009');

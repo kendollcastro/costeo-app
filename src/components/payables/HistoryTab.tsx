@@ -12,7 +12,7 @@ import { shiftMonth } from '../../domain/cxp/openList';
 import { buildPaymentNotice, noticeBillsFromHistory } from '../../domain/cxp/paymentNotice';
 import { endOfMonth, todayInCostaRica } from '../../domain/ventas/periods';
 import { getVendorAllocations, getVendorPaymentInfo, getVendorPayments } from '../../services/payables';
-import { getReceipts } from '../../services/paymentReceipts';
+import { getReceiptFiles, getReceipts } from '../../services/paymentReceipts';
 import type { TranslationKey } from '../../i18n/translations';
 import type { Currency, PayMethod, Vendor, VendorBillRow, VendorPayment } from '../../types';
 import { formatDateLabel, formatMoney } from '../../utils/personal';
@@ -70,7 +70,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
     const [receiptsFor, setReceiptsFor] = useState<Deposit | null>(null);
     const [fileTarget, setFileTarget] = useState<PaymentFileTarget | null>(null);
     const [notifying, setNotifying] = useState('');
-    const [notice, setNotice] = useState<{ message: string; phone: string } | null>(null);
+    const [notice, setNotice] = useState<{ message: string; phone: string; files: File[]; note: string } | null>(null);
 
     const money = (value: number, unit: Currency) => formatMoney(value, unit === 'USD' ? 'usd' : 'crc', language);
     const moneyBoth = (totals: Totals) => [
@@ -182,8 +182,14 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
                 deposit.bills.map(item => ({ bill_id: item.billId, amount: item.amount })),
                 Object.fromEntries(data.bills.map(bill => [bill.id, bill]))
             );
-            const info = await getVendorPaymentInfo(deposit.vendorId);
+            // Sin comprobante igual se puede avisar; solo se dice.
+            const [info, files] = await Promise.all([
+                getVendorPaymentInfo(deposit.vendorId),
+                receiptsOf(deposit) === 0 ? [] : getReceiptFiles(clientId, deposit.parts.map(part => part.id)).catch(cause => { console.error(cause); return null; }),
+            ]);
             setNotice({
+                files: files ?? [],
+                note: files === null ? t('payables.notify.filesFail') : files.length === 0 ? t('payables.notify.noReceipt') : '',
                 phone: info?.phone ?? '',
                 message: buildPaymentNotice({
                     restaurantName: activeClient?.name || 'SiwaFood',
@@ -193,6 +199,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
                     reference: deposit.reference,
                     bills: covered.bills,
                     currency: covered.currency,
+                    withReceipt: (files?.length ?? 0) > 0,
                     formatMoney: money,
                     formatDate: iso => formatDateLabel(iso, language),
                 }),
@@ -436,6 +443,8 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
                 title={t('payables.notify.titleHistory')}
                 messageText={notice?.message ?? ''}
                 phone={notice?.phone ?? ''}
+                files={notice?.files}
+                filesNote={notice?.note}
                 onChange={value => setNotice(prev => (prev ? { ...prev, message: value } : prev))}
                 onClose={() => setNotice(null)}
             />

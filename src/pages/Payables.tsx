@@ -872,7 +872,7 @@ export const PayTab: React.FC<PayTabProps> = ({
     const [paymentFile, setPaymentFile] = useState<PaymentFileTarget | null>(null);
     const [fileOpen, setFileOpen] = useState(false);
     const [confirming, setConfirming] = useState(false);
-    const [notice, setNotice] = useState<{ title: string; message: string; phone: string } | null>(null);
+    const [notice, setNotice] = useState<{ title: string; message: string; phone: string; files: File[] } | null>(null);
 
     const money = (value: number, currency: Currency = 'CRC') =>
         formatMoney(value, currency === 'USD' ? 'usd' : 'crc', language);
@@ -1027,6 +1027,7 @@ export const PayTab: React.FC<PayTabProps> = ({
                 method,
                 reference: reference.trim(),
                 bills: covered.bills,
+                withReceipt: receipts.length > 0,
                 currency: covered.currency,
                 formatMoney: (value, currency) => money(value, currency),
                 formatDate: iso => formatDateLabel(iso, language),
@@ -1061,7 +1062,7 @@ export const PayTab: React.FC<PayTabProps> = ({
                 withoutReceipt: receipts.length > failed.length ? 0 : 1,
             });
             if (noticeMessage) {
-                setNotice({ title: t('payables.notify.title'), message: noticeMessage, phone });
+                setNotice({ title: t('payables.notify.title'), message: noticeMessage, phone, files: receipts });
             }
             setAmounts({});
             setBulk(null);
@@ -1326,6 +1327,7 @@ export const PayTab: React.FC<PayTabProps> = ({
                 title={notice?.title ?? ''}
                 messageText={notice?.message ?? ''}
                 phone={notice?.phone ?? ''}
+                files={notice?.files}
                 onChange={value => setNotice(prev => (prev ? { ...prev, message: value } : prev))}
                 onClose={() => setNotice(null)}
                 extra={paymentFile && (

@@ -18,6 +18,8 @@ export interface PaymentMessageInput {
     reference: string;
     currency: 'CRC' | 'USD';
     bills: readonly PaymentMessageBill[];
+    /** El comprobante se manda junto al mensaje. */
+    withReceipt?: boolean;
     formatMoney: (value: number, currency: 'CRC' | 'USD') => string;
     formatDate: (isoDay: string) => string;
 }
@@ -58,6 +60,7 @@ export const formatPaymentMessage = (input: PaymentMessageInput): string => {
             : 'cancelada';
         lines.push(`• N.º ${billNumberForVendor(bill.invoice_number)} del ${formatDate(bill.issue_date)}: ${formatMoney(bill.paid, currency)} (${rest})`);
     }
+    if (input.withReceipt) lines.push('', 'Les adjuntamos el comprobante.');
     lines.push('', 'Por favor confírmennos cuando lo reciban. ¡Gracias!');
     return lines.join('\n');
 };

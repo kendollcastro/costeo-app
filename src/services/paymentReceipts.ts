@@ -110,6 +110,13 @@ export const downloadReceipt = async (receipt: PaymentReceipt, source: ReceiptSo
     return data;
 };
 
+/** Los comprobantes de un pago como archivos, listos para compartir. */
+export const getReceiptFiles = async (clientId: string, paymentIds: string[], source: ReceiptSource = 'vendor'): Promise<File[]> => {
+    const receipts = await getReceipts(clientId, paymentIds, source);
+    return Promise.all(receipts.map(async receipt =>
+        new File([await downloadReceipt(receipt, source)], receipt.file_name || 'comprobante', { type: receipt.mime })));
+};
+
 export const removeReceipt = async (id: string, reason: string, source: ReceiptSource = 'vendor'): Promise<void> => {
     const { error } = await db().rpc(SOURCES[source].remove, { p_id: id, p_reason: reason });
     if (error) throw new Error(error.message);

@@ -104,6 +104,7 @@ export interface PaymentNoticeTextInput {
     reference: string;
     bills: readonly PaymentMessageBill[];
     currency: Currency;
+    withReceipt?: boolean;
     formatMoney: (value: number, currency: Currency) => string;
     formatDate: (isoDay: string) => string;
 }
@@ -118,6 +119,7 @@ export const buildPaymentNotice = (input: PaymentNoticeTextInput): string =>
         reference: input.reference,
         currency: input.currency,
         bills: input.bills,
+        withReceipt: input.withReceipt,
         formatMoney: input.formatMoney,
         formatDate: input.formatDate,
     });

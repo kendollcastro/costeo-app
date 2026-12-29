@@ -173,7 +173,7 @@ const PaymentFileModal: React.FC<PaymentFileModalProps> = ({ clientId, target, c
                         {complete ? t('payables.file.complete') : [
                             missing.length > 0 && formatTranslation(t(missing.length === 1 ? 'payables.file.missingOne' : 'payables.file.missingBills'), { count: missing.length }),
                             target.withoutReceipt === null ? t('payables.history.receiptsUnknown')
-                                : target.withoutReceipt > 0 && (target.groups.length === 1 ? t('payables.history.noReceiptTag') : formatTranslation(t('payables.file.missingReceipts'), { count: target.withoutReceipt })),
+                                : target.withoutReceipt > 0 && (target.groups.length === 1 ? t('payables.history.noReceiptTag') : formatTranslation(t(target.withoutReceipt === 1 ? 'payables.file.missingReceiptOne' : 'payables.file.missingReceipts'), { count: target.withoutReceipt })),
                         ].filter(Boolean).join(' · ')}
                     </div>
 

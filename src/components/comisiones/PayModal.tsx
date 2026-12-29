@@ -81,6 +81,7 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
                 title={formatTranslation(t('commissions.pay.doneAmount'), { amount: money(total) })}
                 messageText={notice}
                 phone={payment?.phone || payment?.sinpe || ''}
+                files={receipts}
                 onChange={setNotice}
                 onClose={() => onClose(true)}
             />
