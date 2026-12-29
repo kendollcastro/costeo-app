@@ -29,6 +29,7 @@ import {
     CopyOutlined,
     CheckOutlined,
     DownOutlined,
+    FilePdfOutlined,
     PrinterOutlined,
     RightOutlined,
     WhatsAppOutlined,
@@ -39,6 +40,8 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
 import { addDays, parseISODate } from '../domain/personal/week';
 import { endOfMonth, todayInCostaRica } from '../domain/ventas/periods';
+import { paymentFileName } from '../domain/cxp/history';
+import { MAX_RECEIPTS_PER_PAYMENT } from '../domain/cxp/receipts';
 import { allocateToOldest } from '../domain/cxp/allocate';
 import { billPayState, buildPayPlan } from '../domain/cxp/payPlan';
 import { recalculateDueDate } from '../domain/cxp/dueDate';
@@ -88,8 +91,9 @@ import MoreMenu from '../components/payables/MoreMenu';
 import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
 import PaySummary from '../components/payables/PaySummary';
 import { TONE } from '../components/comisiones/tones';
-import ReceiptPicker from '../components/payables/ReceiptPicker';
-import { uploadReceipt } from '../services/paymentReceipts';
+import PaymentFileModal, { type PaymentFileTarget } from '../components/payables/PaymentFileModal';
+import ReceiptPicker, { PickedFiles } from '../components/payables/ReceiptPicker';
+import { uploadReceipts } from '../services/paymentReceipts';
 import {
     buildPaymentNotice,
     noticeBillsAfterPayment,
@@ -864,7 +868,9 @@ export const PayTab: React.FC<PayTabProps> = ({
     const [notes, setNotes] = useState('');
     const [paymentState, setPaymentState] = useState<PaymentInfoState<VendorPaymentInfo>>(() => idlePaymentInfo());
     const [saving, setSaving] = useState(false);
-    const [receipt, setReceipt] = useState<File | null>(null);
+    const [receipts, setReceipts] = useState<File[]>([]);
+    const [paymentFile, setPaymentFile] = useState<PaymentFileTarget | null>(null);
+    const [fileOpen, setFileOpen] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [notice, setNotice] = useState<{ title: string; message: string; phone: string } | null>(null);
 
@@ -905,7 +911,7 @@ export const PayTab: React.FC<PayTabProps> = ({
         setBulk(null);
         setReference('');
         setNotes('');
-        setReceipt(null);
+        setReceipts([]);
         setPaymentState(idlePaymentInfo());
     }, [vendorId]);
 
@@ -1043,17 +1049,17 @@ export const PayTab: React.FC<PayTabProps> = ({
             });
             // El pago YA quedó registrado: si el comprobante falla no se repite el
             // pago, se adjunta después desde el Historial.
-            let receiptSaved = true;
-            if (receipt) {
-                try {
-                    await uploadReceipt(clientId, paymentId, receipt);
-                } catch (cause) {
-                    console.error(cause);
-                    receiptSaved = false;
-                }
-            }
-            if (receiptSaved) message.success(t(receipt ? 'payables.pay.doneWithReceipt' : 'payables.pay.done'));
+            const failed = await uploadReceipts(clientId, paymentId, receipts);
+            if (failed.length === 0) message.success(t(receipts.length > 0 ? 'payables.pay.doneWithReceipt' : 'payables.pay.done'));
             else message.warning(t('payables.receipt.uploadFail'), 10);
+            setPaymentFile({
+                title: `${t('payables.file.title')} · ${vendor?.name ?? ''} · ${money(totalToPay, currency)}`,
+                fileName: paymentFileName(date, vendor?.name ?? ''),
+                groups: [[paymentId]],
+                bills: openBills.filter(bill => allocations.some(item => item.bill_id === bill.id))
+                    .map(bill => ({ id: bill.id, number: bill.invoice_number, vendor: vendor?.name ?? '', electronic: Boolean(bill.hacienda_key) })),
+                withoutReceipt: receipts.length > failed.length ? 0 : 1,
+            });
             if (noticeMessage) {
                 setNotice({ title: t('payables.notify.title'), message: noticeMessage, phone });
             }
@@ -1061,7 +1067,7 @@ export const PayTab: React.FC<PayTabProps> = ({
             setBulk(null);
             setReference('');
             setNotes('');
-            setReceipt(null);
+            setReceipts([]);
             await onChanged();
         } catch (cause) {
             console.error(cause);
@@ -1240,20 +1246,13 @@ export const PayTab: React.FC<PayTabProps> = ({
 
                             <Input.TextArea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={t('payables.pay.notes')} maxLength={1000} />
 
-                            <Space wrap>
-                                <ReceiptPicker
-                                    label={t(receipt ? 'payables.receipt.change' : 'payables.receipt.attach')}
-                                    disabled={saving}
-                                    onPick={setReceipt}
-                                />
-                                {receipt ? (
-                                    <Tag color="green" closable onClose={() => setReceipt(null)} style={{ fontSize: 14, padding: '6px 10px' }}>
-                                        {receipt.name}
-                                    </Tag>
-                                ) : (
-                                    <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.receipt.hint')}</Text>
-                                )}
-                            </Space>
+                            <ReceiptPicker
+                                label={t(receipts.length > 0 ? 'payables.receipt.another' : 'payables.receipt.attach')}
+                                max={MAX_RECEIPTS_PER_PAYMENT - receipts.length}
+                                disabled={saving}
+                                onPick={files => setReceipts(prev => [...prev, ...files])}
+                            />
+                            <PickedFiles files={receipts} disabled={saving} onRemove={index => setReceipts(prev => prev.filter((_, i) => i !== index))} />
 
                             {unapproved.length > 0 && (
                                 <Alert type="warning" showIcon message={formatTranslation(t('payables.warn.unapproved'), { count: unapproved.length })} />
@@ -1319,7 +1318,7 @@ export const PayTab: React.FC<PayTabProps> = ({
                         </div>
                     );
                 })}
-                {!receipt && <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.receipt.none')}</Text>}
+                {receipts.length === 0 && <Text type="secondary" style={{ fontSize: 13 }}>{t('payables.receipt.none')}</Text>}
             </Modal>
 
             <PaymentNoticeModal
@@ -1329,7 +1328,13 @@ export const PayTab: React.FC<PayTabProps> = ({
                 phone={notice?.phone ?? ''}
                 onChange={value => setNotice(prev => (prev ? { ...prev, message: value } : prev))}
                 onClose={() => setNotice(null)}
+                extra={paymentFile && (
+                    <Button icon={<FilePdfOutlined />} style={{ minHeight: 44 }} onClick={() => setFileOpen(true)}>{t('payables.file.title')}</Button>
+                )}
             />
+            {fileOpen && paymentFile && (
+                <PaymentFileModal clientId={clientId} target={paymentFile} canManage onClose={() => setFileOpen(false)} />
+            )}
         </div>
     );
 };

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button } from 'antd';
-import { DownOutlined, PaperClipOutlined, UpOutlined, WhatsAppOutlined } from '@ant-design/icons';
+import { DownOutlined, FilePdfOutlined, PaperClipOutlined, UpOutlined, WhatsAppOutlined } from '@ant-design/icons';
 import { TONE } from '../comisiones/tones';
 import { METHOD_TONE } from './historyTones';
 import LongNumber from './LongNumber';
@@ -33,6 +33,7 @@ interface DepositCardProps {
     onToggle: () => void;
     onReceipts: () => void;
     onNotify: () => void;
+    onFile: () => void;
     onVoid: () => void;
 }
 
@@ -71,7 +72,7 @@ const CoveredRow: React.FC<{ item: CoveredBill; currency: Currency; money: Depos
 
 /** Un depósito. Al tocarlo se ven las facturas que cubrió y lo que falta hoy de cada una. */
 const DepositCard: React.FC<DepositCardProps> = ({
-    deposit, vendorName, open, narrow, wide, canManage, receipts, notifying, notifyDisabled, money, onToggle, onReceipts, onNotify, onVoid,
+    deposit, vendorName, open, narrow, wide, canManage, receipts, notifying, notifyDisabled, money, onToggle, onReceipts, onNotify, onFile, onVoid,
 }) => {
     const { t } = useLanguage();
     const tone = deposit.voided ? TONE.muted : METHOD_TONE[deposit.method];
@@ -81,7 +82,7 @@ const DepositCard: React.FC<DepositCardProps> = ({
     const reasons = [...new Set(deposit.parts.map(part => part.void_reason).filter(Boolean))].join(' · ');
     const canSeeReceipts = (receipts ?? 0) > 0 || receipts === null || (canManage && !deposit.voided);
 
-    const actions = (canSeeReceipts || (canManage && !deposit.voided)) && (
+    const actions = (canSeeReceipts || !deposit.voided) && (
         <div style={{ display: 'flex', flexWrap: wide ? 'nowrap' : 'wrap', gap: 8, alignItems: 'center', padding: wide ? '0 12px 0 0' : narrow ? '0 12px 10px' : '0 16px 12px' }}>
             {canSeeReceipts && (
                 <Button icon={<PaperClipOutlined />} style={{ minHeight: 44 }} onClick={onReceipts}>
@@ -91,6 +92,9 @@ const DepositCard: React.FC<DepositCardProps> = ({
                             ? formatTranslation(t(narrow ? 'payables.receipt.view' : 'payables.history.receiptView'), { count: receipts })
                             : t(narrow ? 'payables.receipt.attachShort' : 'payables.receipt.attach')}
                 </Button>
+            )}
+            {!deposit.voided && (
+                <Button icon={<FilePdfOutlined />} style={{ minHeight: 44 }} onClick={onFile}>{t(narrow ? 'payables.file.short' : 'payables.file.title')}</Button>
             )}
             {canManage && !deposit.voided && (
                 <>

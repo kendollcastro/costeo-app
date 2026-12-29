@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Empty, Grid, Input, Segmented, Select, Spin, message } from 'antd';
-import { LeftOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
+import { LeftOutlined, PrinterOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { useClient } from '../../contexts/ClientContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
-    closedBills, depositTotals, filterDeposits, groupByDay, groupDeposits, methodBars, monthBars,
+    closedBills, depositTotals, filterDeposits, groupByDay, groupDeposits, methodBars, monthBars, paymentFileName,
     searchClosedBills, searchDeposits, vendorBars,
     type ClosedBill, type Deposit, type PaymentAllocation, type Totals,
 } from '../../domain/cxp/history';
@@ -22,6 +22,7 @@ import DepositCard from './DepositCard';
 import HistorySummary from './HistorySummary';
 import { METHOD_TONE } from './historyTones';
 import LongNumber from './LongNumber';
+import PaymentFileModal, { type PaymentFileTarget } from './PaymentFileModal';
 import PaymentNoticeModal from './PaymentNoticeModal';
 import ReceiptsModal from './ReceiptsModal';
 import VoidDepositModal from './VoidDepositModal';
@@ -67,6 +68,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
 
     const [voiding, setVoiding] = useState<Deposit | null>(null);
     const [receiptsFor, setReceiptsFor] = useState<Deposit | null>(null);
+    const [fileTarget, setFileTarget] = useState<PaymentFileTarget | null>(null);
     const [notifying, setNotifying] = useState('');
     const [notice, setNotice] = useState<{ message: string; phone: string } | null>(null);
 
@@ -203,6 +205,20 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
         }
     };
 
+    const openFile = (own: readonly Deposit[], title: string, name: string) => {
+        const day = own[0].paidDate;
+        const bills = new Map(own.flatMap(deposit => deposit.bills.map(item => [item.billId, {
+            id: item.billId, number: item.bill?.invoice_number ?? '—', vendor: vendorName(deposit.vendorId), electronic: Boolean(item.bill?.hacienda_key),
+        }] as const)));
+        setFileTarget({
+            title: `${t('payables.file.title')} · ${title}`,
+            fileName: paymentFileName(day, name),
+            groups: own.map(deposit => deposit.parts.map(part => part.id)),
+            bills: [...bills.values()],
+            withoutReceipt: receiptCounts ? own.filter(lacksReceipt).length : null,
+        });
+    };
+
     const failure = (
         <Alert
             type="error"
@@ -220,6 +236,9 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
     const total = view === 'payments' ? listed.length : listedBills.length;
     // El total del día sale de todos sus pagos, aunque la lista esté cortada.
     const dayTotals = new Map(groupByDay(listed).map(group => [group.day, group.totals]));
+
+    /** Todo lo pagado ese día, aunque haya un filtro puesto. */
+    const dayFile = (day: string) => deposits.filter(deposit => deposit.paidDate === day && !deposit.voided);
 
     const billRow = ({ bill, payments }: ClosedBill) => {
         const voided = bill.state === 'anulada';
@@ -346,9 +365,14 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
             {view === 'payments'
                 ? groupByDay(shownDeposits).map(({ day, deposits: own }) => (
                     <section key={day} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0 12px', padding: '8px 14px', borderRadius: 10, background: '#EAEEF4', color: '#1F2937', fontSize: 16, fontWeight: 700 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '4px 12px', padding: '8px 14px', borderRadius: 10, background: '#EAEEF4', color: '#1F2937', fontSize: 16, fontWeight: 700 }}>
                             <span>{dayLabel(day)}</span>
                             <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{moneyBoth(dayTotals.get(day) ?? { CRC: 0, USD: 0 })}</span>
+                            {dayFile(day).length > 1 && (
+                                <Button icon={<PrinterOutlined />} style={{ minHeight: 44, flexBasis: narrow ? '100%' : undefined }} onClick={() => openFile(dayFile(day), dayLabel(day), t('payables.file.dayName'))}>
+                                    {formatTranslation(t('payables.file.day'), { count: dayFile(day).length })}
+                                </Button>
+                            )}
                         </div>
                         {own.map(deposit => (
                             <DepositCard
@@ -367,6 +391,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
                                 onReceipts={() => setReceiptsFor(deposit)}
                                 onNotify={() => void openNotice(deposit)}
                                 onVoid={() => setVoiding(deposit)}
+                                onFile={() => openFile([deposit], `${vendorName(deposit.vendorId)} · ${money(deposit.amount, deposit.currency)}`, vendorName(deposit.vendorId))}
                             />
                         ))}
                     </section>
@@ -391,6 +416,8 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ data, canManage, onChanged }) =
                     onChanged={async () => { await onChanged(); await load(); }}
                 />
             )}
+
+            {fileTarget && <PaymentFileModal clientId={clientId} target={fileTarget} canManage={canManage} onClose={() => setFileTarget(null)} />}
 
             {receiptsFor && (
                 <ReceiptsModal

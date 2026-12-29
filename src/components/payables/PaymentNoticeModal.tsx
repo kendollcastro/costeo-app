@@ -14,6 +14,8 @@ export interface PaymentNoticeModalProps {
     phone: string;
     onChange: (value: string) => void;
     onClose: () => void;
+    /** Botón extra, por ejemplo el documento del pago. */
+    extra?: React.ReactNode;
 }
 
 /**
@@ -21,7 +23,7 @@ export interface PaymentNoticeModalProps {
  * solo con el toque del usuario. La app no envía nada ni marca el aviso.
  */
 const PaymentNoticeModal: React.FC<PaymentNoticeModalProps> = ({
-    open, title, messageText, phone, onChange, onClose,
+    open, title, messageText, phone, onChange, onClose, extra,
 }) => {
     const { t } = useLanguage();
     const noPhone = !hasWhatsappPhone(phone);
@@ -71,6 +73,7 @@ const PaymentNoticeModal: React.FC<PaymentNoticeModalProps> = ({
                     <Button icon={<CopyOutlined />} onClick={() => void copy()} style={{ minHeight: 44 }}>
                         {t('payables.notify.copy')}
                     </Button>
+                    {extra}
                     <Button onClick={onClose} style={{ minHeight: 44 }}>
                         {t('payables.notify.close')}
                     </Button>

@@ -4,7 +4,8 @@ import { DeleteOutlined, FilePdfOutlined, ShareAltOutlined } from '@ant-design/i
 import { useLanguage } from '../../contexts/LanguageContext';
 import { MAX_RECEIPTS_PER_PAYMENT } from '../../domain/cxp/receipts';
 import { payableErrorKey } from '../../services/payables';
-import { downloadReceipt, getReceipts, removeReceipt, uploadReceipt, type PaymentReceipt, type ReceiptSource } from '../../services/paymentReceipts';
+import { downloadReceipt, getReceipts, removeReceipt, uploadReceipts, type PaymentReceipt, type ReceiptSource } from '../../services/paymentReceipts';
+import { formatTranslation } from '../../utils/planilla';
 import ReceiptPicker from './ReceiptPicker';
 
 const { Text } = Typography;
@@ -84,18 +85,15 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, also
         onChanged();
     }, [onChanged]);
 
-    const add = async (file: File) => {
+    const add = async (files: File[]) => {
         setBusy(true);
-        try {
-            await uploadReceipt(clientId, paymentId, file, source);
+        const failed = await uploadReceipts(clientId, paymentId, files, source);
+        setBusy(false);
+        if (failed.length < files.length) {
             message.success(t('payables.receipt.saved'));
             refresh();
-        } catch (cause) {
-            console.error(cause);
-            message.error(t(payableErrorKey(cause)));
-        } finally {
-            setBusy(false);
         }
+        if (failed.length > 0) message.error(formatTranslation(t('payables.receipt.someFailed'), { names: failed.map(file => file.name).join(', ') }), 10);
     };
 
     const share = async (file: File) => {
@@ -184,7 +182,7 @@ const ReceiptsModal: React.FC<ReceiptsModalProps> = ({ clientId, paymentId, also
                         </div>
                     ))}
                     {canEdit && items.length < MAX_RECEIPTS_PER_PAYMENT && (
-                        <ReceiptPicker label={t('payables.receipt.attach')} loading={busy} onPick={add} />
+                        <ReceiptPicker label={t('payables.receipt.attach')} max={MAX_RECEIPTS_PER_PAYMENT - items.length} loading={busy} onPick={add} />
                     )}
                 </Space>
             )}

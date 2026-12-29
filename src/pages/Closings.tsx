@@ -54,6 +54,7 @@ import {
 import AdjustPanel from '../components/cierres/AdjustPanel';
 import ClosingForm, { type ClosingFormState } from '../components/cierres/ClosingForm';
 import ComparisonPanel, { type ComparisonLine } from '../components/cierres/ComparisonPanel';
+import InternalPanel from '../components/cierres/InternalPanel';
 import OrdersPanel from '../components/cierres/OrdersPanel';
 import { syncInvuSales } from '../services/invuSales';
 import { formatDateLabel, formatDateTimeLabel, formatMoney } from '../utils/personal';
@@ -1175,20 +1176,13 @@ const Closings: React.FC = () => {
                             <Text type="secondary">{t('closings.missingRegister')}</Text>
                         )}
 
-                        {savedClosing && (selected.invu_internal !== 0 || selected.invu_other !== 0) && (
-                            <Space direction="vertical" size={4}>
-                                {selected.invu_internal !== 0 && (
-                                    <Text style={{ fontSize: 13 }}>
-                                        {t('closings.detail.internalNote')}{' '}
-                                        <Text strong>{money(selected.invu_internal)}</Text>
-                                    </Text>
-                                )}
-                                {selected.invu_other !== 0 && (
-                                    <Text style={{ fontSize: 13 }}>
-                                        {t('closings.detail.other')}: <Text strong>{money(selected.invu_other)}</Text>
-                                    </Text>
-                                )}
-                            </Space>
+                        {savedClosing && !adjusting && (
+                            <InternalPanel orders={orders} loading={ordersLoading} total={selected.invu_internal} money={money} />
+                        )}
+                        {savedClosing && selected.invu_other !== 0 && (
+                            <Text style={{ fontSize: 13 }}>
+                                {t('closings.detail.other')}: <Text strong>{money(selected.invu_other)}</Text>
+                            </Text>
                         )}
 
                         {!savedClosing ? (

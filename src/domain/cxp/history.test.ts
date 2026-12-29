@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { VendorBillRow, VendorPayment } from '../../types';
 import {
-    closedBills, depositTotals, filterDeposits, groupByDay, groupDeposits, methodBars, monthBars,
+    closedBills, depositTotals, filterDeposits, groupByDay, groupDeposits, methodBars, monthBars, paymentFileName,
     searchClosedBills, searchDeposits, vendorBars, type PaymentAllocation,
 } from './history';
 
@@ -111,4 +111,8 @@ describe('buscador', () => {
         expect(searchClosedBills(closedBills(bills, deposits), '777', name)).toHaveLength(1);
         expect(searchClosedBills(closedBills(bills, deposits), '912', name)).toHaveLength(0);
     });
+});
+
+it('el nombre del PDF no trae tildes ni símbolos', () => {
+    expect(paymentFileName('2026-12-03', 'Verdulería & Más (SRL) #1')).toBe('2026-12-03 Verduleria Mas SRL 1');
 });

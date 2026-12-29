@@ -73,6 +73,20 @@ export const uploadReceipt = async (clientId: string, paymentId: string, file: F
     if (error) throw new Error(error.message);
 };
 
+/** Sube varios. Devuelve los que no se pudieron subir, para no perderlos. */
+export const uploadReceipts = async (clientId: string, paymentId: string, files: readonly File[], source: ReceiptSource = 'vendor'): Promise<File[]> => {
+    const failed: File[] = [];
+    for (const file of files) {
+        try {
+            await uploadReceipt(clientId, paymentId, file, source);
+        } catch (cause) {
+            console.error(cause);
+            failed.push(file);
+        }
+    }
+    return failed;
+};
+
 export const getReceipts = async (clientId: string, paymentIds: string[], source: ReceiptSource = 'vendor'): Promise<PaymentReceipt[]> => {
     const all: PaymentReceipt[] = [];
     // De 100 en 100 para no pasar el largo máximo de la dirección.

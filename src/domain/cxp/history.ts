@@ -200,6 +200,10 @@ export const closedBills = (bills: readonly VendorBillRow[], deposits: readonly 
             || b.bill.issue_date.localeCompare(a.bill.issue_date));
 };
 
+/** Nombre del PDF: fecha primero para que queden en orden, y solo letras seguras. */
+export const paymentFileName = (day: string, name: string): string =>
+    `${day || 'sin fecha'} ${name}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+
 // ---------- Buscador ----------
 
 const normalize = (text: string): string =>
