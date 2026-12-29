@@ -112,6 +112,7 @@ describe('route guards and section access', () => {
         clientsState.clients = [invuClient()];
         accessState.overrides = {
             accountant: {
+                results: false,
                 personal: false,
                 service: false,
                 payroll: false,

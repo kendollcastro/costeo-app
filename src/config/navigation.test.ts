@@ -264,9 +264,9 @@ describe('navigation config', () => {
 
     it('builds at most four mobile shortcuts following each role priority', () => {
         const expected: Record<UserRole, string[]> = {
-            consultant: ['/operation', '/servicio', '/planilla', '/horarios'],
-            owner: ['/operation', '/servicio', '/planilla', '/horarios'],
-            manager: ['/operation', '/servicio', '/planilla', '/horarios'],
+            consultant: ['/operation', '/resultados', '/servicio', '/horarios'],
+            owner: ['/operation', '/resultados', '/servicio', '/horarios'],
+            manager: ['/operation', '/resultados', '/servicio', '/horarios'],
             floor_lead: ['/conteo', '/mermas', '/horarios', '/servicio'],
             kitchen_lead: ['/conteo', '/mermas', '/horarios', '/personal'],
             staff: ['/mi-horario', '/mis-boletas', '/servicio'],
@@ -359,7 +359,7 @@ describe('navigation config', () => {
         }));
         expect(ownerVisible.map(option => option.path)).not.toContain('/operation');
         expect(getMobileShortcuts(ownerVisible, 'owner').map(option => option.path))
-            .toEqual(['/servicio', '/planilla', '/horarios']);
+            .toEqual(['/resultados', '/servicio', '/horarios']);
 
         // Sección no financiera oculta para un rol con permiso.
         const kitchenVisible = getVisibleNavOptions(makeSectionContext('kitchen_lead', INVU_MODULES, {
@@ -397,6 +397,18 @@ describe('navigation config', () => {
             staff: { waste: true },
         })).map(option => option.path);
         expect(staffGranted).not.toContain('/mermas');
+    });
+
+    it('shows Resultados right after Ventas, never to staff or area leads', () => {
+        const origenModules = resolveModules(['operation'], 'invu');
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, origenModules, {})).map(option => option.path);
+            expect(paths[paths.indexOf('/operation') + 1], role).toBe('/resultados');
+        }
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff'] as const) {
+            const paths = getVisibleNavOptions(makeSectionContext(role, origenModules, { [role]: { results: true } })).map(option => option.path);
+            expect(paths, role).not.toContain('/resultados');
+        }
     });
 
     it('shows Cierres in Pagos only to closings.view roles and hides it when the section is off', () => {
@@ -519,7 +531,7 @@ describe('navigation config', () => {
         const origenOwner = getVisibleNavOptions(makeSectionContext('owner', origenModules, {
             all: { sales: false },
         }));
-        expect(getHomePath('owner', origenOwner, true)).toBe('/personal');
+        expect(getHomePath('owner', origenOwner, true)).toBe('/resultados');
 
         // Sin secciones visibles → null (pantalla sin acceso, sin bucles).
         expect(getHomePath('accountant', [], true)).toBeNull();

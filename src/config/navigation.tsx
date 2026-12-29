@@ -2,6 +2,7 @@ import React from 'react';
 import {
     AccountBookOutlined,
     AuditOutlined,
+    BarChartOutlined,
     CalculatorOutlined,
     CalendarOutlined,
     ClockCircleOutlined,
@@ -116,6 +117,15 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         module: 'operation',
         group: 'main',
         section: 'sales',
+    },
+    {
+        path: '/resultados',
+        labelKey: 'nav.results',
+        icon: <BarChartOutlined />,
+        permission: 'results.view',
+        module: 'operation',
+        group: 'main',
+        section: 'results',
     },
     {
         path: '/personal',
@@ -417,9 +427,9 @@ export const getNavHeaderLabelKeys = (
 
 /** Prioridad de accesos directos del menú móvil por rol. */
 export const MOBILE_PRIORITY_PATHS: Record<UserRole, readonly string[]> = {
-    consultant: ['/operation', '/servicio', '/planilla', '/horarios'],
-    owner: ['/operation', '/servicio', '/planilla', '/horarios'],
-    manager: ['/operation', '/servicio', '/planilla', '/horarios'],
+    consultant: ['/operation', '/resultados', '/servicio', '/horarios'],
+    owner: ['/operation', '/resultados', '/servicio', '/horarios'],
+    manager: ['/operation', '/resultados', '/servicio', '/horarios'],
     floor_lead: ['/conteo', '/mermas', '/horarios', '/servicio'],
     kitchen_lead: ['/conteo', '/mermas', '/horarios', '/personal'],
     staff: ['/mi-horario', '/mis-boletas', '/servicio'],

@@ -7,6 +7,7 @@ import type { TranslationKey } from '../../i18n/translations';
  */
 export const SECTION_KEYS = [
     'sales',
+    'results',
     'personal',
     'schedules',
     'clock',
@@ -45,6 +46,7 @@ export type SectionOverrides = Partial<
 export type SectionAccessMatrix = Record<SectionAccessRole, Record<SectionKey, boolean>>;
 
 export const SECTION_PERMISSION: Record<Exclude<SectionKey, 'sales'>, Permission> = {
+    results: 'results.view',
     personal: 'personal.view',
     schedules: 'schedules.edit',
     clock: 'clock.view',
@@ -63,6 +65,7 @@ export const SECTION_PERMISSION: Record<Exclude<SectionKey, 'sales'>, Permission
 
 export const SECTION_LABEL_KEYS: Record<SectionKey, TranslationKey> = {
     sales: 'access.section.sales',
+    results: 'access.section.results',
     personal: 'access.section.personal',
     schedules: 'access.section.schedules',
     clock: 'access.section.clock',

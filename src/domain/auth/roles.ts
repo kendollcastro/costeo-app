@@ -23,6 +23,7 @@ export type Permission =
     | 'pos.use'
     | 'profitability.view'
     | 'operation.view'
+    | 'results.view'
     | 'personal.view'
     | 'personal.edit'
     | 'schedules.view'
@@ -81,6 +82,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'pos.use',
         'profitability.view',
         'operation.view',
+        'results.view',
         'personal.view',
         'personal.edit',
         'schedules.view',
@@ -133,6 +135,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'pos.use',
         'profitability.view',
         'operation.view',
+        'results.view',
         'personal.view',
         'personal.edit',
         'schedules.view',
@@ -188,6 +191,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'pos.use',
         'profitability.view',
         'operation.view',
+        'results.view',
         'personal.view',
         'personal.edit',
         'schedules.view',
@@ -275,6 +279,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     accountant: [
         'dashboard.view',
         'operation.view',
+        'results.view',
         'personal.view',
         'compensation.view',
         'service.view',
