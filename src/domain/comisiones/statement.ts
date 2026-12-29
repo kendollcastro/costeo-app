@@ -96,13 +96,14 @@ export const formatStatementText = ({
 const METHOD_TEXT: Record<string, string> = { transferencia: ' por transferencia', sinpe: ' por SINPE Móvil', efectivo: ' en efectivo' };
 
 /** Aviso de pago para quien trajo los grupos, siempre en español. Sin datos bancarios ni notas internas. */
-export const formatCommissionPaidMessage = ({ restaurant, provider, method, paidDate, reference, items, formatMoney, formatDate }: {
+export const formatCommissionPaidMessage = ({ restaurant, provider, method, paidDate, reference, items, withReceipt, formatMoney, formatDate }: {
     restaurant: string;
     provider: string;
     method: string;
     paidDate: string;
     reference: string;
     items: readonly Commission[];
+    withReceipt?: boolean;
     formatMoney: (value: number) => string;
     formatDate: (isoDay: string) => string;
 }): string => [
@@ -113,5 +114,6 @@ export const formatCommissionPaidMessage = ({ restaurant, provider, method, paid
     items.length === 1 ? 'Cuenta que cubre este pago:' : 'Cuentas que cubre este pago:',
     ...items.map(item => `• ${formatDate(item.day)}${item.group_name ? `, ${item.group_name}` : ''}${item.table_name ? `, ${item.table_name}` : ''}: ${formatMoney(item.amount)} (${item.pct}% de ${formatMoney(item.base)})`),
     '',
+    ...(withReceipt ? ['Le adjuntamos el comprobante.', ''] : []),
     '¡Gracias por traernos sus clientes!',
 ].join('\n');

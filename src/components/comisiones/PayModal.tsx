@@ -12,6 +12,7 @@ import { commissionErrorKey, payCommissions } from '../../services/commissions';
 import { formatDateLabel } from '../../utils/personal';
 import { formatTranslation } from '../../utils/planilla';
 import { round2 } from '../../utils/currency';
+import CommissionFile from './CommissionFile';
 import { TONE } from './tones';
 import type { PayableGroup } from '../../domain/comisiones/grouping';
 import type { CommissionPaymentData, CommissionPayMethod } from '../../types';
@@ -40,6 +41,8 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
     const [saving, setSaving] = useState(false);
     const [receipts, setReceipts] = useState<File[]>([]);
     const [notice, setNotice] = useState<string | null>(null);
+    /** Lo que quedó pagado, para su PDF. */
+    const [paidIds, setPaidIds] = useState<string[]>([]);
 
     const selected = group.items.filter(item => selectedIds.includes(item.id));
     const total = round2(selected.reduce((sum, item) => sum + item.amount, 0));
@@ -62,8 +65,9 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
             // El pago ya quedó anotado: si el archivo falla, se avisa y se agrega después desde Historial.
             const failed = await uploadReceipts(activeClient?.id ?? '', paymentId, receipts, 'commission');
             if (failed.length > 0) message.warning(t('commissions.receipt.uploadFail'), 10);
+            setPaidIds(selected.map(item => item.id));
             setNotice(formatCommissionPaidMessage({
-                restaurant: activeClient?.name ?? '', provider: group.providerName, method, paidDate: date, reference, items: selected, formatMoney: money,
+                restaurant: activeClient?.name ?? '', provider: group.providerName, method, paidDate: date, reference, items: selected, withReceipt: receipts.length > 0, formatMoney: money,
                 formatDate: value => formatDateLabel(value, 'es'),
             }));
         } catch (cause) {
@@ -84,6 +88,7 @@ const PayModal: React.FC<PayModalProps> = ({ group, changed, payment, paymentFai
                 files={receipts}
                 onChange={setNotice}
                 onClose={() => onClose(true)}
+                extra={<CommissionFile auto clientId={activeClient?.id ?? ''} commissionIds={paidIds} prefix={date} name={`Comision ${group.providerName}`} label={t('commissions.file.build')} />}
             />
         );
     }

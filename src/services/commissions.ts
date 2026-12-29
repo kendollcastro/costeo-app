@@ -356,3 +356,10 @@ export const commissionErrorKey = (cause: unknown): TranslationKey => {
     }
     return 'commissions.errors.generic';
 };
+
+/** Detalle y comprobantes de los pagos en un PDF. */
+export const buildCommissionFile = async (clientId: string, commissionIds: readonly string[], title: string): Promise<Blob> => {
+    const { data, error } = await db().functions.invoke('comisiones-documento', { body: { client_id: clientId, commission_ids: commissionIds, title } });
+    if (error || !(data instanceof Blob) || data.type !== 'application/pdf') throw new Error('FILE_FAILED');
+    return data;
+};

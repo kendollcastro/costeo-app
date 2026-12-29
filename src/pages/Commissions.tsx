@@ -17,6 +17,8 @@ import {
     Typography,
     message,
 } from 'antd';
+import CommissionFile from '../components/comisiones/CommissionFile';
+import FoldersTab from '../components/comisiones/FoldersTab';
 import PayableTab from '../components/comisiones/PayableTab';
 import ProviderEditor from '../components/comisiones/ProviderEditor';
 import RegisterTab from '../components/comisiones/RegisterTab';
@@ -34,7 +36,7 @@ import { useCan } from '../hooks/useCan';
 import { todayInCostaRica, endOfMonth } from '../domain/ventas/periods';
 import PaymentNoticeModal from '../components/payables/PaymentNoticeModal';
 import ReceiptsModal from '../components/payables/ReceiptsModal';
-import { getReceipts } from '../services/paymentReceipts';
+import { getReceiptFiles, getReceipts } from '../services/paymentReceipts';
 import { formatCommissionPaidMessage, formatStatementText } from '../domain/comisiones/statement';
 import { normalizeForSearch } from '../domain/mermas/catalog';
 import {
@@ -158,6 +160,13 @@ const Commissions: React.FC = () => {
                             setPrintStatement({ providerName, commissions })}
                     />
                 ),
+            }]
+            : []),
+        ...(canPay
+            ? [{
+                key: 'folders',
+                label: t('commissions.tab.folders'),
+                children: <FoldersTab clientId={clientId} currency={currency} providerNameOf={providerNameOf} />,
             }]
             : []),
         ...(canRegister
@@ -321,7 +330,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
     // Comprobantes y mensaje: solo para quien paga (la base tampoco se los muestra a los demás).
     const [receiptCounts, setReceiptCounts] = useState<ReadonlyMap<string, number>>(new Map());
     const [receiptsFor, setReceiptsFor] = useState<Commission | null>(null);
-    const [notice, setNotice] = useState<{ title: string; text: string; phone: string } | null>(null);
+    const [notice, setNotice] = useState<{ title: string; text: string; phone: string; files: File[]; note: string; ids: string[]; date: string; provider: string } | null>(null);
     const loadReceiptCounts = useCallback(async () => {
         const ids = [...new Set(rows.map(row => row.payment_id).filter((id): id is string => Boolean(id)))];
         if (!canPay || ids.length === 0) return;
@@ -337,16 +346,23 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
 
     const openNotice = async (commission: Commission) => {
         try {
-            const [items, payment] = await Promise.all([
+            // Sin comprobante igual se puede avisar; solo se dice.
+            const [items, payment, files] = await Promise.all([
                 commission.payment_id ? getCommissions(clientId, { paymentId: commission.payment_id }) : [commission],
                 getProviderPayment(commission.provider_id),
+                commission.payment_id ? getReceiptFiles(clientId, [commission.payment_id], 'commission').catch(cause => { console.error(cause); return null; }) : [],
             ]);
             setNotice({
                 title: t('commissions.pay.notify'),
+                files: files ?? [],
+                note: files === null ? t('payables.notify.filesFail') : files.length === 0 ? t('payables.notify.noReceipt') : '',
+                ids: items.map(item => item.id),
+                date: commission.paid_date ?? 'sin fecha',
+                provider: providerNameOf(commission.provider_id),
                 phone: payment?.phone || payment?.sinpe || '',
                 text: formatCommissionPaidMessage({
                     restaurant: activeClient?.name ?? '', provider: providerNameOf(commission.provider_id), method: commission.paid_method ?? '', paidDate: commission.paid_date ?? '',
-                    reference: commission.paid_reference, items, formatMoney: money, formatDate: value => formatDateLabel(value, 'es'),
+                    reference: commission.paid_reference, items, withReceipt: (files?.length ?? 0) > 0, formatMoney: money, formatDate: value => formatDateLabel(value, 'es'),
                 }),
             });
         } catch (cause) {
@@ -552,6 +568,9 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                 title={notice?.title ?? ''}
                 messageText={notice?.text ?? ''}
                 phone={notice?.phone ?? ''}
+                files={notice?.files}
+                filesNote={notice?.note}
+                extra={notice && <CommissionFile clientId={clientId} commissionIds={notice.ids} prefix={notice.date} name={`Comision ${notice.provider}`} label={t('commissions.file.build')} />}
                 onChange={text => setNotice(prev => (prev ? { ...prev, text } : prev))}
                 onClose={() => setNotice(null)}
             />
