@@ -117,3 +117,30 @@ export const formatCommissionPaidMessage = ({ restaurant, provider, method, paid
     ...(withReceipt ? ['Le adjuntamos el comprobante.', ''] : []),
     '¡Gracias por traernos sus clientes!',
 ].join('\n');
+
+export interface PayListEntry { name: string; company: string; payment: CommissionPaymentData | null; amount: number; bills: number }
+
+/** Lista para mandarle a quien paga: a quién, cuánto y a qué número. Nunca lleva la cédula. */
+export const formatPayList = ({ restaurant, date, entries, formatMoney }: {
+    restaurant: string;
+    date: string;
+    entries: readonly PayListEntry[];
+    formatMoney: (value: number) => string;
+}): string => {
+    const where = (payment: CommissionPaymentData | null): string => {
+        if (!payment) return 'Faltan los datos de pago';
+        if (payment.method === 'efectivo') return 'Efectivo';
+        const sinpe = payment.method === 'sinpe';
+        const number = (sinpe ? payment.sinpe : payment.iban).trim();
+        if (!number) return sinpe ? 'Falta el número de SINPE' : 'Falta la cuenta IBAN';
+        const holder = (sinpe ? payment.sinpe_name : payment.account_name).trim();
+        return [`${sinpe ? 'SINPE' : 'IBAN'} ${number}`, sinpe ? '' : payment.bank.trim(), holder && `a nombre de ${holder}`].filter(Boolean).join(', ');
+    };
+    return [
+        `Comisiones por pagar de ${restaurant}, ${date}`,
+        `Total: ${formatMoney(round2(entries.reduce((sum, entry) => sum + entry.amount, 0)))} (${entries.length} ${entries.length === 1 ? 'persona' : 'personas'})`,
+        ...entries.flatMap((entry, index) => ['', `${index + 1}. ${[entry.name, entry.company].filter(Boolean).join(' · ')}`, `${formatMoney(entry.amount)}, ${entry.bills} ${entry.bills === 1 ? 'cuenta' : 'cuentas'}`, where(entry.payment)]),
+        '',
+        'Al pagarlas, por favor enviar los comprobantes para anotarlas. ¡Gracias!',
+    ].join('\n');
+};

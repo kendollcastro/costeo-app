@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Commission, CommissionPaymentData, CommissionProvider } from '../../types';
-import { findSimilarProviders, formatStatementText, paymentDataIssues } from './statement';
+import { findSimilarProviders, formatPayList, formatStatementText, paymentDataIssues } from './statement';
 
 const provider = (overrides: Partial<CommissionProvider> = {}): CommissionProvider => ({
     id: 'p-1',
@@ -120,5 +120,25 @@ describe('statement text', () => {
         });
         expect(text).not.toMatch(/CR\d{20}/);
         expect(text).not.toMatch(/cédula|cedula|iban/i);
+    });
+});
+
+describe('formatPayList', () => {
+    const payment = (over: Partial<CommissionPaymentData>): CommissionPaymentData => ({ provider_id: 'p', method: 'sinpe', phone: '', email: '', sinpe: '', sinpe_name: '', bank: '', iban: '', account_name: '', holder_id: '9-9999-9999', notes: '', ...over });
+    it('says who, how much and where, flags missing data and never shows the ID', () => {
+        const text = formatPayList({ restaurant: 'Demo', date: '5 ene 2026', formatMoney: value => `₡${value}`, entries: [
+            { name: 'Ana', company: 'Tours Demo', amount: 100, bills: 1, payment: payment({ sinpe: '8000 0000', sinpe_name: 'Ana Demo' }) },
+            { name: 'Beto', company: '', amount: 50.5, bills: 2, payment: payment({ method: 'transferencia', iban: 'CR00', bank: 'Banco Demo', account_name: 'Beto Demo' }) },
+            { name: 'Caro', company: '', amount: 10, bills: 1, payment: payment({}) },
+            { name: 'Dani', company: '', amount: 10, bills: 1, payment: null },
+            { name: 'Eli', company: '', amount: 10, bills: 1, payment: payment({ method: 'efectivo' }) },
+        ] });
+        expect(text).toContain('Total: ₡180.5 (5 personas)');
+        expect(text).toContain('1. Ana · Tours Demo\n₡100, 1 cuenta\nSINPE 8000 0000, a nombre de Ana Demo');
+        expect(text).toContain('₡50.5, 2 cuentas\nIBAN CR00, Banco Demo, a nombre de Beto Demo');
+        expect(text).toContain('Falta el número de SINPE');
+        expect(text).toContain('Faltan los datos de pago');
+        expect(text).toContain('Efectivo');
+        expect(text).not.toContain('9-9999');
     });
 });

@@ -35,7 +35,8 @@ export const money = (value: number, currency: string): string => {
 export const day = (iso: string): string => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : 'Sin fecha');
 const totalOf = (payment: CommissionPayment): number => payment.items.reduce((sum, item) => sum + item.amount, 0);
 
-export const buildCommissionBook = async (lib: Lib, input: CommissionBook): Promise<Uint8Array> => {
+/** Documento vacío con sus letras, colores y la hoja que se escribe de arriba abajo. */
+const start = async (lib: Lib) => {
   const { PDFDocument, StandardFonts, rgb } = lib;
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
@@ -53,7 +54,6 @@ export const buildCommissionBook = async (lib: Lib, input: CommissionBook): Prom
     return `${out}…`;
   };
 
-  /** Hoja que se escribe de arriba abajo y pasa a otra cuando se llena. */
   const writer = (firstIndex: number) => {
     let index = firstIndex;
     let page = pdf.insertPage(index, [WIDTH, HEIGHT]);
@@ -82,9 +82,76 @@ export const buildCommissionBook = async (lib: Lib, input: CommissionBook): Prom
         page.drawLine({ start: { x: MARGIN, y }, end: { x: WIDTH - MARGIN, y }, thickness: 0.6, color: line });
         y -= 3;
       },
+      /** Casilla para marcar a mano, con el nombre y el monto. */
+      check(name: string, amount: string) {
+        // Que el nombre no quede solo al pie de la hoja.
+        room(64);
+        y -= 16;
+        page.drawRectangle({ x: MARGIN, y: y - 2, width: 14, height: 14, borderWidth: 1.2, borderColor: ink });
+        const right = bold.widthOfTextAtSize(amount, 14);
+        page.drawText(fit(name, bold, 14, WIDTH - 2 * MARGIN - 34 - right), { x: MARGIN + 24, y, size: 14, font: bold, color: ink });
+        page.drawText(amount, { x: WIDTH - MARGIN - right, y, size: 14, font: bold, color: ink });
+        y -= 5;
+      },
+      under(value: string, options: { size?: number; font?: Lib; color?: Lib } = {}) {
+        const size = options.size ?? 11;
+        room(size + 6);
+        y -= size;
+        page.drawText(fit(value, options.font ?? regular, size, WIDTH - 2 * MARGIN - 24), { x: MARGIN + 24, y, size, font: options.font ?? regular, color: options.color ?? ink });
+        y -= 5;
+      },
       gap(height: number) { y -= height; },
     };
   };
+  const finish = async (title: string): Promise<Uint8Array> => {
+    const pages = pdf.getPages();
+    pages.forEach((page: Lib, index: number) => {
+      const label = `${index + 1} / ${pages.length}`;
+      page.drawText(label, { x: page.getSize().width - 24 - regular.widthOfTextAtSize(label, 8), y: 12, size: 8, font: regular, color: soft });
+    });
+    pdf.setTitle(printable(title));
+    return pdf.save();
+  };
+  return { pdf, regular, bold, ink, soft, blue, red, fit, writer, finish };
+};
+
+export interface PendingPayment {
+  provider: string;
+  company: string;
+  /** "SINPE 8000 0000 · a nombre de Ana"; vacío si faltan los datos. */
+  payTo: string;
+  missing: string;
+  /** A nombre de quién está la cuenta, en su propio renglón. */
+  note?: string;
+  items: CommissionItem[];
+}
+export interface PendingList { restaurant: string; generated: string; currency: string; payments: PendingPayment[] }
+
+/** Lista para quien va a pagar: a quién, cuánto y a qué número, con casilla para marcar. */
+export const buildPendingList = async (lib: Lib, input: PendingList): Promise<Uint8Array> => {
+  const { bold, soft, blue, red, writer, finish } = await start(lib);
+  const cash = (value: number) => money(value, input.currency);
+  const sum = (items: CommissionItem[]) => items.reduce((total, item) => total + item.amount, 0);
+  const out = writer(0);
+  out.write(input.restaurant, { size: 12, font: bold, color: soft });
+  out.write('Comisiones por pagar', { size: 20, font: bold, color: blue });
+  out.write(cash(input.payments.reduce((total, payment) => total + sum(payment.items), 0)), { size: 26, font: bold });
+  out.write(`${input.payments.length} ${input.payments.length === 1 ? 'persona' : 'personas'} · Generada el ${input.generated}`, { color: soft });
+  out.gap(12);
+  for (const payment of input.payments) {
+    out.check(payment.company ? `${payment.provider} · ${payment.company}` : payment.provider, cash(sum(payment.items)));
+    if (payment.missing) out.under(payment.missing, { font: bold, color: red });
+    else out.under(payment.payTo, { size: 12, font: bold });
+    if (payment.note) out.under(payment.note);
+    for (const item of payment.items) out.under(`${day(item.day)} · ${item.detail ? `${item.detail} · ` : ''}${item.pct}% de ${cash(item.base)} = ${cash(item.amount)}`, { size: 9, color: soft });
+    out.gap(12);
+  }
+  return finish('Comisiones por pagar');
+};
+
+export const buildCommissionBook = async (lib: Lib, input: CommissionBook): Promise<Uint8Array> => {
+  const { PDFDocument } = lib;
+  const { pdf, bold, ink, soft, blue, red, fit, writer, finish } = await start(lib);
 
   const addFile = async (file: FileContent, caption: string): Promise<boolean> => {
     const start = pdf.getPageCount();
@@ -165,11 +232,5 @@ export const buildCommissionBook = async (lib: Lib, input: CommissionBook): Prom
     out.write(`Generado el ${input.generated}`, { size: 9, color: soft });
   }
 
-  const pages = pdf.getPages();
-  pages.forEach((page: Lib, index: number) => {
-    const label = `${index + 1} / ${pages.length}`;
-    page.drawText(label, { x: page.getSize().width - 24 - regular.widthOfTextAtSize(label, 8), y: 12, size: 8, font: regular, color: soft });
-  });
-  pdf.setTitle(printable(input.title));
-  return pdf.save();
+  return finish(input.title);
 };

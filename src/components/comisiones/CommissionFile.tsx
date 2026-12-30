@@ -16,10 +16,12 @@ interface CommissionFileProps {
     /** Lo genera al aparecer, sin tocar nada. */
     auto?: boolean;
     primary?: boolean;
+    /** Lista por pagar en vez del comprobante de lo pagado. */
+    pending?: boolean;
 }
 
 /** Botón que arma el PDF y después deja abrirlo, compartirlo o bajarlo. */
-const CommissionFile: React.FC<CommissionFileProps> = ({ clientId, commissionIds, prefix, name, label, auto, primary }) => {
+const CommissionFile: React.FC<CommissionFileProps> = ({ clientId, commissionIds, prefix, name, label, auto, primary, pending }) => {
     const { t } = useLanguage();
     const [result, setResult] = useState<{ url: string; file: File } | null>(null);
     const [building, setBuilding] = useState(Boolean(auto));
@@ -31,7 +33,7 @@ const CommissionFile: React.FC<CommissionFileProps> = ({ clientId, commissionIds
         setBuilding(true);
         setFailed(false);
         try {
-            const blob = await buildCommissionFile(clientId, ids.split(','), name);
+            const blob = await buildCommissionFile(clientId, ids.split(','), name, pending);
             if (!alive.current) return;
             const file = new File([blob], `${paymentFileName(prefix, name)}.pdf`, { type: 'application/pdf' });
             setResult({ url: URL.createObjectURL(file), file });
@@ -41,7 +43,7 @@ const CommissionFile: React.FC<CommissionFileProps> = ({ clientId, commissionIds
         } finally {
             if (alive.current) setBuilding(false);
         }
-    }, [clientId, ids, name, prefix]);
+    }, [clientId, ids, name, pending, prefix]);
 
     useEffect(() => {
         alive.current = true;

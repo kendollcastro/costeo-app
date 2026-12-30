@@ -15,6 +15,8 @@ export interface PaymentNoticeModalProps {
     title: string;
     messageText: string;
     phone: string;
+    /** El chat se elige en WhatsApp a propósito: no se avisa que falta el teléfono. */
+    pickChat?: boolean;
     /** Comprobantes del pago, para mandarlos junto al mensaje. */
     files?: readonly File[];
     filesLoading?: boolean;
@@ -38,7 +40,7 @@ interface Preview {
  * del usuario. La app no envía nada ni marca el aviso.
  */
 const PaymentNoticeModal: React.FC<PaymentNoticeModalProps> = ({
-    open, title, messageText, phone, files = NO_FILES, filesLoading, filesNote, onChange, onClose, extra,
+    open, title, messageText, phone, pickChat, files = NO_FILES, filesLoading, filesNote, onChange, onClose, extra,
 }) => {
     const { t } = useLanguage();
     const noPhone = !hasWhatsappPhone(phone);
@@ -140,7 +142,7 @@ const PaymentNoticeModal: React.FC<PaymentNoticeModalProps> = ({
                     </div>
                 )}
                 {previews.length > 0 && <Text style={{ fontSize: 14 }}>{t(sharing ? 'payables.notify.howShare' : autoCopy ? 'payables.notify.howPaste' : 'payables.notify.howAttach')}</Text>}
-                {noPhone && !sharing && (
+                {noPhone && !pickChat && !sharing && (
                     <Alert type="warning" showIcon message={t('payables.notify.noPhone')} />
                 )}
                 <Space wrap>

@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Empty, Grid, Space, Spin, message } from 'antd';
+import { Alert, Button, Checkbox, Empty, Grid, Space, Spin, message } from 'antd';
 import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { groupPayable, type PayableGroup } from '../../domain/comisiones/grouping';
-import { formatStatementText, paymentDataIssues } from '../../domain/comisiones/statement';
+import { formatPayList, formatStatementText, paymentDataIssues } from '../../domain/comisiones/statement';
 import { getChangedCommissions, commissionErrorKey, getCommissions, getProviderPayments, refreshCommission } from '../../services/commissions';
 import { formatDateLabel, formatMoney } from '../../utils/personal';
 import { formatTranslation } from '../../utils/planilla';
 import { round2 } from '../../utils/currency';
+import { useClient } from '../../contexts/ClientContext';
+import PaymentNoticeModal from '../payables/PaymentNoticeModal';
+import BulkPayModal from './BulkPayModal';
+import CommissionFile from './CommissionFile';
 import PayModal from './PayModal';
 import ProviderEditor from './ProviderEditor';
 import { TONE, cardStyle } from './tones';
@@ -37,6 +41,11 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
     const [paying, setPaying] = useState<PayableGroup | null>(null);
     const [editing, setEditing] = useState<CommissionProvider | null>(null);
     const [fixing, setFixing] = useState('');
+    const { activeClient } = useClient();
+    /** Cuentas marcadas para pagar juntas o pasar en la lista. */
+    const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+    const [list, setList] = useState<string | null>(null);
+    const [bulk, setBulk] = useState(false);
     const requestRef = useRef(0);
 
     const load = useCallback(async () => {
@@ -102,6 +111,23 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
 
     const sum = (rows: PayableGroup[]) => round2(rows.reduce((total, group) => total + group.total, 0));
     const late = groups.filter(group => group.isPastDue);
+    const payable = (group: PayableGroup) => group.items.filter(item => !changed.has(item.id));
+    const allIds = groups.flatMap(group => payable(group).map(item => item.id));
+    // Solo cuenta lo que sigue por pagar: una marca vieja no vuelve.
+    const chosen = groups.map((group): PayableGroup => {
+        const items = payable(group).filter(item => marked.has(item.id));
+        return { ...group, items, total: round2(items.reduce((total, item) => total + item.amount, 0)), payableCount: items.length, changedCount: 0 };
+    }).filter(group => group.items.length > 0);
+    const chosenIds = chosen.flatMap(group => group.items.map(item => item.id));
+    const mark = (ids: readonly string[], on: boolean) => setMarked(prev => {
+        const next = new Set(prev);
+        for (const id of ids) { if (on) next.add(id); else next.delete(id); }
+        return next;
+    });
+    const openList = () => setList(formatPayList({
+        restaurant: activeClient?.name ?? '', date: formatDateLabel(today, 'es'), formatMoney: money,
+        entries: chosen.map(group => ({ name: group.providerName, company: providers.find(item => item.id === group.providerId)?.company ?? '', payment: payments?.get(group.providerId) ?? null, amount: group.total, bills: group.items.length })),
+    }));
 
     const paymentLine = (group: PayableGroup) => {
         if (!canPay || !payments) return null;
@@ -136,13 +162,27 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
                     ))}
                 </div>
 
+                {canPay && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 48, fontSize: 16, fontWeight: 700, cursor: 'pointer' }}>
+                        <Checkbox checked={allIds.length > 0 && chosenIds.length === allIds.length} indeterminate={chosenIds.length > 0 && chosenIds.length < allIds.length} disabled={allIds.length === 0} onChange={event => mark(allIds, event.target.checked)} />
+                        {t('commissions.bulk.all')}
+                    </label>
+                )}
+
                 {groups.map(group => {
+                    const own = payable(group).map(item => item.id);
+                    const ownMarked = own.filter(id => marked.has(id)).length;
                     const open = openId === group.providerId;
                     const company = providers.find(item => item.id === group.providerId)?.company;
                     return (
                         <article key={group.providerId} style={cardStyle(group.isPastDue ? TONE.late.color : '#2563EB')}>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                <div style={{ minWidth: 0 }}>
+                                {canPay && (
+                                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, margin: '-8px -8px -8px -10px', cursor: 'pointer' }}>
+                                        <Checkbox aria-label={formatTranslation(t('commissions.bulk.one'), { name: group.providerName })} checked={own.length > 0 && ownMarked === own.length} indeterminate={ownMarked > 0 && ownMarked < own.length} disabled={own.length === 0} onChange={event => mark(own, event.target.checked)} />
+                                    </label>
+                                )}
+                                <div style={{ minWidth: 0, flex: 1 }}>
                                     <div style={{ fontSize: 18, fontWeight: 700 }}>{group.providerName}</div>
                                     <div style={{ fontSize: 14, color: TONE.muted.color }}>
                                         {[company, formatTranslation(t(group.items.length === 1 ? 'commissions.billOne' : 'commissions.billMany'), { count: group.items.length })].filter(Boolean).join(' · ')}
@@ -169,7 +209,8 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
                                 <div style={{ marginTop: 12 }}>
                                     {group.items.map(item => (
                                         <div key={item.id} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', padding: '10px 0', borderTop: '1px solid #EEF1F5' }}>
-                                            <span style={{ minWidth: 0 }}>
+                                            {canPay && <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 44, minHeight: 44, cursor: 'pointer' }}><Checkbox aria-label={`${day(item.day)} ${item.table_name} ${money(item.amount)}`} checked={marked.has(item.id) && !changed.has(item.id)} disabled={changed.has(item.id)} onChange={event => mark([item.id], event.target.checked)} /></label>}
+                                            <span style={{ minWidth: 0, flex: 1 }}>
                                                 <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{[day(item.day), item.table_name, item.group_name].filter(Boolean).join(' · ')}</span>
                                                 <span style={{ fontSize: 13, color: TONE.muted.color }}>{formatTranslation(t('commissions.pctOf'), { pct: item.pct, base: money(item.base) })}{item.invoice && ` · ${formatTranslation(t('commissions.invoiceEnd'), { number: item.invoice.slice(-5) })}`}</span>
                                                 {changed.has(item.id) && <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: TONE.warn.color }}>{t('commissions.payable.changed')}</span>}
@@ -188,6 +229,32 @@ const PayableTab: React.FC<PayableTabProps> = ({ clientId, currency, today, canP
                     );
                 })}
             </Space>
+
+            {canPay && chosen.length > 0 && (
+                <div role="region" aria-label={t('commissions.bulk.bar')} style={{ position: 'sticky', bottom: narrow ? 72 : 12, zIndex: 5, marginTop: 14, background: '#fff', border: `2px solid ${TONE.money.color}`, borderRadius: 14, padding: narrow ? 12 : '12px 18px', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', boxShadow: '0 6px 20px rgba(15,23,42,.14)' }}>
+                    <span>
+                        <span style={{ display: 'block', fontSize: 24, fontWeight: 800, color: TONE.money.color, fontVariantNumeric: 'tabular-nums' }}>{money(sum(chosen))}</span>
+                        <span style={{ fontSize: 14, fontWeight: 600, color: TONE.muted.color }}>{formatTranslation(t(chosen.length === 1 ? 'commissions.bulk.countOne' : 'commissions.bulk.count'), { count: chosen.length, bills: chosenIds.length })}</span>
+                    </span>
+                    <span style={{ display: 'flex', gap: 8, flex: narrow ? '1 1 100%' : undefined }}>
+                        <Button disabled={payments === null} style={{ minHeight: 48, flex: 1 }} onClick={openList}>{t('commissions.bulk.list')}</Button>
+                        <Button type="primary" style={{ minHeight: 48, flex: 1 }} onClick={() => setBulk(true)}>{t('commissions.bulk.paid')}</Button>
+                    </span>
+                </div>
+            )}
+            {list !== null && (
+                <PaymentNoticeModal
+                    open
+                    title={formatTranslation(t('commissions.bulk.listTitle'), { amount: money(sum(chosen)) })}
+                    messageText={list}
+                    phone=""
+                    pickChat
+                    onChange={setList}
+                    onClose={() => setList(null)}
+                    extra={<CommissionFile auto pending clientId={clientId} commissionIds={chosenIds} prefix={today} name="Comisiones por pagar" label={t('commissions.file.build')} />}
+                />
+            )}
+            {bulk && <BulkPayModal clientId={clientId} groups={chosen} payments={payments} today={today} money={money} onClose={paid => { setBulk(false); if (paid) { setMarked(new Set()); void load(); } }} />}
 
             {paying && !editing && (
                 <PayModal
