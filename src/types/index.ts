@@ -716,6 +716,8 @@ export interface CashDayOrder {
 
 export type CommissionStatus = 'pendiente' | 'pagada' | 'anulada';
 export type CommissionPayMethod = 'sinpe' | 'transferencia' | 'efectivo';
+/** Cómo quedó pagada: "canje" lo pone la base cuando el proveedor comió con su saldo. */
+export type CommissionPaidMethod = CommissionPayMethod | 'canje';
 
 export interface CommissionProvider {
     id: string;
@@ -726,6 +728,8 @@ export interface CommissionProvider {
     active: boolean;
     /** Código que dicen los clientes que manda este aliado. */
     referral_code?: string;
+    /** Junta su comisión para comer: no se le paga los martes. */
+    accumulates?: boolean;
     created_at?: string;
 }
 
@@ -765,7 +769,7 @@ export interface Commission {
     due_date: string;
     status: CommissionStatus;
     paid_date: string | null;
-    paid_method: CommissionPayMethod | null;
+    paid_method: CommissionPaidMethod | null;
     paid_reference: string;
     paid_by: string | null;
     paid_by_name: string;

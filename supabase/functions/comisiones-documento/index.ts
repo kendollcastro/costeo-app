@@ -20,7 +20,7 @@ const reply = (body: unknown, status = 200): Response =>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Del consecutivo de Hacienda (20 dígitos) alcanza con el número final. */
 const shortInvoice = (value: unknown): string => { const text = String(value ?? '').trim(); return /^\d{20}$/.test(text) ? `Fact. ${Number(text.slice(10))}` : text; };
-const METHODS: Record<string, string> = { transferencia: 'Transferencia', sinpe: 'SINPE', efectivo: 'Efectivo' };
+const METHODS: Record<string, string> = { transferencia: 'Transferencia', sinpe: 'SINPE', efectivo: 'Efectivo', canje: 'Canje por comida' };
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -63,7 +63,7 @@ Deno.serve(async req => {
     const commissions: Row[] = [];
     for (let i = 0; i < ids.length; i += 100) {
       commissions.push(...rows(await user.from('commissions')
-        .select('id, provider_id, payment_id, day, table_name, group_name, invoice, base, pct, amount, paid_date, paid_method, paid_reference, paid_by_name, commission_providers(name, company)')
+        .select('id, provider_id, payment_id, order_id, day, table_name, group_name, invoice, base, pct, amount, paid_date, paid_method, paid_reference, paid_by_name, commission_providers(name, company)')
         .eq('client_id', clientId).eq('status', pending ? 'pendiente' : 'pagada').in('id', ids.slice(i, i + 100))));
     }
     if (commissions.length !== ids.length) return reply({ ok: false, error: 'FILE_CHANGED' });
@@ -72,7 +72,7 @@ Deno.serve(async req => {
     const generated = new Intl.DateTimeFormat('es-CR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Costa_Rica' }).format(new Date());
     const currency = String(clients[0]?.currency ?? 'crc').toUpperCase();
     const toItem = (item: Row) => ({
-      day: item.day, detail: [item.table_name, item.group_name, shortInvoice(item.invoice)].filter(Boolean).join(' · '), base: Number(item.base), pct: Number(item.pct), amount: Number(item.amount),
+      day: item.day, detail: [`Orden ${item.order_id}`, shortInvoice(item.invoice), item.table_name, item.group_name].filter(Boolean).join(' · '), base: Number(item.base), pct: Number(item.pct), amount: Number(item.amount),
     });
     const byDay = (items: Row[]) => [...items].sort((a, b) => String(a.day).localeCompare(String(b.day))).map(toItem);
 

@@ -54,7 +54,7 @@ const FoldersTab: React.FC<FoldersTabProps> = ({ clientId, currency, providerNam
     const countOf = (payment: FolderPayment) => (payment.paymentId ? receipts?.get(payment.paymentId) ?? 0 : 0);
     const missingText = (payments: readonly FolderPayment[]) => {
         if (!receipts) return t('payables.history.receiptsUnknown');
-        const count = payments.filter(payment => countOf(payment) === 0).length;
+        const count = payments.filter(payment => payment.method !== 'canje' && countOf(payment) === 0).length;
         return count === 0 ? '' : formatTranslation(t(count === 1 ? 'payables.file.missingReceiptOne' : 'payables.file.missingReceipts'), { count });
     };
     const paymentCount = (count: number) => formatTranslation(t(count === 1 ? 'payables.history.paymentOne' : 'payables.history.paymentCount'), { count });
@@ -121,7 +121,7 @@ const FoldersTab: React.FC<FoldersTabProps> = ({ clientId, currency, providerNam
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                             <CommissionFile key={count} clientId={clientId} commissionIds={payment.items.map(item => item.id)} prefix={payment.date || 'sin fecha'} name={`Comision ${provider}`} label={t('payables.file.short')} />
-                            {payment.paymentId && (
+                            {payment.paymentId && payment.method !== 'canje' && (
                                 <Button icon={<PaperClipOutlined />} style={{ minHeight: 48, ...(receipts && count === 0 ? { color: TONE.warn.color, borderColor: TONE.warn.color } : {}) }} onClick={() => setReceiptsFor(payment)}>
                                     {receipts && count === 0 ? t('payables.receipt.attach') : `${t('payables.receipt.title')} (${receipts ? count : '—'})`}
                                 </Button>

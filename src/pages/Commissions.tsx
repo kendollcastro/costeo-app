@@ -355,7 +355,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
             setNotice({
                 title: t('commissions.pay.notify'),
                 files: files ?? [],
-                note: files === null ? t('payables.notify.filesFail') : files.length === 0 ? t('payables.notify.noReceipt') : '',
+                note: files === null ? t('payables.notify.filesFail') : files.length === 0 && commission.paid_method !== 'canje' ? t('payables.notify.noReceipt') : '',
                 ids: items.map(item => item.id),
                 date: commission.paid_date ?? 'sin fecha',
                 provider: providerNameOf(commission.provider_id),
@@ -379,7 +379,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
             {canVoid(commission) && (
                 <Button type="text" style={{ minHeight: 44 }} onClick={() => { setActionTarget({ commission, action: 'void' }); setReason(''); }}>{t('commissions.void')}</Button>
             )}
-            {commission.payment_id && canPay && (
+            {commission.payment_id && commission.paid_method !== 'canje' && canPay && (
                 <Button icon={<PaperClipOutlined />} style={{ minHeight: 44 }} onClick={() => setReceiptsFor(commission)}>{t('payables.receipt.title')} ({receiptCounts.get(commission.payment_id) ?? 0})</Button>
             )}
             {commission.status === 'pagada' && commission.paid_date && canPay && (

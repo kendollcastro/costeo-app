@@ -30,6 +30,6 @@ it('el aviso dice el total exacto y no lleva notas internas', () => {
     });
     expect(text).toContain('Le pagamos ₡75.5 de comisión por SINPE Móvil el 2026-01-06.');
     expect(text).toContain('Referencia: 77');
-    expect(text).toContain('• 2026-01-02, Familia, Mesa 3: ₡25.5 (5% de ₡1000)');
+    expect(text).toContain('• Orden o, 2026-01-02, Familia, Mesa 3: ₡25.5 (5% de ₡1000)');
     expect(text).not.toContain('nota interna');
 });

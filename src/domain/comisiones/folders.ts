@@ -1,4 +1,4 @@
-import type { Commission, CommissionPayMethod } from '../../types';
+import type { Commission, CommissionPaidMethod } from '../../types';
 import { round2 } from '../../utils/currency';
 
 export interface FolderPayment {
@@ -7,7 +7,7 @@ export interface FolderPayment {
     paymentId: string | null;
     providerId: string;
     date: string;
-    method: CommissionPayMethod | null;
+    method: CommissionPaidMethod | null;
     reference: string;
     items: Commission[];
     total: number;

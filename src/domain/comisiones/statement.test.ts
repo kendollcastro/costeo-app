@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Commission, CommissionPaymentData, CommissionProvider } from '../../types';
-import { findSimilarProviders, formatPayList, formatStatementText, paymentDataIssues } from './statement';
+import { findSimilarProviders, formatCreditMessage, formatPayList, formatStatementText, paymentDataIssues } from './statement';
 
 const provider = (overrides: Partial<CommissionProvider> = {}): CommissionProvider => ({
     id: 'p-1',
@@ -106,8 +106,8 @@ describe('statement text', () => {
         });
 
         expect(text).toContain('Estado de cuenta — Tours del Pacífico');
-        expect(text).toContain('2026-12-21 · Grupo ficticio · 6 pers. · Mesa 3 · Ana Ficticia · F-101 · ₡60000 · 5% · ₡3000');
-        expect(text).toContain('2026-12-22 · — · 2 pers. · Barra · Luis Ficticio · F-102 · ₡20000 · 5% · ₡1000');
+        expect(text).toContain('2026-12-21 · Orden o-1 · Grupo ficticio · 6 pers. · Mesa 3 · Ana Ficticia · F-101 · ₡60000 · 5% · ₡3000');
+        expect(text).toContain('2026-12-22 · Orden o-1 · — · 2 pers. · Barra · Luis Ficticio · F-102 · ₡20000 · 5% · ₡1000');
         expect(text).toContain('Total: ₡4000');
     });
 
@@ -126,19 +126,31 @@ describe('statement text', () => {
 describe('formatPayList', () => {
     const payment = (over: Partial<CommissionPaymentData>): CommissionPaymentData => ({ provider_id: 'p', method: 'sinpe', phone: '', email: '', sinpe: '', sinpe_name: '', bank: '', iban: '', account_name: '', holder_id: '9-9999-9999', notes: '', ...over });
     it('says who, how much and where, flags missing data and never shows the ID', () => {
-        const text = formatPayList({ restaurant: 'Demo', date: '5 ene 2026', formatMoney: value => `₡${value}`, entries: [
-            { name: 'Ana', company: 'Tours Demo', amount: 100, bills: 1, payment: payment({ sinpe: '8000 0000', sinpe_name: 'Ana Demo' }) },
-            { name: 'Beto', company: '', amount: 50.5, bills: 2, payment: payment({ method: 'transferencia', iban: 'CR00', bank: 'Banco Demo', account_name: 'Beto Demo' }) },
-            { name: 'Caro', company: '', amount: 10, bills: 1, payment: payment({}) },
-            { name: 'Dani', company: '', amount: 10, bills: 1, payment: null },
-            { name: 'Eli', company: '', amount: 10, bills: 1, payment: payment({ method: 'efectivo' }) },
+        const text = formatPayList({ restaurant: 'Demo', date: '5 ene 2026', formatMoney: value => `₡${value}`, formatDate: value => value, entries: [
+            { name: 'Ana', company: 'Tours Demo', amount: 100, items: [commission()], payment: payment({ sinpe: '8000 0000', sinpe_name: 'Ana Demo' }) },
+            { name: 'Beto', company: '', amount: 50.5, items: [commission(), commission({ order_id: '88', invoice: '00100001040000000818', table_name: '' })], payment: payment({ method: 'transferencia', iban: 'CR00', bank: 'Banco Demo', account_name: 'Beto Demo' }) },
+            { name: 'Caro', company: '', amount: 10, items: [commission()], payment: payment({}) },
+            { name: 'Dani', company: '', amount: 10, items: [commission()], payment: null },
+            { name: 'Eli', company: '', amount: 10, items: [commission()], payment: payment({ method: 'efectivo' }) },
         ] });
         expect(text).toContain('Total: ₡180.5 (5 personas)');
         expect(text).toContain('1. Ana · Tours Demo\n₡100, 1 cuenta\nSINPE 8000 0000, a nombre de Ana Demo');
         expect(text).toContain('₡50.5, 2 cuentas\nIBAN CR00, Banco Demo, a nombre de Beto Demo');
+        expect(text).toContain('• Orden o-1, 2026-12-21, Mesa 3: ₡3000');
+        expect(text).toContain('• Orden 88, factura 818, 2026-12-21: ₡3000');
         expect(text).toContain('Falta el número de SINPE');
         expect(text).toContain('Faltan los datos de pago');
         expect(text).toContain('Efectivo');
         expect(text).not.toContain('9-9999');
+    });
+});
+
+describe('formatCreditMessage', () => {
+    const say = (balance: number) => formatCreditMessage({ restaurant: 'Demo', provider: 'Ana', balance, uses: [{ day: '2026-01-05', amount: 20 }], formatMoney: value => `₡${value}`, formatDate: value => value });
+    it('tells the balance, or what is still to be covered', () => {
+        expect(say(100)).toContain('Tiene ₡100 de sus comisiones');
+        expect(say(100)).toContain('• 2026-01-05: ₡20');
+        expect(say(-30)).toContain('Quedan ₡30 por cubrir');
+        expect(say(0)).not.toContain('salonero');
     });
 });

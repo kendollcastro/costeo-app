@@ -15,7 +15,7 @@ import {
     startPaymentInfo,
     type PaymentInfoState,
 } from '../../domain/payments/paymentInfo';
-import { commissionErrorKey, getProviderPayment, saveProviderPayment, updateProvider } from '../../services/commissions';
+import { commissionErrorKey, getProviderPayment, saveProviderPayment, setProviderAccumulates, updateProvider } from '../../services/commissions';
 import { formatTranslation } from '../../utils/planilla';
 import type { CommissionPaymentData, CommissionPayMethod, CommissionProvider } from '../../types';
 
@@ -35,6 +35,7 @@ const ProviderEditor: React.FC<ProviderEditorProps> = ({ provider, canPay, onClo
         name: provider.name, company: provider.company, pct: provider.pct, active: provider.active,
     });
     const [paymentState, setPaymentState] = useState<PaymentInfoState<CommissionPaymentData>>(() => idlePaymentInfo());
+    const [accumulates, setAccumulates] = useState(provider.accumulates === true);
     const [saving, setSaving] = useState(false);
     const requestedRef = useRef('');
 
@@ -73,6 +74,7 @@ const ProviderEditor: React.FC<ProviderEditorProps> = ({ provider, canPay, onClo
                 ...(canPay && draft.pct !== null ? { pct: draft.pct } : {}),
                 active: draft.active,
             });
+            if (canPay && accumulates !== (provider.accumulates === true)) await setProviderAccumulates(provider.id, accumulates);
             if (payment) await saveProviderPayment({ ...payment, iban });
             message.success(t('commissions.providers.saved'));
             await onSaved();
@@ -144,6 +146,12 @@ const ProviderEditor: React.FC<ProviderEditorProps> = ({ provider, canPay, onClo
                     />
                     <Text style={{ fontSize: 13 }}>{t('commissions.providers.active')}</Text>
                 </Space>
+                {canPay && (
+                    <label style={{ display: 'flex', gap: 12, alignItems: 'center', minHeight: 48, cursor: 'pointer' }}>
+                        <Switch checked={accumulates} onChange={setAccumulates} />
+                        <span><span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{t('commissions.credit.switch')}</span><span style={{ fontSize: 14, color: '#5B6472' }}>{t('commissions.credit.switchHelp')}</span></span>
+                    </label>
+                )}
 
                 {canPay && isPaymentInfoLoading(paymentState, provider.id) && (
                     <Space>

@@ -3,6 +3,7 @@ import type {
     Commission,
     CommissionOrderCandidate,
     CommissionPaymentData,
+    CommissionPaidMethod,
     CommissionPayMethod,
     CommissionProvider,
     CommissionStatus,
@@ -35,6 +36,8 @@ const asPayMethod = (value: unknown): CommissionPayMethod | null =>
         ? value
         : null;
 
+const asPaidMethod = (value: unknown): CommissionPaidMethod | null => (value === 'canje' ? value : asPayMethod(value));
+
 export const mapProviderRow = (row: Row): CommissionProvider => ({
     id: asString(row.id),
     client_id: asString(row.client_id),
@@ -43,6 +46,7 @@ export const mapProviderRow = (row: Row): CommissionProvider => ({
     pct: asNumber(row.pct),
     active: row.active !== false,
     ...(asString(row.referral_code) ? { referral_code: asString(row.referral_code) } : {}),
+    ...(row.accumulates === true ? { accumulates: true } : {}),
     created_at: asNullableString(row.created_at) ?? undefined,
 });
 
@@ -85,7 +89,7 @@ export const mapCommissionRow = (row: Row): Commission => ({
         ? (row.status as CommissionStatus)
         : 'pendiente',
     paid_date: asNullableString(row.paid_date)?.slice(0, 10) ?? null,
-    paid_method: asPayMethod(row.paid_method),
+    paid_method: asPaidMethod(row.paid_method),
     paid_reference: asString(row.paid_reference),
     paid_by: asNullableString(row.paid_by),
     paid_by_name: asString(row.paid_by_name),
@@ -332,6 +336,34 @@ export const saveProviderPayment = async (
     return mapPaymentDataRow((data ?? {}) as Row);
 };
 
+// ---------- Saldo para comer ----------
+
+export interface CreditUse { id: string; day: string; amount: number; table_name: string | null; invoice: string | null; changed: boolean }
+export interface CreditOrder { order_id: string; day: string; closed_time: string; table_name: string; invoice: string; waiter: string; total: number; amount: number }
+export interface CommissionCredits {
+    providers: { id: string; balance: number; used: number; uses: CreditUse[] }[];
+    /** Canjes cobrados en Invu que todavía no son de nadie. */
+    unassigned: CreditOrder[];
+}
+
+export const getCommissionCredits = async (clientId: string): Promise<CommissionCredits> => {
+    const { data, error } = await db().rpc('get_commission_credits', { p_client_id: clientId });
+    if (error) throw new Error(error.message);
+    return data as CommissionCredits;
+};
+export const setProviderAccumulates = async (providerId: string, on: boolean): Promise<void> => {
+    const { error } = await db().rpc('set_provider_accumulates', { p_provider_id: providerId, p_on: on });
+    if (error) throw new Error(error.message);
+};
+export const consumeCommissionCredit = async (providerId: string, orderId: string): Promise<void> => {
+    const { error } = await db().rpc('use_commission_credit', { p_provider_id: providerId, p_order_id: orderId });
+    if (error) throw new Error(error.message);
+};
+export const voidCommissionCredit = async (id: string, reason: string): Promise<void> => {
+    const { error } = await db().rpc('void_commission_credit', { p_id: id, p_reason: reason });
+    if (error) throw new Error(error.message);
+};
+
 // ---------- Errores COMMISSION_* → mensajes claros ----------
 
 const COMMISSION_ERROR_KEYS: Record<string, TranslationKey> = {
@@ -348,6 +380,10 @@ const COMMISSION_ERROR_KEYS: Record<string, TranslationKey> = {
     COMMISSION_PAY_METHOD: 'commissions.errors.payMethod',
     COMMISSION_ORDER_CHANGED: 'commissions.errors.orderChanged',
     COMMISSION_NOT_PAID: 'commissions.errors.notPaid',
+    COMMISSION_ACCUMULATES: 'commissions.errors.accumulates',
+    COMMISSION_NOT_ACCUMULATING: 'commissions.errors.notAccumulating',
+    COMMISSION_CREDIT_OPEN: 'commissions.errors.creditOpen',
+    COMMISSION_CREDIT_USED: 'commissions.errors.creditUsed',
 };
 
 export const commissionErrorKey = (cause: unknown): TranslationKey => {

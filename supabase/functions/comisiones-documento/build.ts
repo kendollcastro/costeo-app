@@ -15,6 +15,9 @@ export interface CommissionPayment {
 }
 export interface CommissionBook { restaurant: string; title: string; generated: string; currency: string; payments: CommissionPayment[] }
 
+/** Nombre del pago con comida; lo usa también index.ts. */
+export const CREDIT_METHOD = 'Canje por comida';
+
 /* eslint-disable @typescript-eslint/no-explicit-any -- pdf-lib entra como parámetro, sin tipos. */
 type Lib = any;
 
@@ -206,7 +209,8 @@ export const buildCommissionBook = async (lib: Lib, input: CommissionBook): Prom
     for (const item of payment.items) out.row(columns(day(item.day), item.detail, cash(item.base), `${item.pct}%`, cash(item.amount)));
     out.row(columns('', '', '', 'Total', cash(totalOf(payment))), { font: bold, size: 11 });
     out.gap(10);
-    out.write(
+    // El canje por comida no lleva comprobante: la constancia es la orden de Invu.
+    if (payment.method !== CREDIT_METHOD) out.write(
       complete ? `Comprobantes incluidos: ${count}` : payment.receipts.length === 0 ? 'Sin comprobante adjunto' : `Comprobantes incluidos: ${count} de ${payment.receipts.length}`,
       { font: bold, color: complete ? ink : red },
     );
@@ -225,7 +229,7 @@ export const buildCommissionBook = async (lib: Lib, input: CommissionBook): Prom
     ];
     out.row(columns('Pagado', 'Nombre', 'Forma y referencia', 'Comprobante', 'Monto'), { font: bold });
     input.payments.forEach((payment, index) => out.row(columns(
-      day(payment.date), payment.provider, [payment.method, payment.reference].filter(Boolean).join(' '), included[index] > 0 ? 'Sí' : 'Falta', cash(totalOf(payment)), included[index] > 0 ? undefined : red,
+      day(payment.date), payment.provider, [payment.method, payment.reference].filter(Boolean).join(' '), payment.method === CREDIT_METHOD ? 'No lleva' : included[index] > 0 ? 'Sí' : 'Falta', cash(totalOf(payment)), included[index] > 0 || payment.method === CREDIT_METHOD ? undefined : red,
     )));
     out.row(columns('', '', '', 'Total', cash(input.payments.reduce((sum, payment) => sum + totalOf(payment), 0))), { font: bold, size: 11 });
     out.gap(8);
