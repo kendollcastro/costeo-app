@@ -724,6 +724,8 @@ export interface CommissionProvider {
     company: string;
     pct: number;
     active: boolean;
+    /** Código que dicen los clientes que manda este aliado. */
+    referral_code?: string;
     created_at?: string;
 }
 

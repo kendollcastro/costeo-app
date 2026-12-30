@@ -21,6 +21,7 @@ import {
     SettingOutlined,
     ShopOutlined,
     SolutionOutlined,
+    ContactsOutlined,
     TeamOutlined,
     ThunderboltOutlined,
     WalletOutlined,
@@ -126,6 +127,15 @@ export const NAV_OPTIONS: readonly NavOption[] = [
         module: 'operation',
         group: 'main',
         section: 'results',
+    },
+    {
+        path: '/aliados',
+        labelKey: 'nav.prospects',
+        icon: <ContactsOutlined />,
+        permission: 'prospects.manage',
+        module: 'operation',
+        group: 'main',
+        section: 'prospects',
     },
     {
         path: '/personal',

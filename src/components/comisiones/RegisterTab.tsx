@@ -136,7 +136,7 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
             .sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999) || a.name.localeCompare(b.name));
     }, [providers, recentIds]);
     const providerNeedle = normalizeForSearch(providerQuery);
-    const matches = providerNeedle ? active.filter(item => normalizeForSearch(`${item.name} ${item.company}`).includes(providerNeedle)) : active;
+    const matches = providerNeedle ? active.filter(item => normalizeForSearch(`${item.name} ${item.company} ${item.referral_code ?? ''}`).includes(providerNeedle)) : active;
     const shownProviders = providerNeedle || showAll ? matches : matches.slice(0, FIRST_PROVIDERS);
     const similar = findSimilarProviders(providers, newName, newCompany).filter(item => item.active);
 

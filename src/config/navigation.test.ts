@@ -411,6 +411,16 @@ describe('navigation config', () => {
         }
     });
 
+    it('shows Aliados only to consultant, owner and manager', () => {
+        const origenModules = resolveModules(['operation'], 'invu');
+        for (const role of ['consultant', 'owner', 'manager'] as const) {
+            expect(getVisibleNavOptions(makeSectionContext(role, origenModules, {})).map(option => option.path), role).toContain('/aliados');
+        }
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff', 'accountant'] as const) {
+            expect(getVisibleNavOptions(makeSectionContext(role, origenModules, { [role]: { prospects: true } })).map(option => option.path), role).not.toContain('/aliados');
+        }
+    });
+
     it('shows Cierres in Pagos only to closings.view roles and hides it when the section is off', () => {
         const origenModules = resolveModules(['operation'], 'invu');
 

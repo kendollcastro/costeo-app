@@ -42,6 +42,7 @@ export const mapProviderRow = (row: Row): CommissionProvider => ({
     company: asString(row.company),
     pct: asNumber(row.pct),
     active: row.active !== false,
+    ...(asString(row.referral_code) ? { referral_code: asString(row.referral_code) } : {}),
     created_at: asNullableString(row.created_at) ?? undefined,
 });
 
