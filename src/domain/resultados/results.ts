@@ -15,7 +15,8 @@ export interface ResultDoc {
     currency: 'CRC' | 'USD';
     /** Negativo en notas de crédito. */
     total: number;
-    kind: 'credito' | 'contado' | 'nota';
+    /** 'manual': compra sin factura electrónica, anotada a mano. */
+    kind: 'credito' | 'contado' | 'nota' | 'manual';
     vendor_category: PurchaseCategory | null;
     doc_category: PurchaseCategory | null;
 }
@@ -36,6 +37,8 @@ export interface ResultsData {
     costs: { month: string; key: string; amount: number }[];
     commissions: { month: string; amount: number }[];
     mail_from: string | null;
+    /** Última vez que el correo respondió bien. */
+    mail_checked?: { at: string | null; failing: boolean } | null;
 }
 
 export interface VendorSpend {
@@ -176,4 +179,54 @@ export const isPartial = (result: MonthResult): boolean => {
 export const monthsWithData = (data: ResultsData, current: string): string[] => {
     const all = new Set([current, ...data.sales.map(row => row.month)]);
     return [...all].filter(month => month <= current).sort().slice(-6);
+};
+
+/** Meta de comida y bebida de las recetas: 33 % de lo vendido. */
+export const FOOD_TARGET = 0.33;
+
+export interface DailyLine { key: string; concept: string; amount: number; perDay: number }
+export interface DailyCost {
+    days: number;
+    lines: DailyLine[];
+    /** Planilla y gastos fijos del mes completo entre los días del mes. Sin comida ni bebida. */
+    perDay: number;
+    /** Promedio vendido en los días que ya pasaron. */
+    soldPerDay: number | null;
+    foodShare: number | null;
+    /** Venta diaria para no perder con las compras de este mes. Nulo si las compras se comen todo. */
+    neededNow: number | null;
+    neededTarget: number;
+}
+
+/** Cuánto cuesta abrir cada día. `labels` pone el nombre a lo que no es un gasto anotado. */
+export const dailyCost = (result: MonthResult, labels: { payroll: string; services: string }): DailyCost => {
+    const [year, month] = result.month.split('-').map(Number);
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const lines = [
+        { key: 'planilla', concept: labels.payroll, amount: result.payroll ?? 0 },
+        ...result.expenses.map(({ expense, amount }) => ({
+            key: expense.id, concept: expense.concept, amount: (amount ?? 0) * (expense.currency === 'USD' ? result.rate ?? 0 : 1),
+        })),
+    ];
+    const listed = lines.reduce((sum, line) => sum + line.amount, 0);
+    const total = result.groups.planilla + result.groups.fijos;
+    lines.push({ key: 'servicios', concept: labels.services, amount: total - listed });
+    const perDay = total / days;
+    const passed = result.lastDay ? Number(result.lastDay.slice(8, 10)) : 0;
+    const foodShare = result.income > 0 ? (result.groups.comida + result.groups.bebida) / result.income : null;
+    return {
+        days,
+        lines: lines.filter(line => Math.abs(line.amount) >= 0.5).map(line => ({ ...line, amount: round2(line.amount), perDay: round2(line.amount / days) })).sort((a, b) => b.amount - a.amount),
+        perDay: round2(perDay),
+        soldPerDay: passed > 0 ? round2(result.income / passed) : null,
+        foodShare,
+        neededNow: foodShare !== null && foodShare < 0.95 ? round2(perDay / (1 - foodShare)) : null,
+        neededTarget: round2(perDay / (1 - FOOD_TARGET)),
+    };
+};
+
+/** Facturas del mismo monto y fechas cercanas: quizá la compra ya llegó por correo. */
+export const similarPurchases = (docs: ResultDoc[], date: string, amount: number): ResultDoc[] => {
+    const at = Date.parse(date);
+    return docs.filter(doc => doc.currency === 'CRC' && doc.kind !== 'nota' && Math.abs(doc.total - amount) <= 1 && Math.abs(Date.parse(doc.date) - at) <= 3 * 86400000);
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Drawer, Select } from 'antd';
+import { Button, Drawer, Popconfirm, Select } from 'antd';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { PURCHASE_CATEGORIES, type PurchaseCategory, type VendorSpend } from '../../domain/resultados/results';
 import type { TranslationKey } from '../../i18n/translations';
@@ -12,11 +12,13 @@ interface VendorDrawerProps {
     money: (value: number, currency?: 'CRC' | 'USD') => string;
     day: (iso: string) => string;
     onCategory: (scope: 'vendor' | 'doc', key: string, category: PurchaseCategory | null) => void;
+    /** Quita una compra anotada a mano. */
+    onRemove: (id: string) => void;
     onClose: () => void;
 }
 
 /** Facturas del mes de un proveedor, con su categoría. */
-const VendorDrawer: React.FC<VendorDrawerProps> = ({ vendor, narrow, canEdit, saving, money, day, onCategory, onClose }) => {
+const VendorDrawer: React.FC<VendorDrawerProps> = ({ vendor, narrow, canEdit, saving, money, day, onCategory, onRemove, onClose }) => {
     const { t } = useLanguage();
     const name = (category: PurchaseCategory) => t(`results.category.${category}` as TranslationKey);
     const options = PURCHASE_CATEGORIES.map(category => ({ value: category, label: name(category) }));
@@ -43,6 +45,11 @@ const VendorDrawer: React.FC<VendorDrawerProps> = ({ vendor, narrow, canEdit, sa
                             {canEdit
                                 ? <Select<PurchaseCategory | ''> value={doc.doc_category ?? ''} disabled={saving} options={[{ value: '', label: t('results.vendor.same') }, ...options]} style={{ width: '100%', minHeight: 44 }} aria-label={`${t('results.vendor.docCategory')} ${doc.number}`} onChange={value => onCategory('doc', doc.key, value || null)} />
                                 : doc.doc_category && <span style={{ fontSize: 14 }}>{name(doc.doc_category)}</span>}
+                            {canEdit && doc.kind === 'manual' && (
+                                <Popconfirm title={t('results.buy.removeAsk')} okText={t('results.buy.remove')} cancelText={t('payroll.cancel')} onConfirm={() => onRemove(doc.key.slice(2))}>
+                                    <Button danger disabled={saving} style={{ minHeight: 44 }}>{t('results.buy.remove')}</Button>
+                                </Popconfirm>
+                            )}
                         </li>
                     ))}
                 </ul>

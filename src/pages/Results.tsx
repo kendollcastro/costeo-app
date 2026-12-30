@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Grid, Spin, Typography, message } from 'antd';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import CostsPanel from '../components/resultados/CostsPanel';
+import DailyCostPanel from '../components/resultados/DailyCostPanel';
+import PurchaseModal from '../components/resultados/PurchaseModal';
 import VendorDrawer from '../components/resultados/VendorDrawer';
 import { GROUP_TONE, heading, panel } from '../components/resultados/resultTones';
 import { TONE } from '../components/comisiones/tones';
@@ -11,7 +13,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { SPEND_GROUPS, buildMonth, isPartial, monthsWithData, perHundred, type PurchaseCategory, type ResultsData, type SpendGroup } from '../domain/resultados/results';
 import { addDays } from '../domain/personal/week';
 import { todayInCostaRica } from '../domain/ventas/periods';
-import { getResults, setPurchaseCategory } from '../services/results';
+import { getResults, setPurchaseCategory, voidManualPurchase } from '../services/results';
 import type { TranslationKey } from '../i18n/translations';
 import { formatDateLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
@@ -36,6 +38,7 @@ const Results: React.FC = () => {
     const [vendorKey, setVendorKey] = useState<string | null>(null);
     const [allVendors, setAllVendors] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [buying, setBuying] = useState(false);
     const request = useRef(0);
 
     const load = useCallback(async () => {
@@ -77,6 +80,20 @@ const Results: React.FC = () => {
         }
     };
 
+    const removePurchase = async (id: string) => {
+        setSaving(true);
+        try {
+            await voidManualPurchase(clientId, id);
+            message.success(t('results.buy.removed'));
+            await load();
+        } catch (cause) {
+            console.error(cause);
+            message.error(t('results.saveFail'));
+        } finally {
+            setSaving(false);
+        }
+    };
+
     if (failed && !data) {
         return <Alert type="error" showIcon message={t('results.loadFail')} action={<Button style={{ minHeight: 44 }} onClick={() => void load()}>{t('payment.retry')}</Button>} />;
     }
@@ -102,6 +119,8 @@ const Results: React.FC = () => {
     const leftTone = over ? TONE.late : partial ? TONE.warn : TONE.paid;
     const box: React.CSSProperties = { borderRadius: 16, padding: narrow ? '14px 16px' : '18px 20px', minWidth: 0, containerType: 'inline-size' };
     const toCosts = () => document.getElementById('gastos-del-mes')?.scrollIntoView({ block: 'start' });
+    const mail = data.mail_checked;
+    const mailWhen = mail?.at ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Costa_Rica' }).format(new Date(mail.at)) : t('results.mail.never');
     const lines = [
         missing.payroll && t('results.missing.payroll'),
         missing.expenses.length > 0 && formatTranslation(t('results.missing.expenses'), { names: missing.expenses.join(', ') }),
@@ -191,6 +210,8 @@ const Results: React.FC = () => {
                 )}
             </section>
 
+            <DailyCostPanel result={result} narrow={narrow} whole={whole} />
+
             <div style={{ display: 'grid', gap: narrow ? 14 : 20, gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.2fr)', alignItems: 'start' }}>
                 <section style={{ ...panel, padding: narrow ? 14 : 20 }}>
                     <h2 style={heading}>{t('results.byMonth')}</h2>
@@ -219,6 +240,7 @@ const Results: React.FC = () => {
                         <h2 style={heading}>{t('results.byVendor')}</h2>
                         {group && <Button onClick={() => setGroup(null)} style={{ minHeight: 44 }}>{groupName(group)} ×</Button>}
                     </div>
+                    {mail && <div style={{ fontSize: 14, marginBottom: 8, color: mail.failing ? TONE.late.color : '#5B6472', fontWeight: mail.failing ? 600 : 400 }}>{formatTranslation(t(mail.failing ? 'results.mail.fail' : 'results.mail.ok'), { when: mailWhen })}</div>}
                     {vendors.length === 0 && <div style={{ fontSize: 15, color: '#5B6472' }}>{t(group === 'planilla' || group === 'fijos' ? 'results.noVendorsCosts' : 'results.noVendors')}</div>}
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 4 }}>
                         {(allVendors ? vendors : vendors.slice(0, limit)).map(item => (
@@ -235,6 +257,7 @@ const Results: React.FC = () => {
                         ))}
                     </div>
                     {vendors.length > limit && <Button type="link" style={{ minHeight: 44, paddingInline: 0 }} onClick={() => setAllVendors(value => !value)}>{allVendors ? t('payables.history.fewerVendors') : formatTranslation(t('payables.history.moreVendors'), { count: vendors.length })}</Button>}
+                    {canEdit && <Button block onClick={() => setBuying(true)} style={{ minHeight: 48, marginTop: 10 }}>{t('results.buy.open')}</Button>}
                 </section>
             </div>
 
@@ -252,7 +275,8 @@ const Results: React.FC = () => {
                 </ul>
             </details>
 
-            {vendor && <VendorDrawer vendor={vendor} narrow={narrow} canEdit={canEdit} saving={saving} money={money} day={day} onCategory={(scope, key, category) => void categorize(scope, key, category)} onClose={() => setVendorKey(null)} />}
+            {vendor && <VendorDrawer vendor={vendor} narrow={narrow} canEdit={canEdit} saving={saving} money={money} day={day} onCategory={(scope, key, category) => void categorize(scope, key, category)} onRemove={id => void removePurchase(id)} onClose={() => setVendorKey(null)} />}
+            {buying && <PurchaseModal clientId={clientId} docs={data.docs} today={today} day={day} onClose={() => setBuying(false)} onSaved={load} />}
         </div>
     );
 };

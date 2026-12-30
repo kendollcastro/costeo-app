@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button, Input, InputNumber, message } from 'antd';
 import { TONE } from '../comisiones/tones';
+import { formatAmount, parseAmount } from './colonesInput';
 import { heading, panel } from './resultTones';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { createFixedExpense } from '../../services/payables';
@@ -95,13 +96,8 @@ const CostsPanel: React.FC<CostsPanelProps> = ({ clientId, result, monthLabel, n
                                     aria-label={row.label}
                                     size="large"
                                     style={{ width: '100%', minHeight: 48, display: 'flex', alignItems: 'center' }}
-                                    formatter={(next, info) => (info.userTyping ? info.input : next === undefined || (next as unknown) === '' ? '' : new Intl.NumberFormat('es-CR', { maximumFractionDigits: 2 }).format(Number(next)))}
-                                    parser={text => {
-                                        const clean = (text ?? '').replace(/[^\d.,]/g, '');
-                                        // Coma decimal; el punto solo separa miles cuando lleva tres cifras detrás.
-                                        const plain = clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : clean.replace(/\.(?=\d{3}(\D|$))/g, '');
-                                        return (plain === '' ? '' : Number(plain)) as number;
-                                    }}
+                                    formatter={formatAmount}
+                                    parser={parseAmount}
                                 />
                             ) : <span style={{ fontSize: 18, fontWeight: 700 }}>{value === null ? '—' : money(value, row.currency)}</span>}
                             {row.hint && !(row.key in draft) && <span style={{ fontSize: 14, color: '#5B6472' }}>{row.hint}</span>}

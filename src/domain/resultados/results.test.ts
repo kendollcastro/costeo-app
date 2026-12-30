@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMonth, isPartial, monthsWithData, perHundred, type ResultDoc, type ResultsData } from './results';
+import { buildMonth, dailyCost, similarPurchases, isPartial, monthsWithData, perHundred, type ResultDoc, type ResultsData } from './results';
 
 const doc = (over: Partial<ResultDoc>): ResultDoc => ({
     key: 'd', vendor_key: 'v1', vendor: 'Proveedor Uno', number: '1', date: '2026-02-10', currency: 'CRC', total: 100, kind: 'credito', vendor_category: 'comida', doc_category: null, ...over,
@@ -57,5 +57,34 @@ describe('buildMonth', () => {
         expect(perHundred(464, 1000)).toBe(46);
         const sales = Array.from({ length: 8 }, (_, i) => ({ month: `2026-0${i + 1}`, net: 1, internal: 0, last_day: '' }));
         expect(monthsWithData({ ...base, sales }, '2026-09')).toEqual(['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']);
+    });
+});
+
+describe('dailyCost', () => {
+    const labels = { payroll: 'Planilla', services: 'Servicios' };
+    it('spreads payroll and fixed costs over the month and says how much to sell', () => {
+        const data: ResultsData = { ...base,
+            docs: [doc({ total: 500 }), doc({ key: 's', vendor_key: 'v2', vendor_category: 'servicio', total: 50 })],
+            expenses: [...base.expenses, { id: 'y', concept: 'Sistema', currency: 'USD', amount: 1, frequency: 'mensual' }],
+            costs: [...base.costs, { month: '2026-02', key: 'dolar', amount: 160 }] };
+        const daily = dailyCost(buildMonth(data, '2026-02'), labels);
+        expect(daily.days).toBe(28);
+        expect(daily.perDay).toBe(20);
+        expect(daily.lines.map(line => [line.key, line.amount])).toEqual([['x', 200], ['y', 160], ['planilla', 150], ['servicios', 50]]);
+        expect(daily.soldPerDay).toBe(50);
+        expect(daily.neededNow).toBe(40);
+        expect(daily.neededTarget).toBe(29.85);
+    });
+    it('gives no break-even when purchases eat the sales or there are none', () => {
+        expect(dailyCost(buildMonth({ ...base, docs: [doc({ total: 2000 })] }, '2026-02'), labels).neededNow).toBeNull();
+        expect(dailyCost(buildMonth({ ...base, sales: [] }, '2026-02'), labels)).toMatchObject({ soldPerDay: null, foodShare: null, neededNow: null });
+    });
+});
+
+describe('similarPurchases', () => {
+    it('finds the same amount within three days, never credit notes', () => {
+        const docs = [doc({ key: 'a', total: 5000 }), doc({ key: 'b', total: 5000, date: '2026-02-20' }), doc({ key: 'c', total: 5000, kind: 'nota' })];
+        expect(similarPurchases(docs, '2026-02-12', 5000).map(item => item.key)).toEqual(['a']);
+        expect(similarPurchases(docs, '2026-02-12', 4000)).toEqual([]);
     });
 });
