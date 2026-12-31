@@ -1,9 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from 'antd';
-import { DownloadOutlined, FilePdfOutlined, PrinterOutlined, ShareAltOutlined } from '@ant-design/icons';
-import { TONE } from './tones';
-import { useLanguage } from '../../contexts/LanguageContext';
-import { paymentFileName } from '../../domain/cxp/history';
+import React, { useCallback } from 'react';
+import PdfFileButton from '../common/PdfFileButton';
 import { buildCommissionFile } from '../../services/commissions';
 
 interface CommissionFileProps {
@@ -20,54 +16,11 @@ interface CommissionFileProps {
     pending?: boolean;
 }
 
-/** Botón que arma el PDF y después deja abrirlo, compartirlo o bajarlo. */
+/** El PDF de un pago, de un mes o de lo que falta pagar. */
 const CommissionFile: React.FC<CommissionFileProps> = ({ clientId, commissionIds, prefix, name, label, auto, primary, pending }) => {
-    const { t } = useLanguage();
-    const [result, setResult] = useState<{ url: string; file: File } | null>(null);
-    const [building, setBuilding] = useState(Boolean(auto));
-    const [failed, setFailed] = useState(false);
-    const alive = useRef(true);
     const ids = commissionIds.join(',');
-
-    const build = useCallback(async () => {
-        setBuilding(true);
-        setFailed(false);
-        try {
-            const blob = await buildCommissionFile(clientId, ids.split(','), name, pending);
-            if (!alive.current) return;
-            const file = new File([blob], `${paymentFileName(prefix, name)}.pdf`, { type: 'application/pdf' });
-            setResult({ url: URL.createObjectURL(file), file });
-        } catch (cause) {
-            console.error(cause);
-            if (alive.current) setFailed(true);
-        } finally {
-            if (alive.current) setBuilding(false);
-        }
-    }, [clientId, ids, name, pending, prefix]);
-
-    useEffect(() => {
-        alive.current = true;
-        if (auto) void build();
-        return () => { alive.current = false; };
-    }, [auto, build]);
-    useEffect(() => () => { if (result) URL.revokeObjectURL(result.url); }, [result]);
-
-    if (!result) {
-        return (
-            <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                <Button type={primary ? 'primary' : 'default'} icon={<FilePdfOutlined />} loading={building} style={{ minHeight: 48 }} onClick={() => void build()}>{label}</Button>
-                {failed && <span role="alert" style={{ fontSize: 14, color: TONE.late.color }}>{t('payables.file.buildFail')}</span>}
-            </span>
-        );
-    }
-    const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [result.file] });
-    return (
-        <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8 }}>
-            <Button type={primary ? 'primary' : 'default'} icon={<PrinterOutlined />} href={result.url} target="_blank" rel="noopener" style={{ minHeight: 48 }}>{t('commissions.file.open')}</Button>
-            <Button icon={<DownloadOutlined />} href={result.url} download={result.file.name} style={{ minHeight: 48 }}>{t('payables.file.download')}</Button>
-            {canShare && <Button icon={<ShareAltOutlined />} aria-label={t('payables.receipt.share')} style={{ minHeight: 48 }} onClick={() => void navigator.share({ files: [result.file] }).catch(() => undefined)} />}
-        </span>
-    );
+    const build = useCallback(() => buildCommissionFile(clientId, ids.split(','), name, pending), [clientId, ids, name, pending]);
+    return <PdfFileButton build={build} prefix={prefix} name={name} label={label} auto={auto} primary={primary} />;
 };
 
 export default CommissionFile;

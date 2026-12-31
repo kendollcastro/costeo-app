@@ -370,6 +370,8 @@ export interface PayrollLine {
     advance_ids: string[];
     employee_name?: string | null;
     payment_method?: ServicePaymentMethod | null;
+    /** Parte que se dio en efectivo cuando el resto fue por banco. */
+    cash_amount?: number | null;
     paid_at?: string | null;
     signed: boolean;
     created_by?: string | null;

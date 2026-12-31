@@ -1,11 +1,12 @@
 import { supabase } from './supabase';
 import { fitWithin, isReceiptMime, receiptPath, receiptProblem } from '../domain/cxp/receipts';
 
-/** Pagos a proveedores (019) y pagos de comisiones (022): cada uno con su bucket privado y sus permisos. */
-export type ReceiptSource = 'vendor' | 'commission';
+/** Pagos a proveedores (019), de comisiones (022) y de planilla (030; ahí el pago es la línea de cada persona): cada uno con su bucket privado y sus permisos. */
+export type ReceiptSource = 'vendor' | 'commission' | 'payroll';
 const SOURCES = {
     vendor: { bucket: 'comprobantes', table: 'vendor_payment_receipts', add: 'add_payment_receipt', remove: 'remove_payment_receipt' },
     commission: { bucket: 'comprobantes-comisiones', table: 'commission_payment_receipts', add: 'add_commission_receipt', remove: 'remove_commission_receipt' },
+    payroll: { bucket: 'comprobantes-planilla', table: 'payroll_line_receipts', add: 'add_payroll_receipt', remove: 'remove_payroll_receipt' },
 } as const;
 
 export interface PaymentReceipt {

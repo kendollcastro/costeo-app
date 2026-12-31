@@ -55,6 +55,7 @@ import {
 } from '../services/schedules';
 import {
     approvePayrollPeriod,
+    canApprovePayroll,
     createPayrollPeriod,
     getAdvances,
     getPayrollConfigs,
@@ -67,6 +68,7 @@ import {
     updatePayrollPeriod,
     type PayrollLineInput,
 } from '../services/payroll';
+import { getReceipts, uploadReceipts } from '../services/paymentReceipts';
 import {
     currentQuincena,
     formatQuincenaRange,
@@ -110,7 +112,9 @@ import {
 import { round2 } from '../utils/currency';
 import PayrollConfigModal from '../components/planilla/PayrollConfigModal';
 import PayrollLineModal from '../components/planilla/PayrollLineModal';
-import PaymentMethodModal from '../components/planilla/PaymentMethodModal';
+import PayrollPayModal from '../components/planilla/PayrollPayModal';
+import PaymentsList from '../components/planilla/PaymentsList';
+import ReceiptsModal from '../components/payables/ReceiptsModal';
 import HoursReview from '../components/planilla/HoursReview';
 import PayrollPrintView from '../components/planilla/PayrollPrintView';
 
@@ -377,7 +381,8 @@ const Payroll: React.FC = () => {
     const locale = language === 'en' ? 'en-US' : 'es-CR';
 
     const canManage = can('payroll.manage');
-    const canApprove = can('payroll.approve');
+    const [delegated, setDelegated] = useState(false);
+    const canApprove = can('payroll.approve') || delegated;
     const canPay = can('payroll.pay');
 
     const [range, setRange] = useState<QuincenaRange>(() => currentQuincena());
@@ -403,6 +408,8 @@ const Payroll: React.FC = () => {
     const [configOpen, setConfigOpen] = useState(false);
     const [editingLine, setEditingLine] = useState<PayrollLine | null>(null);
     const [payLine, setPayLine] = useState<PayrollLine | null>(null);
+    const [receiptsLine, setReceiptsLine] = useState<PayrollLine | null>(null);
+    const [receiptCounts, setReceiptCounts] = useState<Record<string, number>>({});
 
     const requestRef = useRef(0);
     const loadedOnceRef = useRef(false);
@@ -450,8 +457,17 @@ const Payroll: React.FC = () => {
             }
             const closed = periodRow?.status === 'approved' || periodRow?.status === 'paid';
             const extraRows = canManage && !closed ? await loadPrefillExtras(clientId, range) : null;
+            const paidIds = canManage ? lineRows.filter(line => line.paid_at).map(line => line.id) : [];
+            const [approver, receiptRows] = await Promise.all([
+                canManage ? canApprovePayroll(clientId) : false,
+                getReceipts(clientId, paidIds, 'payroll'),
+            ]);
             if (requestId !== requestRef.current) return;
 
+            const counts: Record<string, number> = {};
+            for (const receipt of receiptRows) counts[receipt.payment_id] = (counts[receipt.payment_id] ?? 0) + 1;
+            setReceiptCounts(counts);
+            setDelegated(approver);
             setExtras(extraRows);
             setConfigs(configRows);
             setEmployees(allEmployees);
@@ -725,12 +741,15 @@ const Payroll: React.FC = () => {
         }
     };
 
-    const handleRegisterPayment = async (method: ServicePaymentMethod): Promise<void> => {
+    const handleRegisterPayment = async (method: ServicePaymentMethod, cash: number, files: File[]): Promise<void> => {
         if (!payLine || paying || !canPay) return;
         setPaying(true);
         try {
-            await registerPayrollLinePayment(payLine.id, method);
+            await registerPayrollLinePayment(payLine.id, method, cash);
             message.success(t('payroll.paid'));
+            // El pago ya quedó: si un archivo falla se avisa y se puede subir después.
+            const failed = files.length > 0 ? await uploadReceipts(clientId, payLine.id, files, 'payroll') : [];
+            if (failed.length > 0) message.error(formatTranslation(t('payables.receipt.someFailed'), { names: failed.map(file => file.name).join(', ') }), 10);
             setPayLine(null);
             await load({ silent: true });
         } catch (error) {
@@ -800,7 +819,7 @@ const Payroll: React.FC = () => {
             title: t('payroll.col.employee'),
             key: 'employee',
             width: 190,
-            fixed: 'left',
+            fixed: isMobile ? undefined : 'left',
             render: (_, line) => {
                 const employee = employeesById[line.employee_id];
                 return (
@@ -963,7 +982,7 @@ const Payroll: React.FC = () => {
             key: 'net',
             width: 130,
             align: 'right',
-            fixed: 'right',
+            fixed: isMobile ? undefined : 'right',
             render: (value: number) => (
                 <Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
                     {formatMoney(value, currency, language)}
@@ -973,7 +992,7 @@ const Payroll: React.FC = () => {
         {
             title: t('payroll.col.pay'),
             key: 'pay',
-            width: 170,
+            width: 190,
             render: (_, line) => {
                 if (line.payment_method) {
                     return (
@@ -982,21 +1001,11 @@ const Payroll: React.FC = () => {
                             <div>
                                 <Text type="secondary" style={{ fontSize: 13 }}>
                                     {paymentMethodLabel(line.payment_method, t)}
+                                    {line.cash_amount ? ` ${formatMoney(round2(line.net - line.cash_amount), currency, language)} + ${paymentMethodLabel('cash', t)} ${formatMoney(line.cash_amount, currency, language)}` : ''}
                                     {line.paid_at ? ` · ${formatDateLabel(line.paid_at, language)}` : ''}
                                 </Text>
                             </div>
                         </div>
-                    );
-                }
-                if (canPay && period?.status === 'approved') {
-                    return (
-                        <Button
-                            size="small"
-                            type="primary"
-                            onClick={() => setPayLine(line)}
-                        >
-                            {t('payroll.pay')}
-                        </Button>
                     );
                 }
                 return <Tag>{t('payroll.pending')}</Tag>;
@@ -1025,7 +1034,7 @@ const Payroll: React.FC = () => {
             title: t('payroll.col.actions'),
             key: 'actions',
             width: 100,
-            fixed: 'right',
+            fixed: isMobile ? undefined : 'right',
             render: (_, line) => (
                 <Button
                     size="small"
@@ -1294,6 +1303,22 @@ const Payroll: React.FC = () => {
                 </Card>
             ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    {locked && lines.length > 0 && (
+                        <PaymentsList
+                            clientId={clientId}
+                            periodId={period.id}
+                            prefix={period.end_date}
+                            fileName={`Planilla ${activeClient?.name ?? ''}`}
+                            lines={lines}
+                            currency={currency}
+                            canPay={canPay && period.status === 'approved'}
+                            canManage={canManage}
+                            receiptCounts={receiptCounts}
+                            nameOf={employeeName}
+                            onPay={setPayLine}
+                            onReceipts={setReceiptsLine}
+                        />
+                    )}
                     <Card
                         variant="borderless"
                         style={{ borderRadius: 16, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
@@ -1412,7 +1437,7 @@ const Payroll: React.FC = () => {
                             columns={columns}
                             dataSource={lines}
                             pagination={false}
-                            scroll={{ x: 1950 }}
+                            scroll={{ x: 1970 }}
                             locale={{
                                 emptyText: (
                                     <div style={{ padding: 24 }}>
@@ -1540,14 +1565,24 @@ const Payroll: React.FC = () => {
             )}
 
             {payLine && (
-                <PaymentMethodModal
-                    open
-                    title={`${t('payroll.payTitle')} · ${employeeName(payLine)}`}
-                    hint={t('payroll.payHint')}
-                    confirmLabel={t('payroll.payConfirm')}
+                <PayrollPayModal
+                    line={payLine}
+                    name={employeeName(payLine)}
+                    currency={currency}
                     loading={paying}
                     onCancel={() => setPayLine(null)}
-                    onConfirm={method => void handleRegisterPayment(method)}
+                    onConfirm={(method, cash, files) => void handleRegisterPayment(method, cash, files)}
+                />
+            )}
+            {receiptsLine && (
+                <ReceiptsModal
+                    clientId={clientId}
+                    paymentId={receiptsLine.id}
+                    title={`${t('payroll.receipts')} · ${employeeName(receiptsLine)}`}
+                    canEdit={canManage}
+                    source="payroll"
+                    onClose={() => setReceiptsLine(null)}
+                    onChanged={() => void load({ silent: true, preserveDirty: true })}
                 />
             )}
 

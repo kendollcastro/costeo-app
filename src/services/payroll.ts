@@ -129,6 +129,7 @@ export const mapPayrollLineRow = (row: Row): PayrollLine => ({
     payment_method: METHODS.includes(row.payment_method as ServicePaymentMethod)
         ? (row.payment_method as ServicePaymentMethod)
         : null,
+    cash_amount: row.cash_amount == null ? null : asNumber(row.cash_amount),
     paid_at: asNullableString(row.paid_at),
     signed: asBoolean(row.signed),
     created_by: asNullableString(row.created_by),
@@ -497,14 +498,30 @@ export const approvePayrollPeriod = async (periodId: string): Promise<Record<str
 
 export const registerPayrollLinePayment = async (
     lineId: string,
-    method: ServicePaymentMethod
+    method: ServicePaymentMethod,
+    cash = 0
 ): Promise<Record<string, unknown>> => {
     const { data, error } = await db().rpc('register_payroll_line_payment', {
         p_line_id: lineId,
         p_method: method,
+        p_cash: cash > 0 ? cash : null,
     });
     if (error) throw new Error(error.message);
     return (data ?? {}) as Record<string, unknown>;
+};
+
+/** La dueña siempre; además, la persona a quien ella delegó. Decide la base. */
+export const canApprovePayroll = async (clientId: string): Promise<boolean> => {
+    const { data, error } = await db().rpc('can_approve_payroll', { p_client_id: clientId });
+    if (error) throw new Error(error.message);
+    return data === true;
+};
+
+/** Boletas con su pago y comprobantes. Sin personas, sale toda la quincena con resumen. */
+export const buildPayrollFile = async (clientId: string, periodId: string, lineIds?: readonly string[]): Promise<Blob> => {
+    const { data, error } = await db().functions.invoke('planilla-documento', { body: { client_id: clientId, period_id: periodId, ...(lineIds ? { line_ids: lineIds } : {}) } });
+    if (error || !(data instanceof Blob) || data.type !== 'application/pdf') throw new Error('FILE_FAILED');
+    return data;
 };
 
 // ---------- Cuentas personales ----------
