@@ -8,6 +8,7 @@ import type {
 } from '../types';
 import type { EmployeeCsvRow, EmployeeCsvError } from '../domain/personal/employeeCsv';
 import type { ParsedClockMark } from '../domain/personal/attlog';
+import { addDays } from '../domain/personal/week';
 import { mapUserDuplicateError } from '../domain/personal/profileLink';
 import { toISODate } from '../domain/personal/week';
 
@@ -485,4 +486,32 @@ export const getClockMarks = async (
     const { data, error } = await query;
     if (error) throw new Error(error.message);
     return ((data ?? []) as Row[]).map(mapClockMarkRow);
+};
+
+/** Marca puesta a mano. Queda con `source_file = 'manual'` para distinguirla siempre de las del reloj. */
+export const MANUAL_MARK_SOURCE = 'manual';
+
+/** Agrega marcas olvidadas. Una hora antes de las 4 a. m. es de la madrugada siguiente. */
+export const addManualClockMarks = async (
+    clientId: string,
+    employee: Pick<Employee, 'id' | 'clock_user_id'>,
+    day: string,
+    times: readonly string[]
+): Promise<void> => {
+    if (!employee.clock_user_id || times.length === 0) return;
+    const rows = times.map(time => ({
+        client_id: clientId,
+        employee_id: employee.id,
+        clock_user_id: employee.clock_user_id,
+        marked_at: new Date(`${time < '04:00' ? addDays(day, 1) : day}T${time}:00-06:00`).toISOString(),
+        source_file: MANUAL_MARK_SOURCE,
+    }));
+    const { error } = await db().from('clock_marks').insert(rows);
+    if (error) throw new Error(error.message);
+};
+
+/** Solo se borra lo puesto a mano; lo que vino del reloj no se toca. */
+export const deleteManualClockMark = async (id: string): Promise<void> => {
+    const { error } = await db().from('clock_marks').delete().eq('id', id).eq('source_file', MANUAL_MARK_SOURCE);
+    if (error) throw new Error(error.message);
 };

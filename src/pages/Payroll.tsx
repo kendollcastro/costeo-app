@@ -79,13 +79,12 @@ import {
     type PayrollConfigRange,
 } from '../domain/planilla/config';
 import { calcularLinea } from '../domain/planilla/calcularLinea';
+import { camposDeJornada, revisarJornadas, type RevisionJornadas } from '../domain/planilla/jornadas';
 import { calcularCcssMensual } from '../domain/planilla/ccss';
 import {
     diasPeriodoParaEmpleado,
     diasInRange,
     fechaBaseSalario,
-    horasPorDiaDesdeMarcas,
-    isCostaRicaHoliday,
     salarioCambiaEnQuincena,
 } from '../domain/planilla/prefill';
 import {
@@ -94,7 +93,6 @@ import {
     parseISODate,
 } from '../domain/personal/week';
 import { resolveSalaryAt } from '../domain/personal/salary';
-import { LIBRE } from '../domain/personal/constants';
 import {
     areaLabel,
     employeeDisplayName,
@@ -113,6 +111,7 @@ import { round2 } from '../utils/currency';
 import PayrollConfigModal from '../components/planilla/PayrollConfigModal';
 import PayrollLineModal from '../components/planilla/PayrollLineModal';
 import PaymentMethodModal from '../components/planilla/PaymentMethodModal';
+import HoursReview from '../components/planilla/HoursReview';
 import PayrollPrintView from '../components/planilla/PayrollPrintView';
 
 const { Title, Text } = Typography;
@@ -120,7 +119,8 @@ const { Title, Text } = Typography;
 type MealConfig = Pick<PayrollConfigRange, 'ccss_employee_rate' | 'meal_amount'>;
 
 interface PrefillExtras {
-    scheduleWorked: Map<string, boolean>;
+    /** Turno por persona y día. */
+    shifts: Map<string, string>;
     clockMarks: Awaited<ReturnType<typeof getClockMarks>>;
 }
 
@@ -212,7 +212,7 @@ const loadPrefillExtras = async (
             guard += 1;
         }
 
-        const scheduleWorked = new Map<string, boolean>();
+        const shifts = new Map<string, string>();
         try {
             const weekSchedules = await Promise.all(
                 weeks.map(async week => {
@@ -226,11 +226,10 @@ const loadPrefillExtras = async (
             for (const list of weekSchedules) {
                 for (const item of list) {
                     for (const entry of item.entries) {
-                        const worked = entry.shift_label.trim().toUpperCase() !== LIBRE;
                         const key = lineKey(entry.employee_id, entry.day);
                         // Prefer published schedules over drafts.
-                        if (item.status === 'published' || !scheduleWorked.has(key)) {
-                            scheduleWorked.set(key, worked);
+                        if (item.status === 'published' || !shifts.has(key)) {
+                            shifts.set(key, entry.shift_label);
                         }
                     }
                 }
@@ -241,17 +240,18 @@ const loadPrefillExtras = async (
 
         let clockMarks: Awaited<ReturnType<typeof getClockMarks>> = [];
         try {
-            const fromISO = new Date(`${range.start}T00:00:00-06:00`).toISOString();
-            const toISO = new Date(`${addDays(range.end, 1)}T00:00:00-06:00`).toISOString();
+            // El día de trabajo va de 4 a. m. a 4 a. m.: quien cierra de madrugada sigue en su turno.
+            const fromISO = new Date(`${range.start}T04:00:00-06:00`).toISOString();
+            const toISO = new Date(`${addDays(range.end, 1)}T04:00:00-06:00`).toISOString();
             clockMarks = await getClockMarks(clientId, fromISO, toISO);
         } catch (error) {
             console.error(error);
         }
 
-        return { scheduleWorked, clockMarks };
+        return { shifts, clockMarks };
     } catch (error) {
         console.error(error);
-        return { scheduleWorked: new Map(), clockMarks: [] };
+        return { shifts: new Map(), clockMarks: [] };
     }
 };
 
@@ -259,6 +259,19 @@ const eligibleForPeriod = (employee: Employee, range: QuincenaRange): boolean =>
     if (employee.hire_date && employee.hire_date.slice(0, 10) > range.end) return false;
     if (employee.end_date && employee.end_date.slice(0, 10) < range.start) return false;
     return employee.active || Boolean(employee.end_date);
+};
+
+const revisionDe = (employee: Employee, range: QuincenaRange, extras: PrefillExtras): RevisionJornadas => {
+    const days = diasInRange(range.start, range.end).filter(day =>
+        (!employee.hire_date || day >= employee.hire_date.slice(0, 10))
+        && (!employee.end_date || day <= employee.end_date.slice(0, 10))
+    );
+    return revisarJornadas({
+        employee,
+        days,
+        marks: extras.clockMarks,
+        shifts: Object.fromEntries(days.map(day => [day, extras.shifts.get(lineKey(employee.id, day)) ?? ''])),
+    });
 };
 
 const buildPrefilledLines = (params: {
@@ -299,34 +312,7 @@ const buildPrefilledLines = (params: {
             salariesByEmployee[employee.id] ?? [],
             fechaBaseSalario(range.start, employee.hire_date)
         );
-        const eligibleDays = diasInRange(range.start, range.end).filter(day =>
-            (!employee.hire_date || day >= employee.hire_date.slice(0, 10))
-            && (!employee.end_date || day <= employee.end_date.slice(0, 10))
-        );
-
-        const hoursByDay = horasPorDiaDesdeMarcas(extras.clockMarks, employee.id);
-        const hasMarks = Object.keys(hoursByDay).length > 0;
-
-        let regularHours = 0;
-        let effectiveDays = daysWorked;
-        if (employee.pay_type === 'hourly') {
-            regularHours = round2(
-                eligibleDays.reduce((sum, day) => sum + (hoursByDay[day] ?? 0), 0)
-            );
-            if (hasMarks) {
-                const daysWithHours = eligibleDays.filter(day => (hoursByDay[day] ?? 0) > 0).length;
-                effectiveDays = daysWithHours > 0 ? daysWithHours : daysWorked;
-            }
-        }
-
-        let holidaysWorked = 0;
-        for (const day of eligibleDays) {
-            if (!isCostaRicaHoliday(day)) continue;
-            const worked = hasMarks
-                ? day in hoursByDay
-                : Boolean(extras.scheduleWorked.get(lineKey(employee.id, day)));
-            if (worked) holidaysWorked += 1;
-        }
+        const campos = camposDeJornada(revisionDe(employee, range, extras), employee.pay_type);
 
         const pendingAccounts = accounts.filter(account =>
             account.employee_id === employee.id
@@ -350,11 +336,8 @@ const buildPrefilledLines = (params: {
             client_id: clientId,
             period_id: periodId,
             employee_id: employee.id,
-            days_worked: effectiveDays,
-            unpaid_days: 0,
-            holidays_worked: holidaysWorked,
-            regular_hours: regularHours,
-            overtime_hours: 0,
+            days_worked: daysWorked,
+            ...campos,
             other_income: 0,
             regular_pay: employee.pay_type === 'professional' ? (salary?.monthly_salary ?? 0) : 0,
             holiday_pay: 0,
@@ -405,6 +388,7 @@ const Payroll: React.FC = () => {
     const [configs, setConfigs] = useState<PayrollConfig[]>([]);
     const [accounts, setAccounts] = useState<PersonalAccount[]>([]);
     const [advances, setAdvances] = useState<Advance[]>([]);
+    const [extras, setExtras] = useState<PrefillExtras | null>(null);
     const [loading, setLoading] = useState(true);
     const [dirty, setDirty] = useState(false);
     useUnsavedChanges(dirty);
@@ -464,8 +448,11 @@ const Payroll: React.FC = () => {
             if (periodRow) {
                 lineRows = await getPayrollLines(clientId, periodRow.id);
             }
+            const closed = periodRow?.status === 'approved' || periodRow?.status === 'paid';
+            const extraRows = canManage && !closed ? await loadPrefillExtras(clientId, range) : null;
             if (requestId !== requestRef.current) return;
 
+            setExtras(extraRows);
             setConfigs(configRows);
             setEmployees(allEmployees);
             setSalariesByEmployee(salaryMap);
@@ -484,7 +471,7 @@ const Payroll: React.FC = () => {
         } finally {
             if (requestId === requestRef.current) setLoading(false);
         }
-    }, [clientId, range.start, range.end, t]);
+    }, [clientId, range, canManage, t]);
 
     useEffect(() => {
         void load();
@@ -667,6 +654,36 @@ const Payroll: React.FC = () => {
             return recalcLine(line, employee, salary, mealConfig);
         }));
         setDirty(true);
+    };
+
+    const reviewPeople = useMemo(() => {
+        if (!extras || locked) return [];
+        const inPeriod = new Set(lines.map(line => line.employee_id));
+        return employees
+            .filter(employee => employee.pay_type !== 'professional' && eligibleForPeriod(employee, range)
+                && (!period || inPeriod.has(employee.id)))
+            .map(employee => ({ employee, revision: revisionDe(employee, range, extras) }))
+            .filter(({ revision }) => revision.usaReloj || revision.diasTrabajados > 0);
+    }, [extras, locked, employees, lines, period, range]);
+
+    const refreshHours = useCallback(async (): Promise<void> => {
+        setExtras(await loadPrefillExtras(clientId, range));
+    }, [clientId, range]);
+
+    const handleApplyHours = (): void => {
+        if (!canEditLines) return;
+        setLines(prev => prev.map(line => {
+            const employee = employeesById[line.employee_id];
+            const review = reviewPeople.find(item => item.employee.id === line.employee_id);
+            if (!employee || !review) return line;
+            const salary = resolveSalaryAt(
+                salariesByEmployee[employee.id] ?? [],
+                fechaBaseSalario(range.start, employee.hire_date)
+            );
+            return recalcLine({ ...line, ...camposDeJornada(review.revision, employee.pay_type) }, employee, salary, mealConfig);
+        }));
+        setDirty(true);
+        message.info(t('payroll.hours.applied'));
     };
 
     const handleSubmitReview = async (): Promise<void> => {
@@ -1206,6 +1223,16 @@ const Payroll: React.FC = () => {
                     </div>
                 )}
             </Card>
+
+            {!loading && canManage && reviewPeople.length > 0 && (
+                <HoursReview
+                    people={reviewPeople}
+                    clientId={clientId}
+                    canFixMarks={can('clock.manage')}
+                    onChanged={refreshHours}
+                    onApply={canEditLines ? handleApplyHours : undefined}
+                />
+            )}
 
             {loading ? (
                 <Card
