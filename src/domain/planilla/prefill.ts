@@ -134,8 +134,13 @@ export const costaRicaDayOf = (isoDateTime: string): string => {
     return `${year}-${month}-${day}`;
 };
 
+/** Dos marcas seguidas en menos de 5 minutos son la misma: el dedo se puso dos veces. */
+const REPEATED_MARK_MS = 5 * 60_000;
+
 /**
- * Horas trabajadas por día según marcas de reloj (primera a última marca).
+ * Horas trabajadas por día según marcas de reloj. Con marcas pares suma cada entrada con su salida,
+ * para no pagar el rato libre del horario quebrado; con impares (se olvidó una) va de la primera a la última.
+ * Una marca sin vincular no es de nadie. Un día con una sola marca queda en 0 horas, pero aparece.
  * Devuelve un mapa YYYY-MM-DD → horas redondeadas a 2 decimales.
  */
 export const horasPorDiaDesdeMarcas = (
@@ -144,7 +149,7 @@ export const horasPorDiaDesdeMarcas = (
 ): Record<string, number> => {
     const timesByDay = new Map<string, number[]>();
     for (const mark of marks) {
-        if (mark.employee_id && mark.employee_id !== employeeId) continue;
+        if (mark.employee_id !== employeeId) continue;
         const time = new Date(mark.marked_at).getTime();
         if (!Number.isFinite(time)) continue;
         const day = costaRicaDayOf(mark.marked_at);
@@ -156,9 +161,11 @@ export const horasPorDiaDesdeMarcas = (
     const result: Record<string, number> = {};
     for (const [day, times] of timesByDay.entries()) {
         times.sort((a, b) => a - b);
-        const first = times[0];
-        const last = times[times.length - 1];
-        const hours = times.length >= 2 ? (last - first) / 3600000 : 0;
+        const clean = times.filter((time, index) => index === 0 || time - times[index - 1] >= REPEATED_MARK_MS);
+        const total = clean.length % 2 === 0
+            ? clean.reduce((sum, time, index) => sum + (index % 2 === 0 ? -time : time), 0)
+            : clean[clean.length - 1] - clean[0];
+        const hours = total / 3600000;
         result[day] = round2(Math.min(24, Math.max(0, hours)));
     }
     return result;

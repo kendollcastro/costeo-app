@@ -323,7 +323,7 @@ const buildPrefilledLines = (params: {
         for (const day of eligibleDays) {
             if (!isCostaRicaHoliday(day)) continue;
             const worked = hasMarks
-                ? (hoursByDay[day] ?? 0) > 0
+                ? day in hoursByDay
                 : Boolean(extras.scheduleWorked.get(lineKey(employee.id, day)));
             if (worked) holidaysWorked += 1;
         }
