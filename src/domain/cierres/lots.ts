@@ -27,13 +27,20 @@ export const lotsToSave = (rows: readonly LotRow[]): CardBatch[] =>
 
 const normal = (batch: string): string => batch.trim().replace(/^0+(?=\d)/, '');
 
-/** Otro día que ya tiene ese lote con el mismo monto: casi siempre es el mismo papel anotado dos veces. */
-export const repeatedLotDay = (
+const daysApart = (a: string, b: string): number => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+
+/**
+ * Otro día que ya tiene ese lote. Con el mismo monto casi siempre es el mismo papel anotado dos veces.
+ * Con otro monto y a pocos días, el datáfono no cerró y el lote siguió acumulando (los números se reinician, por eso el límite).
+ */
+export const repeatedLot = (
     row: LotRow,
     day: string,
     others: readonly { day: string; batches: readonly CardBatch[] }[]
-): string | null => {
+): { day: string; sameAmount: boolean } | null => {
     if (!normal(row.batch) || !row.amount) return null;
-    return others.find(other => other.day !== day && other.batches.some(item =>
-        item.currency === row.currency && normal(item.batch) === normal(row.batch) && Math.abs(item.amount - (row.amount ?? 0)) < 0.01))?.day ?? null;
+    const matches = others.filter(other => other.day !== day).flatMap(other => other.batches
+        .filter(item => item.currency === row.currency && normal(item.batch) === normal(row.batch))
+        .map(item => ({ day: other.day, sameAmount: Math.abs(item.amount - (row.amount ?? 0)) < 0.01 })));
+    return matches.find(item => item.sameAmount) ?? matches.find(item => daysApart(item.day, day) <= 3) ?? null;
 };

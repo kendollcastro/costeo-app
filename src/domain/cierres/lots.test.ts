@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lotRows, lotTotal, lotsToSave, repeatedLotDay } from './lots';
+import { lotRows, lotTotal, lotsToSave, repeatedLot } from './lots';
 
 describe('lotes del datáfono', () => {
     it('un cierre viejo abre con su total y sin lote', () => {
@@ -16,8 +16,10 @@ describe('lotes del datáfono', () => {
     });
     it('avisa si el mismo lote y monto ya está en otro día', () => {
         const others = [{ day: '2026-01-04', batches: [{ currency: 'crc' as const, batch: '000123', amount: 5 }] }];
-        expect(repeatedLotDay({ currency: 'crc', batch: '123', amount: 5 }, '2026-01-05', others)).toBe('2026-01-04');
-        expect(repeatedLotDay({ currency: 'crc', batch: '123', amount: 6 }, '2026-01-05', others)).toBeNull();
-        expect(repeatedLotDay({ currency: 'crc', batch: '', amount: 5 }, '2026-01-05', others)).toBeNull();
+        expect(repeatedLot({ currency: 'crc', batch: '123', amount: 5 }, '2026-01-05', others)).toEqual({ day: '2026-01-04', sameAmount: true });
+        expect(repeatedLot({ currency: 'crc', batch: '123', amount: 6 }, '2026-01-05', others)).toEqual({ day: '2026-01-04', sameAmount: false });
+        expect(repeatedLot({ currency: 'crc', batch: '123', amount: 6 }, '2026-01-20', others)).toBeNull();
+        expect(repeatedLot({ currency: 'usd', batch: '123', amount: 5 }, '2026-01-05', others)).toBeNull();
+        expect(repeatedLot({ currency: 'crc', batch: '', amount: 5 }, '2026-01-05', others)).toBeNull();
     });
 });

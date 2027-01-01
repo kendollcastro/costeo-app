@@ -6,6 +6,7 @@ import type {
     CashClosingEvent,
     CashDayOrder,
     CashDayState,
+    CashDayTip,
     CashSettings,
     ClosingAdjustment,
     ClosingBucket,
@@ -218,6 +219,19 @@ export const getDayOrders = async (
     });
     if (error) throw new Error(error.message);
     return ((data ?? []) as Row[]).map(mapCashDayOrderRow);
+};
+
+export const getDayTips = async (clientId: string, day: string): Promise<CashDayTip[]> => {
+    const { data, error } = await db().rpc('cash_day_tips', { p_client_id: clientId, p_day: day });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(row => ({
+        order_id: asNullableString(row.order_id),
+        table_name: asString(row.table_name),
+        waiter: asString(row.waiter),
+        closed_time: asString(row.closed_time),
+        bucket: asString(row.bucket, 'unknown') as CashDayTip['bucket'],
+        amount: asNumber(row.amount),
+    })).sort((a, b) => Number(a.order_id === null) - Number(b.order_id === null));
 };
 
 export interface SaveCashClosingInput {

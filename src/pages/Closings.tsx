@@ -38,7 +38,7 @@ import {
     type ClosingComparison,
 } from '../domain/cierres/comparison';
 import { adjustableItems, applyAdjustments, suggestAdjustments, type BucketDiffs } from '../domain/cierres/adjust';
-import { lotRows, lotsToSave, repeatedLotDay } from '../domain/cierres/lots';
+import { lotRows, lotsToSave, repeatedLot } from '../domain/cierres/lots';
 import { suggestOpeningFloat } from '../domain/cierres/float';
 import { closingConfirmGuard } from '../domain/cierres/confirm';
 import {
@@ -47,6 +47,7 @@ import {
     getClosingDays,
     getClosingEvents,
     getDayOrders,
+    getDayTips,
     reopenCashClosing,
     saveCashClosing,
     saveCashSettings,
@@ -57,6 +58,8 @@ import ClosingForm, { type ClosingFormState } from '../components/cierres/Closin
 import ComparisonPanel, { type ComparisonLine } from '../components/cierres/ComparisonPanel';
 import InternalPanel from '../components/cierres/InternalPanel';
 import OrdersPanel from '../components/cierres/OrdersPanel';
+import TipsPanel from '../components/cierres/TipsPanel';
+import { cardTips } from '../domain/cierres/tips';
 import { syncInvuSales } from '../services/invuSales';
 import { formatDateLabel, formatDateTimeLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
@@ -66,6 +69,7 @@ import type {
     CashClosingDay,
     CashClosingEvent,
     CashDayOrder,
+    CashDayTip,
     CashDayState,
     CashSettings,
     ClosingAdjustment,
@@ -175,6 +179,7 @@ const Closings: React.FC = () => {
     const [syncingDay, setSyncingDay] = useState<string | null>(null);
     const [orders, setOrders] = useState<CashDayOrder[]>([]);
     const [ordersLoading, setOrdersLoading] = useState(false);
+    const [tips, setTips] = useState<Record<string, CashDayTip[]>>({});
     const [events, setEvents] = useState<CashClosingEvent[]>([]);
     const [reopenOpen, setReopenOpen] = useState(false);
     const [reopenReason, setReopenReason] = useState('');
@@ -308,6 +313,12 @@ const Closings: React.FC = () => {
         }
     };
 
+    // Son informativas: si fallan, el cierre sigue igual.
+    const loadTips = async (day: string) => {
+        const rows = await getDayTips(clientId, day).catch(() => [] as CashDayTip[]);
+        setTips(prev => ({ ...prev, [`${clientId}|${day}`]: rows }));
+    };
+
     const openDay = async (row: CashClosingDay) => {
         // Fondo sugerido: el del último cierre anterior que incluía el fondo;
         // si no hay, el de cash_settings. Nunca 0 por un cierre sin fondo.
@@ -333,6 +344,7 @@ const Closings: React.FC = () => {
         setAdjusting(false);
         setOrders([]);
         setEvents([]);
+        void loadTips(row.day);
         // Conteo a ciegas: sin cierre guardado no se piden ni se muestran las
         // órdenes de Invu (aparecen al guardar el borrador).
         if (!row.closing) return;
@@ -674,6 +686,7 @@ const Closings: React.FC = () => {
         saved
     );
     const invuCards = current?.synced_at && current.state !== 'sin_actualizar' && invuNow ? { crc: round2(invuNow.cardCrc), usd: round2(invuNow.cardUsd) } : null;
+    const dayTips = (selected && tips[`${clientId}|${selected.day}`]) ?? [];
     const otherLots = days.filter(day => day.closing).map(day => ({ day: day.day, batches: day.closing!.card_batches }));
 
     const isToday = selected?.day === todayInCostaRica();
@@ -1156,9 +1169,10 @@ const Closings: React.FC = () => {
                                     money={money}
                                     invuCards={invuCards}
                                     tolerance={{ crc: toleranceCrc, usd: settings?.tolerance_usd ?? DEFAULT_TOLERANCE_USD }}
+                                    cardTips={{ crc: cardTips(dayTips, 'crc'), usd: cardTips(dayTips, 'usd') }}
                                     repeatedIn={row => {
-                                        const found = repeatedLotDay(row, selected.day, otherLots);
-                                        return found ? formatDateLabel(found, language) : null;
+                                        const found = repeatedLot(row, selected.day, otherLots);
+                                        return found && formatTranslation(t(found.sameAmount ? 'closings.lot.repeated' : 'closings.lot.carried'), { day: formatDateLabel(found.day, language) });
                                     }}
                                     onChange={patch => setForm(prev => ({ ...prev, ...patch }))}
                                 />
@@ -1196,6 +1210,7 @@ const Closings: React.FC = () => {
                             <Text type="secondary">{t('closings.missingRegister')}</Text>
                         )}
 
+                        {savedClosing && !editing && !adjusting && <TipsPanel tips={dayTips} money={money} />}
                         {savedClosing && !adjusting && (
                             <InternalPanel orders={orders} loading={ordersLoading} total={selected.invu_internal} money={money} />
                         )}

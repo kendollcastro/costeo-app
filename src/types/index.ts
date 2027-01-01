@@ -723,6 +723,16 @@ export interface CashDayOrder {
     payments: CashDayOrderPayment[];
 }
 
+/** Propina voluntaria de una cuenta; sin order_id si Invu solo la trae en el total del día. */
+export interface CashDayTip {
+    order_id: string | null;
+    table_name: string;
+    waiter: string;
+    closed_time: string;
+    bucket: 'cash' | 'card_crc' | 'card_usd' | 'transfer' | 'internal' | 'other' | 'mixed' | 'unknown';
+    amount: number;
+}
+
 // ---------- Comisiones (012) ----------
 
 export type CommissionStatus = 'pendiente' | 'pagada' | 'anulada';

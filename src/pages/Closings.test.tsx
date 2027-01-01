@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 
 const contextMocks = vi.hoisted(() => ({
     client: { activeClient: { id: 'origen', name: 'Origen', currency: 'crc' } },
@@ -17,6 +17,7 @@ const closingMocks = vi.hoisted(() => ({
     getCashSettings: vi.fn(),
     getClosingEvents: vi.fn(),
     getDayOrders: vi.fn(),
+    getDayTips: vi.fn(),
     reopenCashClosing: vi.fn(),
     saveCashClosing: vi.fn(),
     saveCashSettings: vi.fn(),
@@ -66,6 +67,7 @@ describe('Cierres — carga y mes vacío', () => {
         closingMocks.getClosingDays.mockResolvedValue([]);
         closingMocks.getClosingEvents.mockResolvedValue([]);
         closingMocks.getDayOrders.mockResolvedValue([]);
+        closingMocks.getDayTips.mockResolvedValue([]);
     });
 
     it('separa "falló la carga" de "mes sin días": error con Reintentar', async () => {
@@ -112,6 +114,7 @@ describe('Cierres — reajuste de formas de pago', () => {
         Object.values(closingMocks).forEach(fn => fn.mockReset());
         closingMocks.getCashSettings.mockResolvedValue(settings);
         closingMocks.getClosingEvents.mockResolvedValue([]);
+        closingMocks.getDayTips.mockResolvedValue([{ order_id: '3', table_name: 'Mesa 3', waiter: 'Ana', closed_time: '20:00', bucket: 'card_crc', amount: 5000 }]);
         closingMocks.getDayOrders.mockResolvedValue([order('1', 'Efectivo', 63000), order('2', 'Efectivo', 30000), order('3', 'Tarjeta Colones', 100000)]);
     });
 
@@ -121,6 +124,7 @@ describe('Cierres — reajuste de formas de pago', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'closings.continueButton' }));
 
         expect(await screen.findByText('closings.result.mixed')).toBeInTheDocument();
+        expect(within(await screen.findByRole('region', { name: 'closings.tips.title' })).getByText('Mesa 3 · 20:00 · Ana')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /closings.form.confirm/ })).toBeDisabled();
         // Las órdenes no estorban: hay que abrirlas.
         expect(screen.queryByText('closings.detail.allMethods')).toBeNull();

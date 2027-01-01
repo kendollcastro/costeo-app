@@ -16,7 +16,9 @@ interface CardLotsProps {
     invu: number | null;
     tolerance: number;
     money: (value: number) => string;
-    /** Día donde ya está ese mismo lote, listo para mostrar. */
+    /** Cuánto de lo cobrado son propinas, listo para mostrar. */
+    tipsNote: string | null;
+    /** Aviso si ese lote ya está en otro cierre, listo para mostrar. */
     repeatedIn: (row: LotRow) => string | null;
     onChange: (rows: LotRow[]) => void;
 }
@@ -24,7 +26,7 @@ interface CardLotsProps {
 const inputStyles = { input: { height: 46, fontSize: 18, fontWeight: 600 } };
 
 /** Una moneda del datáfono: sus lotes y, al lado, lo que dice Invu. */
-const CardLots: React.FC<CardLotsProps> = ({ currency, title, rows, invu, tolerance, money, repeatedIn, onChange }) => {
+const CardLots: React.FC<CardLotsProps> = ({ currency, title, rows, invu, tolerance, money, tipsNote, repeatedIn, onChange }) => {
     const { t } = useLanguage();
     const total = lotTotal(rows, currency);
     const diff = total === null || invu === null ? null : round2(total - invu);
@@ -78,7 +80,7 @@ const CardLots: React.FC<CardLotsProps> = ({ currency, title, rows, invu, tolera
                         </div>
                         {repeated && (
                             <div style={{ color: TONE.warn.color, fontSize: 14, fontWeight: 600, marginTop: 4 }}>
-                                <WarningFilled /> {formatTranslation(t('closings.lot.repeated'), { day: repeated })}
+                                <WarningFilled /> {repeated}
                             </div>
                         )}
                     </div>
@@ -95,6 +97,7 @@ const CardLots: React.FC<CardLotsProps> = ({ currency, title, rows, invu, tolera
                     {figure(t('closings.lot.terminal'), total === null ? '—' : money(total))}
                     {figure(t('closings.lot.invu'), invu === null ? '—' : money(invu))}
                 </div>
+                {tipsNote && invu !== null && <div style={{ fontSize: 14, color: '#1F2937', marginTop: 4 }}>{tipsNote}</div>}
                 <div style={{ fontSize: 15, fontWeight: 700, marginTop: 6 }} aria-live="polite">
                     {invu === null ? t('closings.lot.noInvu')
                         : diff === null ? t('closings.lot.waiting')

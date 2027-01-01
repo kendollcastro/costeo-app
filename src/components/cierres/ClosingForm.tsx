@@ -36,6 +36,9 @@ interface ClosingFormProps {
     /** Tarjetas según Invu, para comparar mientras se anota; null si no ha llegado. El efectivo sigue a ciegas. */
     invuCards: Record<CardCurrency, number> | null;
     tolerance: Record<CardCurrency, number>;
+    /** Propinas que entraron por el datáfono, en colones. */
+    cardTips: Record<CardCurrency, number>;
+    /** Aviso listo para mostrar si ese lote ya está en otro cierre. */
     repeatedIn: (row: LotRow) => string | null;
     onChange: (patch: Partial<ClosingFormState>) => void;
 }
@@ -57,7 +60,7 @@ const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode 
 
 const grid: React.CSSProperties = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' };
 
-const ClosingForm: React.FC<ClosingFormProps> = ({ form, defaultFloat, money, invuCards, tolerance, repeatedIn, onChange }) => {
+const ClosingForm: React.FC<ClosingFormProps> = ({ form, defaultFloat, money, invuCards, tolerance, cardTips, repeatedIn, onChange }) => {
     const { t } = useLanguage();
     const [counterOpen, setCounterOpen] = useState(false);
     const [bills, setBills] = useState<Record<number, number | null>>({});
@@ -174,6 +177,7 @@ const ClosingForm: React.FC<ClosingFormProps> = ({ form, defaultFloat, money, in
                             invu={invuCards ? invuCards[currency] : null}
                             tolerance={tolerance[currency]}
                             money={value => money(value, currency === 'usd')}
+                            tipsNote={cardTips[currency] > 0 ? formatTranslation(t('closings.lot.tips'), { amount: money(cardTips[currency]) }) : null}
                             repeatedIn={repeatedIn}
                             onChange={rows => setLots(currency, rows)}
                         />
