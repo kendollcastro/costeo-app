@@ -38,6 +38,7 @@ import {
     type ClosingComparison,
 } from '../domain/cierres/comparison';
 import { adjustableItems, applyAdjustments, suggestAdjustments, type BucketDiffs } from '../domain/cierres/adjust';
+import { lotRows, lotsToSave, repeatedLotDay } from '../domain/cierres/lots';
 import { suggestOpeningFloat } from '../domain/cierres/float';
 import { closingConfirmGuard } from '../domain/cierres/confirm';
 import {
@@ -103,6 +104,7 @@ const emptyForm = (closing: CashClosing | null): ClosingFormState => ({
     withdrawalsNote: closing?.withdrawals_note ?? '',
     cardCrc: closing?.card_crc ?? null,
     cardUsd: closing?.card_usd ?? null,
+    lots: lotRows(closing?.card_batches ?? [], closing?.card_crc ?? null, closing?.card_usd ?? null),
     transfers: closing?.transfers ?? null,
     notes: closing?.notes ?? '',
     explanation: closing?.explanation ?? '',
@@ -401,6 +403,7 @@ const Closings: React.FC = () => {
             withdrawals_note: form.withdrawalsNote.trim(),
             card_crc: form.cardCrc ?? 0,
             card_usd: form.cardUsd ?? 0,
+            card_batches: lotsToSave(form.lots),
             transfers: form.transfers,
             notes: form.notes.trim(),
             confirm,
@@ -595,7 +598,10 @@ const Closings: React.FC = () => {
         };
         const invu = applyAdjustments(raw, adjustments);
         const line = (key: ClosingBucket, label: TranslationKey, counted: number | null, value: number, original: number, diff: number | null): ComparisonLine =>
-            ({ key, label: t(label), counted, invu: value, original, diff, ...diffLabel(diff, key === 'card_usd') });
+            ({
+                key, label: t(label), counted, invu: value, original, diff, ...diffLabel(diff, key === 'card_usd'),
+                batches: closing.card_batches.filter(item => item.batch && key === `card_${item.currency}`).map(item => item.batch),
+            });
         return [
             line('cash', 'closings.method.cash', round2(invu.cash + result.diffCash), invu.cash, raw.cash, result.diffCash),
             line('card_crc', 'closings.method.cardCrc', closing.card_crc, invu.cardCrc, raw.cardCrc, result.diffCardCrc),
@@ -661,6 +667,14 @@ const Closings: React.FC = () => {
         inputMode: 'decimal' as const,
         style: { width: '100%', minHeight: 44 },
     };
+
+    // Las tarjetas salen del papel del banco: verlas al lado de Invu no le quita valor al conteo a ciegas del efectivo.
+    const invuNow = current && applyAdjustments(
+        { cash: current.invu_cash, cardCrc: current.invu_card_crc, cardUsd: current.invu_card_usd, transfers: current.invu_transfers },
+        saved
+    );
+    const invuCards = current?.synced_at && current.state !== 'sin_actualizar' && invuNow ? { crc: round2(invuNow.cardCrc), usd: round2(invuNow.cardUsd) } : null;
+    const otherLots = days.filter(day => day.closing).map(day => ({ day: day.day, batches: day.closing!.card_batches }));
 
     const isToday = selected?.day === todayInCostaRica();
     const footerNote = !canManage || isConfirmed || adjusting ? null
@@ -1140,6 +1154,12 @@ const Closings: React.FC = () => {
                                     form={form}
                                     defaultFloat={settings?.opening_float ?? 0}
                                     money={money}
+                                    invuCards={invuCards}
+                                    tolerance={{ crc: toleranceCrc, usd: settings?.tolerance_usd ?? DEFAULT_TOLERANCE_USD }}
+                                    repeatedIn={row => {
+                                        const found = repeatedLotDay(row, selected.day, otherLots);
+                                        return found ? formatDateLabel(found, language) : null;
+                                    }}
                                     onChange={patch => setForm(prev => ({ ...prev, ...patch }))}
                                 />
                             ) : (

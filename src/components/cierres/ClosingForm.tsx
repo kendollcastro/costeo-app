@@ -3,6 +3,8 @@ import { Button, Input, Segmented } from 'antd';
 import { CalculatorOutlined } from '@ant-design/icons';
 import { InputNumber } from '../common/NumberField';
 import { TONE } from '../comisiones/tones';
+import CardLots from './CardLots';
+import { lotTotal, type CardCurrency, type LotRow } from '../../domain/cierres/lots';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatTranslation } from '../../utils/planilla';
 import { round2 } from '../../utils/currency';
@@ -20,6 +22,8 @@ export interface ClosingFormState {
     withdrawalsNote: string;
     cardCrc: number | null;
     cardUsd: number | null;
+    /** Detalle por lote; cardCrc y cardUsd son su suma. */
+    lots: LotRow[];
     transfers: number | null;
     notes: string;
     explanation: string;
@@ -29,6 +33,10 @@ interface ClosingFormProps {
     form: ClosingFormState;
     defaultFloat: number;
     money: (value: number, usd?: boolean) => string;
+    /** Tarjetas según Invu, para comparar mientras se anota; null si no ha llegado. El efectivo sigue a ciegas. */
+    invuCards: Record<CardCurrency, number> | null;
+    tolerance: Record<CardCurrency, number>;
+    repeatedIn: (row: LotRow) => string | null;
     onChange: (patch: Partial<ClosingFormState>) => void;
 }
 
@@ -49,7 +57,7 @@ const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode 
 
 const grid: React.CSSProperties = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' };
 
-const ClosingForm: React.FC<ClosingFormProps> = ({ form, defaultFloat, money, onChange }) => {
+const ClosingForm: React.FC<ClosingFormProps> = ({ form, defaultFloat, money, invuCards, tolerance, repeatedIn, onChange }) => {
     const { t } = useLanguage();
     const [counterOpen, setCounterOpen] = useState(false);
     const [bills, setBills] = useState<Record<number, number | null>>({});
@@ -60,7 +68,12 @@ const ClosingForm: React.FC<ClosingFormProps> = ({ form, defaultFloat, money, on
     // Contó menos colones que el fondo: lo más probable es que el fondo se quedó en la caja.
     const floatLeft = form.includesFloat && form.cashCounted !== null && form.cashCounted < openingFloat;
 
-    const amount = (key: 'cashCounted' | 'openingFloat' | 'cashUsd' | 'usdRate' | 'withdrawals' | 'cardCrc' | 'cardUsd' | 'transfers') => (
+    const setLots = (currency: CardCurrency, rows: LotRow[]) => onChange({
+        lots: [...form.lots.filter(row => row.currency !== currency), ...rows],
+        [currency === 'crc' ? 'cardCrc' : 'cardUsd']: lotTotal(rows, currency),
+    });
+
+    const amount = (key: 'cashCounted' | 'openingFloat' | 'cashUsd' | 'usdRate' | 'withdrawals' | 'transfers') => (
         <InputNumber
             min={0}
             precision={2}
@@ -151,9 +164,22 @@ const ClosingForm: React.FC<ClosingFormProps> = ({ form, defaultFloat, money, on
             </Section>
 
             <Section title={t('closings.form.dataphone')}>
+                <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))' }}>
+                    {(['crc', 'usd'] as const).map(currency => (
+                        <CardLots
+                            key={currency}
+                            currency={currency}
+                            title={t(currency === 'crc' ? 'closings.form.cardCrc' : 'closings.form.cardUsd')}
+                            rows={form.lots.filter(row => row.currency === currency)}
+                            invu={invuCards ? invuCards[currency] : null}
+                            tolerance={tolerance[currency]}
+                            money={value => money(value, currency === 'usd')}
+                            repeatedIn={repeatedIn}
+                            onChange={rows => setLots(currency, rows)}
+                        />
+                    ))}
+                </div>
                 <div style={grid}>
-                    <Field label={t('closings.form.cardCrc')} hint={t('closings.form.dataphoneHelp')}>{amount('cardCrc')}</Field>
-                    <Field label={t('closings.form.cardUsd')} hint={t('closings.form.dataphoneHelp')}>{amount('cardUsd')}</Field>
                     <Field label={t('closings.form.transfers')}>{amount('transfers')}</Field>
                 </div>
             </Section>

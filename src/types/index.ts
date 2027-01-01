@@ -620,6 +620,13 @@ export interface ClosingAdjustment {
     invoice: string;
 }
 
+/** Un lote del datáfono: su número (puede faltar) y su monto en esa moneda. */
+export interface CardBatch {
+    currency: 'crc' | 'usd';
+    batch: string;
+    amount: number;
+}
+
 export interface CashClosing {
     id: string;
     client_id: string;
@@ -632,6 +639,8 @@ export interface CashClosing {
     withdrawals_note: string;
     card_crc: number;
     card_usd: number;
+    /** Detalle de card_crc y card_usd por lote; vacío en cierres viejos. */
+    card_batches: CardBatch[];
     /** Billetes en dólares contados aparte (US$). */
     cash_usd: number;
     /** Tipo de cambio usado para esos billetes (₡ por US$). */

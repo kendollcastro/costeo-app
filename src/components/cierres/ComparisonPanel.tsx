@@ -19,6 +19,8 @@ export interface ComparisonLine {
     diff: number | null;
     ok: boolean;
     text: string;
+    /** Números de lote, si se anotaron. */
+    batches?: string[];
 }
 
 interface ComparisonPanelProps {
@@ -83,6 +85,12 @@ const ComparisonPanel: React.FC<ComparisonPanelProps> = ({
                                     <strong style={{ whiteSpace: 'nowrap' }}>{row.value === null ? '—' : money(row.value, usd)}</strong>
                                 </div>
                             ))}
+                            {line.batches && line.batches.length > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14 }}>
+                                    <span>{t('closings.lot.number')}</span>
+                                    <strong style={{ overflowWrap: 'anywhere', textAlign: 'right' }}>{line.batches.join(', ')}</strong>
+                                </div>
+                            )}
                             {Math.abs(line.original - line.invu) > 0.004 && (
                                 <div style={{ fontSize: 13, color: TONE.muted.color, marginTop: 2 }}>
                                     {formatTranslation(t('closings.adjust.before'), { amount: money(line.original, usd) })}

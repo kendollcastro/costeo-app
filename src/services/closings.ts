@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import type {
+    CardBatch,
     CashClosing,
     CashClosingDay,
     CashClosingEvent,
@@ -54,6 +55,13 @@ const mapAdjustments = (value: unknown): ClosingAdjustment[] =>
         invoice: asString(row.invoice),
     }));
 
+const mapBatches = (value: unknown): CardBatch[] =>
+    (Array.isArray(value) ? value as Row[] : []).map(row => ({
+        currency: row.currency === 'usd' ? 'usd' : 'crc',
+        batch: asString(row.batch),
+        amount: asNumber(row.amount),
+    }));
+
 export const mapCashClosingRow = (row: Row): CashClosing => ({
     id: asString(row.id),
     client_id: asString(row.client_id),
@@ -66,6 +74,7 @@ export const mapCashClosingRow = (row: Row): CashClosing => ({
     withdrawals_note: asString(row.withdrawals_note),
     card_crc: asNumber(row.card_crc),
     card_usd: asNumber(row.card_usd),
+    card_batches: mapBatches(row.card_batches),
     cash_usd: asNumber(row.cash_usd),
     cash_usd_rate: asNumber(row.cash_usd_rate),
     transfers: asNullableNumber(row.transfers),
@@ -221,6 +230,7 @@ export interface SaveCashClosingInput {
     withdrawals_note: string;
     card_crc: number;
     card_usd: number;
+    card_batches: CardBatch[];
     cash_usd: number;
     usd_rate: number;
     opening_float: number;
@@ -248,6 +258,7 @@ export const saveCashClosing = async (input: SaveCashClosingInput): Promise<Cash
         p_opening_float: input.opening_float,
         p_cash_usd: input.cash_usd,
         p_usd_rate: input.usd_rate,
+        p_card_batches: input.card_batches,
     });
     if (error) throw new Error(error.message);
     const row = Array.isArray(data) ? data[0] : data;
@@ -308,6 +319,7 @@ const CLOSING_ERROR_KEYS: Record<string, TranslationKey> = {
     CLOSING_ADJUSTMENT_STALE: 'closings.errors.adjustStale',
     CLOSING_ADJUSTMENT_INVALID: 'closings.errors.adjustInvalid',
     CLOSING_USD_RATE: 'closings.errors.usdRate',
+    CLOSING_BATCHES: 'closings.errors.batches',
 };
 
 export const closingErrorKey = (cause: unknown): TranslationKey => {
