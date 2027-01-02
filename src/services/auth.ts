@@ -89,7 +89,8 @@ export const signIn = async (email: string, password: string): Promise<AuthSessi
 
 export const signOut = async (): Promise<void> => {
     if (!isSupabaseConfigured || !supabase) return;
-    await supabase.auth.signOut();
+    // Solo este aparato: sin "local", Supabase cierra la sesión en todos.
+    await supabase.auth.signOut({ scope: 'local' });
 };
 
 /** Envía el correo de recuperación. La pantalla siempre muestra el mismo mensaje. */

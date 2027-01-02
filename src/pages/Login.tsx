@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Form, Input, Button, Typography, message } from 'antd';
+import { Checkbox, Form, Input, Button, Typography, message } from 'antd';
 import { MailOutlined, LockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { requestPasswordReset } from '../services/auth';
+import { isRemembered, rememberedEmail, saveEmail, setRemembered } from '../services/sessionStore';
 
 const { Title, Text } = Typography;
 
@@ -34,10 +35,12 @@ const Login: React.FC = () => {
         message.success(t('auth.forgotSent'));
     };
 
-    const onFinish = async (values: { email: string; password: string }) => {
+    const onFinish = async (values: { email: string; password: string; remember: boolean }) => {
         setLoading(true);
         try {
+            setRemembered(values.remember);
             await signIn(values.email, values.password);
+            saveEmail(values.email);
             navigate('/', { replace: true });
         } catch (e) {
             console.error('[Login] error:', e);
@@ -94,7 +97,7 @@ const Login: React.FC = () => {
                 <Title level={3} style={{ margin: '24px 0 4px', letterSpacing: '-0.02em' }}>{t('auth.welcome')}</Title>
                 <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>{t('auth.subtitle')}</Text>
 
-                <Form form={form} layout="vertical" onFinish={onFinish} requiredMark={false}>
+                <Form form={form} layout="vertical" onFinish={onFinish} requiredMark={false} initialValues={{ email: rememberedEmail(), remember: isRemembered() }}>
                     <Form.Item
                         name="email"
                         label={t('auth.email')}
@@ -103,7 +106,8 @@ const Login: React.FC = () => {
                         <Input
                             prefix={<MailOutlined style={{ color: '#9CA3AF' }} />}
                             size="large"
-                            autoComplete="email"
+                            autoComplete="username"
+                            inputMode="email"
                             style={{ borderRadius: 10, height: 44 }}
                         />
                     </Form.Item>
@@ -119,6 +123,10 @@ const Login: React.FC = () => {
                             autoComplete="current-password"
                             style={{ borderRadius: 10, height: 44 }}
                         />
+                    </Form.Item>
+
+                    <Form.Item name="remember" valuePropName="checked" extra={t('auth.rememberHint')} style={{ marginBottom: 12 }}>
+                        <Checkbox style={{ minHeight: 44, alignItems: 'center', fontSize: 16 }}>{t('auth.remember')}</Checkbox>
                     </Form.Item>
 
                     <Button
