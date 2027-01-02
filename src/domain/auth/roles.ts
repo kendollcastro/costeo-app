@@ -69,7 +69,8 @@ export type Permission =
     | 'stock.view'
     | 'stock.count'
     | 'stock.review'
-    | 'prospects.manage';
+    | 'prospects.manage'
+    | 'tasks.view';
 
 const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     consultant: [
@@ -85,6 +86,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'operation.view',
         'results.view',
         'prospects.manage',
+        'tasks.view',
         'personal.view',
         'personal.edit',
         'schedules.view',
@@ -139,6 +141,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'operation.view',
         'results.view',
         'prospects.manage',
+        'tasks.view',
         'personal.view',
         'personal.edit',
         'schedules.view',
@@ -196,6 +199,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
         'operation.view',
         'results.view',
         'prospects.manage',
+        'tasks.view',
         'personal.view',
         'personal.edit',
         'schedules.view',

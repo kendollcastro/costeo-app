@@ -56,6 +56,16 @@ vi.mock('./services/invuSales', () => ({
     syncInvuSalesHistoryWindow: vi.fn(async () => ({ ok: true })),
 }));
 
+vi.mock('./services/pendingTasks', () => ({
+    getPendingTasks: vi.fn(async () => ({
+        today: '2026-01-05',
+        tasks: [
+            { key: 'closing_missing', count: 2, crc: null, usd: null, since: '2025-12-30', days: ['2025-12-30', '2026-01-04'], names: [] },
+            { key: 'payroll_draft', count: 1, crc: null, usd: null, since: '2025-12-31', days: [], names: [] },
+        ],
+    })),
+}));
+
 const invuClient = (): Client => ({
     id: 'origen',
     name: 'Origen',
@@ -101,9 +111,13 @@ describe('route guards and section access', () => {
 
         renderAt('/planilla');
 
-        await waitFor(() => expect(window.location.pathname).toBe('/operation'));
-        expect(await screen.findByText('Ventas diarias sincronizadas desde Invu')).toBeInTheDocument();
+        await waitFor(() => expect(window.location.pathname).toBe('/hoy'));
+        const card = await screen.findByTestId('task-closing_missing');
+        expect(card).toHaveAttribute('href', '/cierres?mes=2025-12');
+        expect(card).toHaveTextContent('30 dic, 4 ene');
         expect(screen.queryByText('Planilla')).not.toBeInTheDocument();
+        // La planilla está apagada para este rol: su pendiente tampoco sale.
+        expect(screen.queryByTestId('task-payroll_draft')).not.toBeInTheDocument();
     });
 
     it('muestra la pantalla sin acceso, sin bucles, cuando un rol no ve ninguna sección', async () => {

@@ -22,6 +22,7 @@ const Clients = lazy(() => import('./pages/Clients'));
 const Login = lazy(() => import('./pages/Login'));
 const NewPassword = lazy(() => import('./pages/NewPassword'));
 const Pos = lazy(() => import('./pages/Pos'));
+const Today = lazy(() => import('./pages/Today'));
 const Operation = lazy(() => import('./pages/Operation'));
 const Results = lazy(() => import('./pages/Results'));
 const Allies = lazy(() => import('./pages/Allies'));
@@ -187,6 +188,7 @@ const App: React.FC = () => {
                       <Route path="recipes/new" element={<NavGuard navPath="/recipes"><RecipeDetail /></NavGuard>} />
                       <Route path="recipes/:id" element={<NavGuard navPath="/recipes"><RecipeDetail /></NavGuard>} />
                       <Route path="profitability" element={<NavGuard navPath="/profitability"><Profitability /></NavGuard>} />
+                      <Route path="hoy" element={<NavGuard navPath="/hoy"><Today /></NavGuard>} />
                       <Route path="resultados" element={<NavGuard navPath="/resultados"><Results /></NavGuard>} />
                       <Route path="aliados" element={<NavGuard navPath="/aliados"><Allies /></NavGuard>} />
                       <Route path="operation" element={<NavGuard navPath="/operation"><Operation /></NavGuard>} />

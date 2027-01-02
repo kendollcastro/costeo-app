@@ -127,7 +127,7 @@ describe('MobileNav', () => {
         renderWithProviders('/dashboard');
 
         await waitFor(() => expect(screen.getByRole('button', { name: /more/i })).toBeInTheDocument());
-        expect(shortcutHrefs()).toEqual(['/operation', '/resultados', '/servicio', '/horarios']);
+        expect(shortcutHrefs()).toEqual(['/hoy', '/operation', '/resultados', '/horarios']);
 
         await user.click(screen.getByRole('button', { name: /more/i }));
         const drawer = await screen.findByRole('dialog');
@@ -188,7 +188,7 @@ describe('MobileNav', () => {
         renderWithProviders('/dashboard');
 
         await waitFor(() => expect(screen.getByRole('navigation')).toBeInTheDocument());
-        expect(shortcutHrefs()).toEqual(['/operation', '/resultados', '/servicio', '/horarios']);
+        expect(shortcutHrefs()).toEqual(['/hoy', '/operation', '/resultados', '/horarios']);
 
         await user.click(screen.getByRole('button', { name: /more/i }));
         const drawer = await screen.findByRole('dialog');
@@ -309,7 +309,7 @@ describe('MobileNav', () => {
         renderWithProviders('/dashboard');
 
         await waitFor(() => expect(screen.getByRole('navigation')).toBeInTheDocument());
-        expect(shortcutHrefs()).toEqual(['/resultados', '/servicio', '/horarios']);
+        expect(shortcutHrefs()).toEqual(['/hoy', '/resultados', '/horarios']);
 
         const user = userEvent.setup();
         await user.click(screen.getByRole('button', { name: /more/i }));

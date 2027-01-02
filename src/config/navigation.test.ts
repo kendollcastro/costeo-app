@@ -264,9 +264,9 @@ describe('navigation config', () => {
 
     it('builds at most four mobile shortcuts following each role priority', () => {
         const expected: Record<UserRole, string[]> = {
-            consultant: ['/operation', '/resultados', '/servicio', '/horarios'],
-            owner: ['/operation', '/resultados', '/servicio', '/horarios'],
-            manager: ['/operation', '/resultados', '/servicio', '/horarios'],
+            consultant: ['/hoy', '/operation', '/resultados', '/horarios'],
+            owner: ['/hoy', '/operation', '/resultados', '/horarios'],
+            manager: ['/hoy', '/operation', '/resultados', '/horarios'],
             floor_lead: ['/conteo', '/mermas', '/horarios', '/servicio'],
             kitchen_lead: ['/conteo', '/mermas', '/horarios', '/personal'],
             staff: ['/mi-horario', '/mis-boletas', '/servicio'],
@@ -359,7 +359,7 @@ describe('navigation config', () => {
         }));
         expect(ownerVisible.map(option => option.path)).not.toContain('/operation');
         expect(getMobileShortcuts(ownerVisible, 'owner').map(option => option.path))
-            .toEqual(['/resultados', '/servicio', '/horarios']);
+            .toEqual(['/hoy', '/resultados', '/horarios']);
 
         // Sección no financiera oculta para un rol con permiso.
         const kitchenVisible = getVisibleNavOptions(makeSectionContext('kitchen_lead', INVU_MODULES, {
@@ -525,23 +525,26 @@ describe('navigation config', () => {
 
     it('computes the home path by role, restaurant type and visible options', () => {
         const ownerVisible = getVisibleNavOptions(makeContext('owner', INVU_MODULES));
-        expect(getHomePath('owner', ownerVisible, true)).toBe('/operation');
-        expect(getHomePath('manager', ownerVisible, true)).toBe('/operation');
-        expect(getHomePath('consultant', ownerVisible, true)).toBe('/operation');
-        expect(getFirstVisibleNavPath(ownerVisible)).toBe('/dashboard');
+        expect(getHomePath('owner', ownerVisible, true)).toBe('/hoy');
+        expect(getHomePath('manager', ownerVisible, true)).toBe('/hoy');
+        expect(getHomePath('consultant', ownerVisible, true)).toBe('/hoy');
+        expect(getFirstVisibleNavPath(ownerVisible)).toBe('/hoy');
 
-        // Ventas oculta → Tablero si está habilitado.
+        // Con Ventas oculta, Pendientes sigue siendo el inicio.
         const noSalesOwner = getVisibleNavOptions(makeSectionContext('owner', INVU_MODULES, {
             all: { sales: false },
         }));
-        expect(getHomePath('owner', noSalesOwner, true)).toBe('/dashboard');
+        expect(getHomePath('owner', noSalesOwner, true)).toBe('/hoy');
 
-        // Config exacta de Origen: sin Tablero → primera sección visible.
+        // Config exacta de Origen: sin Tablero.
         const origenModules = resolveModules(['operation'], 'invu');
         const origenOwner = getVisibleNavOptions(makeSectionContext('owner', origenModules, {
             all: { sales: false },
         }));
-        expect(getHomePath('owner', origenOwner, true)).toBe('/resultados');
+        expect(getHomePath('owner', origenOwner, true)).toBe('/hoy');
+        for (const role of ['kitchen_lead', 'floor_lead', 'staff', 'accountant'] as const) {
+            expect(visiblePaths(role, origenModules), role).not.toContain('/hoy');
+        }
 
         // Sin secciones visibles → null (pantalla sin acceso, sin bucles).
         expect(getHomePath('accountant', [], true)).toBeNull();
@@ -549,7 +552,7 @@ describe('navigation config', () => {
 
         // Sin Invu se conserva el inicio actual.
         const consultantVisible = getVisibleNavOptions(makeContext('consultant', OPERATION_MODULES));
-        expect(getFirstVisibleNavPath(consultantVisible)).toBe('/clients');
+        expect(getFirstVisibleNavPath(consultantVisible)).toBe('/hoy');
         expect(getHomePath('consultant', consultantVisible, false)).toBe('/clients');
         expect(getHomePath('owner', ownerVisible, false)).toBe('/dashboard');
         expect(getHomePath('owner', [], false)).toBeNull();

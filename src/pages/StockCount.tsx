@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { queryParam } from '../utils/query';
 import {
     Alert,
     Button,
@@ -100,7 +101,7 @@ const StockCount: React.FC = () => {
     const canCount = can('stock.count');
     const canReview = can('stock.review');
 
-    const [tab, setTab] = useState(canCount ? 'count' : 'counts');
+    const [tab, setTab] = useState(() => queryParam('ver', /^(counts|purchases)$/) ?? (canCount ? 'count' : 'counts'));
     const [editCountId, setEditCountId] = useState<string | null>(null);
     const [refreshKey, setRefreshKey] = useState(0);
     const bump = () => setRefreshKey(k => k + 1);

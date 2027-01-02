@@ -5,6 +5,7 @@ import {
     BarChartOutlined,
     CalculatorOutlined,
     CalendarOutlined,
+    CheckSquareOutlined,
     ClockCircleOutlined,
     ContainerOutlined,
     DashboardOutlined,
@@ -63,6 +64,14 @@ export interface NavContext {
  * Cada opción declara ruta, texto, ícono, permiso, módulo opcional y grupo.
  */
 export const NAV_OPTIONS: readonly NavOption[] = [
+    {
+        path: '/hoy',
+        labelKey: 'nav.today',
+        icon: <CheckSquareOutlined />,
+        permission: 'tasks.view',
+        module: 'operation',
+        group: 'main',
+    },
     {
         path: '/clients',
         labelKey: 'nav.clients',
@@ -329,7 +338,7 @@ export const getFirstVisibleNavPath = (visibleOptions: readonly NavOption[]): st
 
 /**
  * Ruta de inicio según rol, tipo de restaurante y opciones realmente visibles.
- * Con Invu: owner, manager y consultant entran a /operation (Ventas).
+ * Con Invu: owner, manager y consultant entran a /hoy (Pendientes).
  * Sin Invu se conserva el inicio actual (consultant → /clients, resto → /dashboard).
  */
 export const getHomePath = (
@@ -343,9 +352,9 @@ export const getHomePath = (
     if (isInvu) {
         if (
             (role === 'owner' || role === 'manager' || role === 'consultant')
-            && paths.has('/operation')
+            && (paths.has('/hoy') || paths.has('/operation'))
         ) {
-            return '/operation';
+            return paths.has('/hoy') ? '/hoy' : '/operation';
         }
         if (role === 'consultant') {
             return paths.has('/clients') ? '/clients' : getFirstVisibleNavPath(visibleOptions);
@@ -437,9 +446,9 @@ export const getNavHeaderLabelKeys = (
 
 /** Prioridad de accesos directos del menú móvil por rol. */
 export const MOBILE_PRIORITY_PATHS: Record<UserRole, readonly string[]> = {
-    consultant: ['/operation', '/resultados', '/servicio', '/horarios'],
-    owner: ['/operation', '/resultados', '/servicio', '/horarios'],
-    manager: ['/operation', '/resultados', '/servicio', '/horarios'],
+    consultant: ['/hoy', '/operation', '/resultados', '/horarios'],
+    owner: ['/hoy', '/operation', '/resultados', '/horarios'],
+    manager: ['/hoy', '/operation', '/resultados', '/horarios'],
     floor_lead: ['/conteo', '/mermas', '/horarios', '/servicio'],
     kitchen_lead: ['/conteo', '/mermas', '/horarios', '/personal'],
     staff: ['/mi-horario', '/mis-boletas', '/servicio'],

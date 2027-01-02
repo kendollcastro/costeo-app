@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { queryParam } from '../utils/query';
 import { createPortal } from 'react-dom';
 import {
     Alert,
@@ -96,7 +97,7 @@ const Schedules: React.FC = () => {
     }, [role]);
 
     const [area, setArea] = useState<string>('Cocina');
-    const [weekStart, setWeekStart] = useState<string>(() => currentWeekStart());
+    const [weekStart, setWeekStart] = useState<string>(() => queryParam('semana', /^\d{4}-\d{2}-\d{2}$/) ?? currentWeekStart());
     const [employees, setEmployees] = useState<Employee[]>([]);
     const [catalog, setCatalog] = useState<ShiftCatalogItem[]>([]);
     const [schedule, setSchedule] = useState<Schedule | null>(null);

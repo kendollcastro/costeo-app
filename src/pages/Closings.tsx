@@ -60,6 +60,7 @@ import InternalPanel from '../components/cierres/InternalPanel';
 import OrdersPanel from '../components/cierres/OrdersPanel';
 import TipsPanel from '../components/cierres/TipsPanel';
 import { cardTips } from '../domain/cierres/tips';
+import { queryParam } from '../utils/query';
 import { syncInvuSales } from '../services/invuSales';
 import { formatDateLabel, formatDateTimeLabel, formatMoney } from '../utils/personal';
 import { formatTranslation } from '../utils/planilla';
@@ -164,7 +165,7 @@ const Closings: React.FC = () => {
     const currency = activeClient?.currency ?? 'crc';
     const canManage = can('closings.manage');
 
-    const [month, setMonth] = useState<string>(() => todayInCostaRica().slice(0, 7));
+    const [month, setMonth] = useState<string>(() => queryParam('mes', /^\d{4}-\d{2}$/) ?? todayInCostaRica().slice(0, 7));
     const [days, setDays] = useState<CashClosingDay[]>([]);
     const [settings, setSettings] = useState<CashSettings | null>(null);
     const [loading, setLoading] = useState(true);
