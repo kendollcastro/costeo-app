@@ -414,7 +414,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                     <Text strong style={{ fontSize: 15 }}>{providerNameOf(commission.provider_id)}</Text>
                     <div>
                         <Text type="secondary" style={{ fontSize: 13 }}>
-                            {commission.table_name || '—'} · {commission.waiter || '—'} · {commission.invoice || commission.num_cita}
+                            {[formatTranslation(t('commissions.order'), { number: commission.order_id }), commission.table_name, commission.waiter].filter(Boolean).join(' · ')}
                         </Text>
                     </div>
                 </div>
@@ -745,7 +745,7 @@ const StatementPrintView: React.FC<StatementPrintViewProps> = ({
                             <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{commission.group_name || '—'}</td>
                             <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{commission.guests}</td>
                             <td style={{ border: '1px solid #000', padding: '6px 8px' }}>
-                                {commission.table_name} · {commission.waiter} · {commission.invoice || commission.num_cita}
+                                {[formatTranslation(t('commissions.order'), { number: commission.order_id }), commission.table_name, commission.waiter].filter(Boolean).join(' · ')}
                             </td>
                             <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{money(commission.base)}</td>
                             <td style={{ border: '1px solid #000', padding: '6px 8px' }}>{commission.pct}%</td>

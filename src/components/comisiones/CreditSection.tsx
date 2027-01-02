@@ -69,7 +69,7 @@ const CreditSection: React.FC<CreditSectionProps> = ({ credits, providers, group
                 <div key={order.order_id} style={{ background: TONE.warn.background, borderRadius: 12, padding: 14, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
                     <div style={{ color: TONE.warn.color }}>
                         <div style={{ fontSize: 17, fontWeight: 800 }}>{formatTranslation(t('commissions.credit.whose'), { amount: money(order.amount) })}</div>
-                        <div style={{ fontSize: 15 }}>{[day(order.day), order.table_name, order.waiter, formatTranslation(t('commissions.credit.billTotal'), { amount: money(order.total) })].filter(Boolean).join(' · ')}</div>
+                        <div style={{ fontSize: 15 }}>{[formatTranslation(t('commissions.order'), { number: order.order_id }), day(order.day), order.table_name, order.waiter, formatTranslation(t('commissions.credit.billTotal'), { amount: money(order.total) })].filter(Boolean).join(' · ')}</div>
                     </div>
                     {credits.providers.length === 0
                         ? <div style={{ fontSize: 15 }}>{t('commissions.credit.nobody')}</div>

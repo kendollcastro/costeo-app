@@ -4,10 +4,11 @@ import { CheckOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { findSimilarProviders } from '../../domain/comisiones/statement';
 import { nextTuesday } from '../../domain/comisiones/grouping';
+import { matchesOrder, orderNumber } from '../../domain/comisiones/orderSearch';
 import { recentProviders } from '../../domain/comisiones/recent';
 import { normalizeForSearch } from '../../domain/mermas/catalog';
 import { addDays, parseISODate } from '../../domain/personal/week';
-import { commissionErrorKey, createProvider, getCommissionOrders, getCommissions, registerCommission } from '../../services/commissions';
+import { commissionErrorKey, createProvider, findCommissionOrder, getCommissionOrders, getCommissions, registerCommission } from '../../services/commissions';
 import { syncInvuSalesHistoryWindow } from '../../services/invuSales';
 import { formatDateLabel, formatMoney } from '../../utils/personal';
 import { formatTranslation } from '../../utils/planilla';
@@ -18,6 +19,7 @@ import type { CommissionOrderCandidate, CommissionProvider } from '../../types';
 const { Text } = Typography;
 const FIRST_PROVIDERS = 8;
 const DAY_BUTTONS = 5;
+const LOOKUP_MS = 400;
 
 export interface RegisterTabProps {
     clientId: string;
@@ -56,6 +58,7 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
     const [syncing, setSyncing] = useState(false);
     const [syncError, setSyncError] = useState(false);
     const [query, setQuery] = useState('');
+    const [lookup, setLookup] = useState<{ number: string; order: Awaited<ReturnType<typeof findCommissionOrder>>; failed: boolean } | null>(null);
     const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
     const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
     const [showBlocked, setShowBlocked] = useState(false);
@@ -115,6 +118,20 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
         return () => { active = false; };
     }, [clientId, today]);
 
+    // El número completo que no está en el día elegido se busca en todos los días.
+    const typed = orderNumber(query);
+    const outside = typed !== '' && !loading && !orders.some(order => order.order_id === typed) ? typed : '';
+    useEffect(() => {
+        if (!clientId || !outside) return;
+        let active = true;
+        const timer = window.setTimeout(() => {
+            findCommissionOrder(clientId, outside)
+                .then(order => { if (active) setLookup({ number: outside, order, failed: false }); })
+                .catch(cause => { console.error(cause); if (active) setLookup({ number: outside, order: null, failed: true }); });
+        }, LOOKUP_MS);
+        return () => { active = false; window.clearTimeout(timer); };
+    }, [clientId, outside]);
+
     const money = (value: number) => formatMoney(value, currency, language);
     const dayLabel = (day: string) => (day === today ? t('commissions.day.today') : day === addDays(today, -1) ? t('commissions.day.yesterday')
         : new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'es-CR', { weekday: 'short', day: 'numeric' }).format(parseISODate(day)));
@@ -166,16 +183,24 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
     };
 
     // ---- Cuentas
-    const needle = normalizeForSearch(query);
-    const found = needle
-        ? orders.filter(order => normalizeForSearch(`${order.table_name} ${order.invoice} ${order.waiter} ${order.num_cita}`).includes(needle))
-        : orders;
+    const found = orders.filter(order => matchesOrder(order, query));
+    const elsewhere = outside !== '' && lookup?.number === outside ? lookup : null;
     const isFree = (order: CommissionOrderCandidate) => !order.registered_provider && order.base > 0;
     const free = found.filter(isFree);
     const blocked = found.filter(order => !isFree(order));
     const chosen = orders.filter(order => picked.has(order.order_id) && isFree(order));
     const amountOf = (order: CommissionOrderCandidate) => round2((order.base * (provider?.pct ?? 0)) / 100);
     const total = round2(chosen.reduce((sum, order) => sum + amountOf(order), 0));
+
+    const orderTitle = (order: CommissionOrderCandidate) => [formatTranslation(t('commissions.order'), { number: order.order_id }), order.table_name].filter(Boolean).join(' · ');
+    const blockedReason = (order: CommissionOrderCandidate) => (order.registered_provider ? formatTranslation(t('commissions.alreadyRegistered'), { name: order.registered_provider }) : t('commissions.noBase'));
+
+    /** Pasa al día de la orden y la deja marcada. */
+    const takeOrder = (order: CommissionOrderCandidate & { day: string }) => {
+        pickDay(order.day);
+        setPicked(new Set([order.order_id]));
+        setQuery(order.order_id);
+    };
 
     const toggle = (id: string) => setPicked(prev => {
         const next = new Set(prev);
@@ -205,6 +230,7 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
             chooseProvider(null);
             setRecentIds(prev => [provider.id, ...prev.filter(id => id !== provider.id)]);
             setGroupName('');
+            setQuery('');
             setNotes('');
             setDetailsOpen(false);
         } else {
@@ -227,11 +253,10 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
             >
                 <Checkbox checked={selected} disabled={saving} onChange={() => toggle(order.order_id)} />
                 <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: 18, fontWeight: 700 }}>{order.table_name || order.num_cita}</span>
+                    <span style={{ display: 'block', fontSize: 18, fontWeight: 700 }}>{orderTitle(order)}</span>
                     <span style={{ display: 'block', fontSize: 14, color: TONE.muted.color }}>
                         {[order.closed_time, order.waiter, formatTranslation(t('commissions.people'), { count: order.guests })].filter(Boolean).join(' · ')}
                     </span>
-                    {order.invoice && <span style={{ display: 'block', fontSize: 13, color: TONE.muted.color }}>{formatTranslation(t('commissions.invoiceEnd'), { number: order.invoice.slice(-5) })}</span>}
                     {error && <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: TONE.late.color }}>{error}</span>}
                 </span>
                 <span style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
@@ -329,6 +354,7 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
 
                 <section>
                     <StepTitle number={2} hint={t('commissions.step.whichHint')}>{t('commissions.step.which')}</StepTitle>
+                    <Input size="large" inputMode="search" value={query} disabled={saving} onChange={event => setQuery(event.target.value)} placeholder={t('commissions.searchOrders')} aria-label={t('commissions.searchOrders')} allowClear style={{ minHeight: 52, fontSize: 17, marginBottom: 10 }} />
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
                         {dayButtons.map(day => (
                             <Button key={day} type={day === date ? 'primary' : 'default'} aria-pressed={day === date} disabled={saving} style={{ minHeight: 48, fontSize: 15 }} onClick={() => pickDay(day)}>{dayLabel(day)}</Button>
@@ -337,6 +363,19 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
                         <Button icon={<ReloadOutlined />} loading={syncing} disabled={loading || saving} style={{ minHeight: 48 }} onClick={() => void load(date, true)}>{t('commissions.refresh')}</Button>
                     </div>
                     {syncError && <Alert type="warning" showIcon style={{ marginBottom: 10 }} message={t('commissions.syncFail')} />}
+                    {outside && !elsewhere && <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 48, marginBottom: 10 }}><Spin size="small" /><Text style={{ fontSize: 15 }}>{formatTranslation(t('commissions.lookup.searching'), { number: outside })}</Text></div>}
+                    {elsewhere?.order && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 14, marginBottom: 10, borderRadius: 12, ...TONE.money }}>
+                            <span style={{ minWidth: 0 }}>
+                                <span style={{ display: 'block', fontSize: 18, fontWeight: 700 }}>{orderTitle(elsewhere.order)}</span>
+                                <span style={{ display: 'block', fontSize: 15 }}>{[formatDateLabel(elsewhere.order.day, language), elsewhere.order.closed_time, elsewhere.order.waiter, money(elsewhere.order.total)].filter(Boolean).join(' · ')}</span>
+                            </span>
+                            {isFree(elsewhere.order)
+                                ? <Button type="primary" disabled={saving} style={{ minHeight: 48, flex: narrow ? '1 1 100%' : undefined }} onClick={() => { if (elsewhere.order) takeOrder(elsewhere.order); }}>{t('commissions.lookup.use')}</Button>
+                                : <strong style={{ fontSize: 15 }}>{blockedReason(elsewhere.order)}</strong>}
+                        </div>
+                    )}
+                    {elsewhere && !elsewhere.order && <Alert type={elsewhere.failed ? 'error' : 'info'} showIcon style={{ marginBottom: 10 }} message={formatTranslation(t(elsewhere.failed ? 'commissions.lookup.fail' : 'commissions.lookup.none'), { number: elsewhere.number })} />}
                     {loadError ? (
                         <Alert type="error" showIcon message={t('commissions.ordersFail')} action={<Button style={{ minHeight: 44 }} onClick={() => void load(date)}>{t('payment.retry')}</Button>} />
                     ) : loading && orders.length === 0 ? (
@@ -345,11 +384,8 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
                         <Alert type="info" showIcon message={formatTranslation(t('commissions.noOrders'), { date: formatDateLabel(date, language) })} />
                     ) : (
                         <>
-                            {orders.length > 6 && (
-                                <Input size="large" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('commissions.searchOrders')} aria-label={t('commissions.searchOrders')} allowClear style={{ minHeight: 48, marginBottom: 10 }} />
-                            )}
                             <div style={{ display: 'grid', gap: 8, gridTemplateColumns: screens.xl ? '1fr 1fr' : 'minmax(0, 1fr)' }}>{free.map(orderRow)}</div>
-                            {found.length === 0 && <Text type="secondary" style={{ fontSize: 14 }}>{t('commissions.noOrderMatch')}</Text>}
+                            {found.length === 0 && !outside && <Text type="secondary" style={{ fontSize: 14 }}>{t('commissions.noOrderMatch')}</Text>}
                             {blocked.length > 0 && (
                                 <div style={{ marginTop: 10 }}>
                                     <Button type="link" aria-expanded={showBlocked} style={{ minHeight: 44, paddingInline: 0 }} onClick={() => setShowBlocked(open => !open)}>
@@ -357,8 +393,8 @@ const RegisterTab: React.FC<RegisterTabProps> = ({ clientId, currency, today, pr
                                     </Button>
                                     {showBlocked && blocked.map(order => (
                                         <div key={order.order_id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderTop: '1px solid #E3E7ED', fontSize: 14, color: TONE.muted.color }}>
-                                            <span>{[order.table_name, order.closed_time, money(order.total)].filter(Boolean).join(' · ')}</span>
-                                            <span style={{ textAlign: 'right' }}>{order.registered_provider ? formatTranslation(t('commissions.alreadyRegistered'), { name: order.registered_provider }) : t('commissions.noBase')}</span>
+                                            <span>{[orderTitle(order), order.closed_time, money(order.total)].filter(Boolean).join(' · ')}</span>
+                                            <span style={{ textAlign: 'right' }}>{blockedReason(order)}</span>
                                         </div>
                                     ))}
                                 </div>

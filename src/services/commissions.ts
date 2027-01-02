@@ -128,6 +128,14 @@ export const getCommissionOrders = async (
     return ((data ?? []) as Row[]).map(mapOrderCandidateRow);
 };
 
+/** Una orden cerrada por su número de Invu, sea del día que sea; null si no está. */
+export const findCommissionOrder = async (clientId: string, orderId: string): Promise<(CommissionOrderCandidate & { day: string }) | null> => {
+    const { data, error } = await db().rpc('find_commission_order', { p_client_id: clientId, p_order_id: orderId });
+    if (error) throw new Error(error.message);
+    const row = ((data ?? []) as Row[])[0];
+    return row ? { ...mapOrderCandidateRow(row), day: asString(row.day).slice(0, 10) } : null;
+};
+
 export interface RegisterCommissionInput {
     providerId: string;
     orderId: string;
