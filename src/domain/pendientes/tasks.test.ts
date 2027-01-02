@@ -16,6 +16,7 @@ describe('pendientes', () => {
         expect(taskLink(task('schedule_next', { since: '2027-01-04' }))).toBe('/horarios?semana=2027-01-04');
         expect(taskLink(task('count_review'))).toBe('/conteo?ver=counts');
         expect(taskLink(task('list_draft'))).toBe('/conteo?ver=purchases');
+        expect(taskLink(task('backup_stale'))).toBe('/settings?ver=backup');
         expect(taskLink(task('bills_overdue', { since: '2026-12-01' }))).toBe('/por-pagar');
     });
 });

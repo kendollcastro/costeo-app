@@ -19,7 +19,7 @@ const TaskCard: React.FC<{ task: PendingTask; level: TaskLevel }> = ({ task, lev
     const shown = task.days.slice(0, 5).map(short).join(', ') + (task.days.length > 5 ? ` +${task.days.length - 5}` : '');
     const names = [...new Set(task.names)];
     const list = names.slice(0, 4).join(', ') + (names.length > 4 ? ` +${names.length - 4}` : '');
-    const detail = formatTranslation(t(`tasks.${task.key}.detail` as TranslationKey), { days: shown, names: list, since: task.since ? short(task.since) : '' });
+    const detail = task.key === 'backup_stale' && !task.since ? t('backup.none') : formatTranslation(t(`tasks.${task.key}.detail` as TranslationKey), { days: shown, names: list, since: task.since ? short(task.since) : '' });
 
     return (
         <Link

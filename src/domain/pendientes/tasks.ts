@@ -1,6 +1,6 @@
 export const TASK_KEYS = [
     'closing_missing', 'closing_draft', 'invu_stale', 'bills_overdue', 'payroll_draft', 'payroll_unpaid', 'service_open',
-    'commissions_due', 'fixed_due', 'count_due',
+    'commissions_due', 'fixed_due', 'count_due', 'backup_stale',
     'bills_soon', 'inbox_new', 'schedule_next', 'count_review', 'list_draft', 'orders_open', 'waste_review',
     'receipts_missing', 'allies_due',
 ] as const;
@@ -24,7 +24,7 @@ export interface PendingTasks { today: string; tasks: PendingTask[] }
 /** Lo que detiene plata o cuadre va primero; lo demás puede esperar. */
 const LEVEL: Record<TaskKey, TaskLevel> = {
     closing_missing: 'now', closing_draft: 'now', invu_stale: 'now', bills_overdue: 'now', payroll_draft: 'now', payroll_unpaid: 'now',
-    service_open: 'now', commissions_due: 'now', fixed_due: 'now', count_due: 'now',
+    service_open: 'now', commissions_due: 'now', fixed_due: 'now', count_due: 'now', backup_stale: 'now',
     bills_soon: 'week', inbox_new: 'week', schedule_next: 'week', count_review: 'week', list_draft: 'week', orders_open: 'week', waste_review: 'week',
     receipts_missing: 'later', allies_due: 'later',
 };
@@ -33,7 +33,7 @@ const PAGE: Record<TaskKey, string> = {
     closing_missing: '/cierres', closing_draft: '/cierres', invu_stale: '/cierres', bills_overdue: '/por-pagar', bills_soon: '/por-pagar', inbox_new: '/por-pagar',
     receipts_missing: '/por-pagar', fixed_due: '/por-pagar', payroll_draft: '/planilla', payroll_unpaid: '/planilla', service_open: '/servicio',
     commissions_due: '/comisiones', count_due: '/conteo', count_review: '/conteo', list_draft: '/conteo', orders_open: '/conteo',
-    schedule_next: '/horarios', waste_review: '/mermas', allies_due: '/aliados',
+    schedule_next: '/horarios', waste_review: '/mermas', allies_due: '/aliados', backup_stale: '/settings',
 };
 
 export const taskPage = (key: TaskKey): string => PAGE[key];
@@ -45,6 +45,7 @@ export const taskLink = (task: PendingTask): string => {
     if (task.key === 'schedule_next' && task.since) return `${page}?semana=${task.since}`;
     if (task.key === 'count_review') return `${page}?ver=counts`;
     if (task.key === 'list_draft' || task.key === 'orders_open') return `${page}?ver=purchases`;
+    if (task.key === 'backup_stale') return `${page}?ver=backup`;
     return page;
 };
 

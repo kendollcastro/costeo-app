@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Typography, Row, Col, Card, Tabs, Form, Input, Select, Button, Avatar, Divider, message, theme } from 'antd';
-import { UserOutlined, SafetyCertificateOutlined, TeamOutlined } from '@ant-design/icons';
+import { CloudDownloadOutlined, UserOutlined, SafetyCertificateOutlined, TeamOutlined } from '@ant-design/icons';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCan } from '../hooks/useCan';
+import BackupPanel from '../components/settings/BackupPanel';
 import SectionAccessPanel from '../components/settings/SectionAccessPanel';
+import { queryParam } from '../utils/query';
 import { getSettings, updateSettings } from '../services/settings';
 import type { AppSettings } from '../types';
 
@@ -226,6 +228,11 @@ const Settings: React.FC = () => {
                     label: (<span><TeamOutlined /> {t('settings.access')}</span>),
                     children: <SectionAccessPanel />,
                 },
+                {
+                    key: 'backup',
+                    label: (<span><CloudDownloadOutlined /> {t('backup.title')}</span>),
+                    children: <BackupPanel />,
+                },
             ]
             : []
         ),
@@ -241,7 +248,7 @@ const Settings: React.FC = () => {
                 <Col span={24}>
                     <Card variant="borderless" style={{ borderRadius: 16 }} className="shadow-sm">
                         <Tabs
-                            defaultActiveKey="1"
+                            defaultActiveKey={(isConsultant && queryParam('ver', /^backup$/)) || '1'}
                             items={tabItems}
                         />
                     </Card>
